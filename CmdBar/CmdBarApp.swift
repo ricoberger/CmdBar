@@ -73,8 +73,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func setupStatusBar() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = item.button {
-            let config = NSImage.SymbolConfiguration(pointSize: 16, weight: .medium, scale: .large)
-            let image = NSImage(systemSymbolName: "command.square.fill", accessibilityDescription: "CmdBar")?
+            let config = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium, scale: .medium)
+            let image = NSImage(systemSymbolName: "command", accessibilityDescription: "CmdBar")?
                 .withSymbolConfiguration(config)
             image?.isTemplate = true
             button.image = image
