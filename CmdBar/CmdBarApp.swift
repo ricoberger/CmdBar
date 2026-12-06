@@ -227,12 +227,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 480, height: 340),
-            styleMask: [.titled, .closable],
+            contentRect: NSRect(x: 0, y: 0, width: 680, height: 460),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
         window.title = "CmdBar Settings"
+        window.toolbarStyle = .unified
+        window.minSize = NSSize(width: 620, height: 400)
         window.center()
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(
