@@ -1,0 +1,157 @@
+import Carbon.HIToolbox
+import Foundation
+import Observation
+
+struct HotkeyCombo: Equatable, Codable, Sendable {
+    var keyCode: UInt32
+    var modifiers: UInt32 // Carbon modifier flags (cmdKey, optionKey, controlKey, shiftKey)
+
+    /// Default: Command + Space (replaces Spotlight once Spotlight's shortcut is disabled)
+    static let defaultHotkey = HotkeyCombo(
+        keyCode: UInt32(kVK_Space),
+        modifiers: UInt32(cmdKey)
+    )
+
+    var displayString: String {
+        var parts: [String] = []
+        if modifiers & UInt32(controlKey) != 0 { parts.append("⌃") }
+        if modifiers & UInt32(optionKey) != 0 { parts.append("⌥") }
+        if modifiers & UInt32(shiftKey) != 0 { parts.append("⇧") }
+        if modifiers & UInt32(cmdKey) != 0 { parts.append("⌘") }
+        parts.append(Self.keyCodeName(keyCode))
+        return parts.joined()
+    }
+
+    nonisolated static func keyCodeName(_ keyCode: UInt32) -> String {
+        switch Int(keyCode) {
+        case kVK_Space: return "Space"
+        case kVK_Return: return "↩"
+        case kVK_Tab: return "⇥"
+        case kVK_Escape: return "⎋"
+        case kVK_Delete: return "⌫"
+        case kVK_ANSI_A: return "A"
+        case kVK_ANSI_B: return "B"
+        case kVK_ANSI_C: return "C"
+        case kVK_ANSI_D: return "D"
+        case kVK_ANSI_E: return "E"
+        case kVK_ANSI_F: return "F"
+        case kVK_ANSI_G: return "G"
+        case kVK_ANSI_H: return "H"
+        case kVK_ANSI_I: return "I"
+        case kVK_ANSI_J: return "J"
+        case kVK_ANSI_K: return "K"
+        case kVK_ANSI_L: return "L"
+        case kVK_ANSI_M: return "M"
+        case kVK_ANSI_N: return "N"
+        case kVK_ANSI_O: return "O"
+        case kVK_ANSI_P: return "P"
+        case kVK_ANSI_Q: return "Q"
+        case kVK_ANSI_R: return "R"
+        case kVK_ANSI_S: return "S"
+        case kVK_ANSI_T: return "T"
+        case kVK_ANSI_U: return "U"
+        case kVK_ANSI_V: return "V"
+        case kVK_ANSI_W: return "W"
+        case kVK_ANSI_X: return "X"
+        case kVK_ANSI_Y: return "Y"
+        case kVK_ANSI_Z: return "Z"
+        case kVK_ANSI_0: return "0"
+        case kVK_ANSI_1: return "1"
+        case kVK_ANSI_2: return "2"
+        case kVK_ANSI_3: return "3"
+        case kVK_ANSI_4: return "4"
+        case kVK_ANSI_5: return "5"
+        case kVK_ANSI_6: return "6"
+        case kVK_ANSI_7: return "7"
+        case kVK_ANSI_8: return "8"
+        case kVK_ANSI_9: return "9"
+        default: return "Key(\(keyCode))"
+        }
+    }
+}
+
+nonisolated struct RandomStringOptions: Equatable, Codable, Sendable {
+    var length: Int = 24
+    var includeLowercase: Bool = true
+    var includeUppercase: Bool = true
+    var includeDigits: Bool = true
+    var includeSymbols: Bool = false
+    var excludeAmbiguous: Bool = false
+
+    var effectiveCharacterSet: String {
+        var chars = ""
+        if includeLowercase { chars += "abcdefghijklmnopqrstuvwxyz" }
+        if includeUppercase { chars += "ABCDEFGHIJKLMNOPQRSTUVWXYZ" }
+        if includeDigits { chars += "0123456789" }
+        if includeSymbols { chars += "!@#$%^&*()-_=+[]{}|;:,.<>?" }
+
+        if chars.isEmpty {
+            chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+        }
+
+        if excludeAmbiguous {
+            let ambiguous: Set<Character> = ["0", "O", "o", "1", "l", "I", "|"]
+            let filtered = String(chars.filter { !ambiguous.contains($0) })
+            if !filtered.isEmpty {
+                chars = filtered
+            }
+        }
+        return chars
+    }
+}
+
+@Observable
+final class SettingsStore {
+    private let defaults: UserDefaults
+
+    var hotkey: HotkeyCombo {
+        didSet { saveCodable(hotkey, forKey: Keys.hotkey); onHotkeyChanged?(hotkey) }
+    }
+
+    var randomStringOptions: RandomStringOptions {
+        didSet { saveCodable(randomStringOptions, forKey: Keys.randomStringOptions) }
+    }
+
+    var clipboardRetentionDays: Int {
+        didSet { defaults.set(clipboardRetentionDays, forKey: Keys.clipboardRetentionDays) }
+    }
+
+    var autoPasteOnSelect: Bool {
+        didSet { defaults.set(autoPasteOnSelect, forKey: Keys.autoPasteOnSelect) }
+    }
+
+    var onHotkeyChanged: ((HotkeyCombo) -> Void)?
+
+    private enum Keys {
+        static let hotkey = "cmdbar.hotkey"
+        static let randomStringOptions = "cmdbar.randomStringOptions"
+        static let clipboardRetentionDays = "cmdbar.clipboardRetentionDays"
+        static let autoPasteOnSelect = "cmdbar.autoPasteOnSelect"
+    }
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        self.hotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.hotkey) ?? .defaultHotkey
+        self.randomStringOptions = Self.loadCodable(RandomStringOptions.self, from: defaults, forKey: Keys.randomStringOptions) ?? RandomStringOptions()
+
+        let storedRetention = defaults.integer(forKey: Keys.clipboardRetentionDays)
+        self.clipboardRetentionDays = storedRetention > 0 ? storedRetention : 30
+
+        if defaults.object(forKey: Keys.autoPasteOnSelect) != nil {
+            self.autoPasteOnSelect = defaults.bool(forKey: Keys.autoPasteOnSelect)
+        } else {
+            self.autoPasteOnSelect = true
+        }
+    }
+
+    private func saveCodable<T: Encodable>(_ value: T, forKey key: String) {
+        if let data = try? JSONEncoder().encode(value) {
+            defaults.set(data, forKey: key)
+        }
+    }
+
+    private static func loadCodable<T: Decodable>(_ type: T.Type, from defaults: UserDefaults, forKey key: String) -> T? {
+        guard let data = defaults.data(forKey: key) else { return nil }
+        return try? JSONDecoder().decode(type, from: data)
+    }
+}
