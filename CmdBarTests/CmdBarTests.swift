@@ -245,7 +245,7 @@ struct CmdBarTests {
             "Apps",
             "Generator",
             "Clipboard",
-            "Window Manager",
+            "Windows",
             "Safari",
             "Settings",
         ])
@@ -371,8 +371,8 @@ struct CmdBarTests {
             clipboardMonitor: clipboardMonitor
         )
 
-        // Regular Window Manager mode shows "Window: Switch" first + layout actions (no inline open windows)
-        vm.enterRootCommand(.windowManager)
+        // Regular Windows mode shows "Window: Switch" first + layout actions (no inline open windows)
+        vm.enterRootCommand(.windows)
         #expect(vm.windowSwitcherOnly == false)
         #expect(vm.results.first?.title == "Window: Switch")
         #expect(vm.results.contains { $0.category == .windowAction })
@@ -381,16 +381,16 @@ struct CmdBarTests {
             return true
         })
 
-        // Window Switcher mode shows only open windows (excludes layout actions)
-        vm.prepareForShow(previousApp: nil, initialRootCommand: .windowManager, windowSwitcherOnly: true)
-        #expect(vm.activeRootCommand == .windowManager)
+        // Window: Switch mode shows only open windows (excludes layout actions)
+        vm.prepareForShow(previousApp: nil, initialRootCommand: .windows, windowSwitcherOnly: true)
+        #expect(vm.activeRootCommand == .windows)
         #expect(vm.windowSwitcherOnly == true)
         #expect(vm.breadcrumbTitle == "Window: Switch")
         #expect(vm.results.allSatisfy { $0.category == .openWindow })
 
-        // Esc in Window Switcher goes back to Window Manager, then to root
+        // Esc in Window: Switch goes back to Windows, then to root
         vm.navigateBack()
-        #expect(vm.activeRootCommand == .windowManager)
+        #expect(vm.activeRootCommand == .windows)
         #expect(vm.windowSwitcherOnly == false)
         #expect(vm.results.first?.title == "Window: Switch")
 

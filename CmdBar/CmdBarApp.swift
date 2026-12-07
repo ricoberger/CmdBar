@@ -98,7 +98,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         if let windowSwitcherHotkey = settings.windowSwitcherHotkey {
             hotkeyManager.register(id: HotkeyID.openWindowSwitcher, hotkey: windowSwitcherHotkey) { [weak self] in
-                self?.toggleLauncher(rootCommand: .windowManager, windowSwitcherOnly: true)
+                self?.toggleLauncher(rootCommand: .windows, windowSwitcherOnly: true)
             }
         }
 

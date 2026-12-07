@@ -5,7 +5,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
     case apps
     case generator
     case clipboard
-    case windowManager
+    case windows
     case safari
     case settings
 
@@ -16,7 +16,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .apps: return "Apps"
         case .generator: return "Generator"
         case .clipboard: return "Clipboard"
-        case .windowManager: return "Window Manager"
+        case .windows: return "Windows"
         case .safari: return "Safari"
         case .settings: return "Settings"
         }
@@ -27,7 +27,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .apps: return "Browse and launch installed applications"
         case .generator: return "Generate secure random strings, UUIDs, hex, and PINs"
         case .clipboard: return "Search and paste copied text and files"
-        case .windowManager: return "Switch open windows and snap window layouts"
+        case .windows: return "Switch open windows and snap window layouts"
         case .safari: return "Search open Safari tabs and bookmarks"
         case .settings: return "Configure hotkeys, generator defaults, and clipboard"
         }
@@ -38,7 +38,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .apps: return "square.grid.2x2.fill"
         case .generator: return "key.fill"
         case .clipboard: return "clipboard.fill"
-        case .windowManager: return "macwindow.on.rectangle"
+        case .windows: return "macwindow.on.rectangle"
         case .safari: return "safari.fill"
         case .settings: return "gearshape.fill"
         }
@@ -49,7 +49,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .apps: return "Search apps…"
         case .generator: return "Filter generators (String, PIN, UUID, Hex)…"
         case .clipboard: return "Search clipboard…"
-        case .windowManager: return "Search open windows or layouts…"
+        case .windows: return "Search open windows or layouts…"
         case .safari: return "Filter Safari commands (Tabs, Bookmarks)…"
         case .settings: return "Search settings…"
         }
@@ -60,7 +60,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .apps: return ["apps", "applications", "launcher", "open"]
         case .generator: return ["generator", "generate", "random", "string", "password", "pw", "uuid", "hex", "pin"]
         case .clipboard: return ["clipboard", "clip", "history", "paste", "copy"]
-        case .windowManager: return ["window", "windows", "win", "switcher", "layout", "tile", "snap", "resize"]
+        case .windows: return ["window", "windows", "win", "switcher", "layout", "tile", "snap", "resize"]
         case .safari: return ["safari", "browser", "tabs", "bookmarks", "web"]
         case .settings: return ["settings", "preferences", "config", "hotkey", "options"]
         }

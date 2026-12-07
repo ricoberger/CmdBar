@@ -9,22 +9,6 @@ struct HotkeyRecorderView: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Button {
-                if isRecording {
-                    stopRecording()
-                } else {
-                    startRecording()
-                }
-            } label: {
-                Text(isRecording ? "Press shortcut…" : hotkey.displayString)
-                    .font(.system(size: 13, weight: .medium, design: .monospaced))
-                    .frame(minWidth: 120)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-            }
-            .buttonStyle(.bordered)
-            .tint(isRecording ? .accentColor : nil)
-
             if hotkey != .defaultHotkey {
                 Button("Reset") {
                     stopRecording()
@@ -33,6 +17,23 @@ struct HotkeyRecorderView: View {
                 .buttonStyle(.borderless)
                 .foregroundStyle(.secondary)
             }
+
+            Button {
+                if isRecording {
+                    stopRecording()
+                } else {
+                    startRecording()
+                }
+            } label: {
+                ZStack {
+                    Text("Record Shortcut")
+                        .hidden()
+                    Text(isRecording ? "Press shortcut…" : hotkey.displayString)
+                }
+                .font(.system(.callout, design: .monospaced).weight(.medium))
+            }
+            .buttonStyle(.bordered)
+            .tint(isRecording ? .accentColor : nil)
         }
         .onDisappear {
             stopRecording()
@@ -72,23 +73,6 @@ struct OptionalHotkeyRecorderView: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Button {
-                if isRecording {
-                    stopRecording()
-                } else {
-                    startRecording()
-                }
-            } label: {
-                Text(buttonLabel)
-                    .font(.system(size: 13, weight: .medium, design: .monospaced))
-                    .foregroundStyle(hotkey == nil && !isRecording ? .secondary : .primary)
-                    .frame(minWidth: 120)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-            }
-            .buttonStyle(.bordered)
-            .tint(isRecording ? .accentColor : nil)
-
             if hotkey != nil {
                 Button("Clear") {
                     stopRecording()
@@ -97,6 +81,24 @@ struct OptionalHotkeyRecorderView: View {
                 .buttonStyle(.borderless)
                 .foregroundStyle(.secondary)
             }
+
+            Button {
+                if isRecording {
+                    stopRecording()
+                } else {
+                    startRecording()
+                }
+            } label: {
+                ZStack {
+                    Text("Record Shortcut")
+                        .hidden()
+                    Text(buttonLabel)
+                        .foregroundStyle(hotkey == nil && !isRecording ? .secondary : .primary)
+                }
+                .font(.system(.callout, design: .monospaced).weight(.medium))
+            }
+            .buttonStyle(.bordered)
+            .tint(isRecording ? .accentColor : nil)
         }
         .onDisappear {
             stopRecording()

@@ -87,7 +87,7 @@ final class LauncherViewModel {
         if let safariSub = activeSafariSubcommand {
             return safariSub.title
         }
-        if activeRootCommand == .windowManager && windowSwitcherOnly {
+        if activeRootCommand == .windows && windowSwitcherOnly {
             return "Window: Switch"
         }
         return activeRootCommand?.title
@@ -152,7 +152,7 @@ final class LauncherViewModel {
         if let safariSub = activeSafariSubcommand {
             return safariSub.searchPlaceholder
         }
-        if activeRootCommand == .windowManager && windowSwitcherOnly {
+        if activeRootCommand == .windows && windowSwitcherOnly {
             return "Search open windows…"
         }
         return activeRootCommand?.searchPlaceholder ?? "Search commands, apps, or layouts…"
@@ -170,7 +170,7 @@ final class LauncherViewModel {
     ) {
         self.previousApp = previousApp
         self.activeRootCommand = (initialRootCommand == .settings) ? nil : initialRootCommand
-        self.windowSwitcherOnly = (initialRootCommand == .windowManager) && windowSwitcherOnly
+        self.windowSwitcherOnly = (initialRootCommand == .windows) && windowSwitcherOnly
         self.activeGeneratorSubcommand = nil
         self.activeSafariSubcommand = (initialRootCommand == .safari) ? initialSafariSubcommand : nil
         self.enteredGeneratorSubcommandFromRootSearch = false
@@ -209,7 +209,7 @@ final class LauncherViewModel {
         emptyStateAction = nil
         statusMessage = nil
 
-        if command == .windowManager {
+        if command == .windows {
             openWindows = Windows.listOpenWindows()
         } else if command == .clipboard {
             clipboardStore.pruneExpired(retentionDays: settings.clipboardRetentionDays)
@@ -240,7 +240,7 @@ final class LauncherViewModel {
     }
 
     func enterWindowSwitcher() {
-        activeRootCommand = .windowManager
+        activeRootCommand = .windows
         windowSwitcherOnly = true
         activeGeneratorSubcommand = nil
         enteredGeneratorSubcommandFromRootSearch = false
@@ -359,7 +359,7 @@ final class LauncherViewModel {
 
         if windowSwitcherOnly {
             windowSwitcherOnly = false
-            activeRootCommand = .windowManager
+            activeRootCommand = .windows
             if query.isEmpty {
                 selectedIndex = 0
                 rebuildResults()
@@ -728,7 +728,7 @@ final class LauncherViewModel {
             return buildGeneratorSubcommandResults(query: trimmed)
         case .clipboard:
             return buildClipboardResults(query: trimmed)
-        case .windowManager:
+        case .windows:
             return buildWindowsResults(query: trimmed)
         case .safari:
             return buildSafariResults(query: trimmed)

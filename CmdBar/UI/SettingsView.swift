@@ -6,7 +6,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
     case apps
     case generator
     case clipboard
-    case windowManager
+    case windows
     case safari
 
     var id: String { rawValue }
@@ -17,41 +17,30 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .apps: return "Apps"
         case .generator: return "Generator"
         case .clipboard: return "Clipboard"
-        case .windowManager: return "Window Manager"
+        case .windows: return "Windows"
         case .safari: return "Safari"
         }
     }
 
     var symbolName: String {
         switch self {
-        case .general: return "gearshape.fill"
-        case .apps: return "square.grid.2x2.fill"
-        case .generator: return "key.fill"
-        case .clipboard: return "clipboard.fill"
-        case .windowManager: return "macwindow.on.rectangle"
-        case .safari: return "safari.fill"
-        }
-    }
-
-    var badgeColor: Color {
-        switch self {
-        case .general: return .gray
-        case .apps: return .indigo
-        case .generator: return .orange
-        case .clipboard: return .blue
-        case .windowManager: return .teal
-        case .safari: return .cyan
+        case .general: return "gearshape"
+        case .apps: return "square.grid.2x2"
+        case .generator: return "key"
+        case .clipboard: return "clipboard"
+        case .windows: return "macwindow.on.rectangle"
+        case .safari: return "safari"
         }
     }
 
     var searchKeywords: [String] {
         switch self {
-        case .general: return ["general", "hotkey", "shortcut", "accessibility", "permissions", "spotlight", "paste", "auto-paste", "behavior"]
+        case .general: return ["general", "hotkey", "shortcut", "accessibility", "full disk access", "permissions", "spotlight", "paste", "auto-paste", "behavior"]
         case .apps: return ["app", "apps", "launcher", "applications", "refresh", "paths", "folders", "shortcut"]
         case .generator: return ["generator", "generate", "random", "string", "password", "uuid", "hex", "pin", "symbols", "length"]
         case .clipboard: return ["clipboard", "history", "retention", "paste", "clear", "days", "shortcut", "hotkey"]
-        case .windowManager: return ["window", "windows", "switcher", "layout", "tile", "snap", "center", "half", "third", "maximize", "shortcut", "hotkey"]
-        case .safari: return ["safari", "tabs", "bookmarks", "browser", "full disk access", "automation", "shortcut", "hotkey"]
+        case .windows: return ["window", "windows", "switch", "switcher", "layout", "tile", "snap", "center", "half", "third", "maximize", "shortcut", "hotkey"]
+        case .safari: return ["safari", "tabs", "bookmarks", "browser", "shortcut", "hotkey"]
         }
     }
 }
@@ -62,6 +51,7 @@ struct SettingsView: View {
     let clipboardStore: ClipboardStore
 
     @State private var selectedSection: SettingsSection? = .general
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var searchText: String = ""
     @State private var sampleString: String = ""
     @State private var accessibilityGranted: Bool = Windows.isAccessibilityTrusted()
@@ -77,16 +67,15 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        NavigationSplitView(columnVisibility: .constant(.all)) {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
             sidebar
-                .navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 240)
+                .navigationSplitViewColumnWidth(min: 200, ideal: 215, max: 250)
         } detail: {
             detailView
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .navigationTitle((selectedSection ?? .general).title)
         }
-        .toolbar(removing: .sidebarToggle)
-        .frame(minWidth: 620, minHeight: 400)
+        .frame(minWidth: 640, minHeight: 420)
         .onAppear {
             refreshSample()
             accessibilityGranted = Windows.isAccessibilityTrusted()
@@ -98,27 +87,16 @@ struct SettingsView: View {
 
     private var sidebar: some View {
         List(filteredSections, selection: $selectedSection) { section in
-            HStack(spacing: 10) {
-                sidebarBadge(symbol: section.symbolName, color: section.badgeColor)
+            Label {
                 Text(section.title)
-                    .font(.system(size: 13))
+            } icon: {
+                Image(systemName: section.symbolName)
+                    .foregroundStyle(.primary)
             }
-            .padding(.vertical, 2)
             .tag(section)
         }
         .listStyle(.sidebar)
-        .searchable(text: $searchText, placement: .sidebar, prompt: "Search Settings")
-    }
-
-    private func sidebarBadge(symbol: String, color: Color) -> some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(color.gradient)
-                .frame(width: 22, height: 22)
-            Image(systemName: symbol)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.white)
-        }
+        .searchable(text: $searchText, placement: .sidebar, prompt: "Search")
     }
 
     // MARK: - Detail
@@ -134,8 +112,8 @@ struct SettingsView: View {
             generatorPane
         case .clipboard:
             clipboardPane
-        case .windowManager:
-            windowManagerPane
+        case .windows:
+            windowsPane
         case .safari:
             safariPane
         }
@@ -143,116 +121,70 @@ struct SettingsView: View {
 
     private var safariPane: some View {
         Form {
-            Section("Shortcuts") {
-                LabeledContent {
+            Section {
+                LabeledContent("Toggle Safari: Tabs") {
                     OptionalHotkeyRecorderView(hotkey: $settings.safariTabsHotkey)
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Open Safari: Tabs")
-                        Text("Opens CmdBar directly showing open Safari tabs.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
                 }
 
-                LabeledContent {
+                LabeledContent("Toggle Safari: Bookmarks") {
                     OptionalHotkeyRecorderView(hotkey: $settings.safariBookmarksHotkey)
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Open Safari: Bookmarks")
-                        Text("Opens CmdBar directly showing Safari bookmarks.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-
-            Section("Permissions") {
-                LabeledContent {
-                    HStack(spacing: 8) {
-                        Image(systemName: fullDiskAccessGranted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                            .foregroundStyle(fullDiskAccessGranted ? .green : .orange)
-                        Text(fullDiskAccessGranted ? "Granted" : "Not Granted")
-                            .foregroundStyle(fullDiskAccessGranted ? .secondary : .primary)
-                        Button("Open Settings") {
-                            Safari.openFullDiskAccessSettings()
-                        }
-                        Button("Recheck") {
-                            fullDiskAccessGranted = Safari.hasFullDiskAccessForBookmarks()
-                        }
-                    }
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Full Disk Access")
-                        Text("Required to read Safari bookmarks from ~/Library/Safari/Bookmarks.plist.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
                 }
             }
         }
         .formStyle(.grouped)
     }
 
-    private var windowManagerPane: some View {
+    private var windowsPane: some View {
         Form {
-            Section("Window Switcher") {
-                LabeledContent {
+            Section {
+                LabeledContent("Toggle Window: Switch") {
                     OptionalHotkeyRecorderView(hotkey: $settings.windowSwitcherHotkey)
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Open Window Switcher")
-                        Text("Opens CmdBar directly showing only open windows.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
                 }
             }
 
-            Section("Center Layout Size") {
-                Stepper(
-                    value: $settings.windowCenterWidthPercent,
-                    in: 30...95,
-                    step: 5
-                ) {
-                    LabeledContent("Width") {
+            Section("Layout: Maximize & Center") {
+                LabeledContent("Maximize") {
+                    OptionalHotkeyRecorderView(hotkey: layoutHotkeyBinding(for: .maximize))
+                }
+
+                LabeledContent("Center") {
+                    OptionalHotkeyRecorderView(hotkey: layoutHotkeyBinding(for: .center))
+                }
+
+                LabeledContent("Center Width") {
+                    HStack(spacing: 6) {
                         Text("\(settings.windowCenterWidthPercent)%")
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
+                        Stepper("", value: $settings.windowCenterWidthPercent, in: 30...95, step: 5)
+                            .labelsHidden()
+                            .controlSize(.small)
                     }
                 }
 
-                Stepper(
-                    value: $settings.windowCenterHeightPercent,
-                    in: 30...95,
-                    step: 5
-                ) {
-                    LabeledContent("Height") {
+                LabeledContent("Center Height") {
+                    HStack(spacing: 6) {
                         Text("\(settings.windowCenterHeightPercent)%")
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
+                        Stepper("", value: $settings.windowCenterHeightPercent, in: 30...95, step: 5)
+                            .labelsHidden()
+                            .controlSize(.small)
                     }
                 }
             }
 
             layoutShortcutsSection(
-                title: "Layout Shortcuts — Halves",
+                title: "Layout: Halves",
                 actions: [.leftHalf, .rightHalf, .topHalf, .bottomHalf]
             )
 
             layoutShortcutsSection(
-                title: "Layout Shortcuts — Horizontal Thirds",
-                actions: [.leftThird, .centerThird, .rightThird, .leftTwoThirds, .rightTwoThirds]
-            )
-
-            layoutShortcutsSection(
-                title: "Layout Shortcuts — Vertical Thirds",
-                actions: [.topThird, .middleThird, .bottomThird, .topTwoThirds, .bottomTwoThirds]
-            )
-
-            layoutShortcutsSection(
-                title: "Layout Shortcuts — Maximize & Center",
-                actions: [.maximize, .center]
+                title: "Layout: Thirds",
+                actions: [
+                    .leftThird, .centerThird, .rightThird, .leftTwoThirds, .rightTwoThirds,
+                    .topThird, .middleThird, .bottomThird, .topTwoThirds, .bottomTwoThirds,
+                ]
             )
         }
         .formStyle(.grouped)
@@ -283,21 +215,12 @@ struct SettingsView: View {
 
     private var appsPane: some View {
         Form {
-            Section("Shortcut") {
-                LabeledContent {
+            Section {
+                LabeledContent("Toggle Apps") {
                     OptionalHotkeyRecorderView(hotkey: $settings.appsHotkey)
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Open Apps")
-                        Text("Opens CmdBar directly in Apps.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
                 }
-            }
 
-            Section("Applications") {
-                LabeledContent {
+                LabeledContent("Application Index") {
                     HStack(spacing: 10) {
                         Text("\(apps.apps.count) indexed")
                             .monospacedDigit()
@@ -305,13 +228,6 @@ struct SettingsView: View {
                         Button("Refresh Applications") {
                             apps.refresh()
                         }
-                    }
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Application Index")
-                        Text("Re-scan configured folders for newly installed or removed apps.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
                     }
                 }
             }
@@ -370,32 +286,16 @@ struct SettingsView: View {
 
     private var generalPane: some View {
         Form {
-            Section("Launcher Hotkey") {
-                LabeledContent {
+            Section {
+                LabeledContent("Toggle CmdBar") {
                     HotkeyRecorderView(hotkey: $settings.hotkey)
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Toggle CmdBar")
-                        Text("Disable Spotlight's ⌘Space shortcut in System Settings → Keyboard → Keyboard Shortcuts to avoid conflicts.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
                 }
-            }
 
-            Section("Behavior") {
-                Toggle(isOn: $settings.autoPasteOnSelect) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Auto-paste on Enter")
-                        Text("Automatically sends ⌘V into the previously focused app for Clipboard, Generator, and Calculator results.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
+                Toggle("Auto-paste on Enter", isOn: $settings.autoPasteOnSelect)
             }
 
             Section("Permissions") {
-                LabeledContent {
+                LabeledContent("Accessibility") {
                     HStack(spacing: 8) {
                         Image(systemName: accessibilityGranted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                             .foregroundStyle(accessibilityGranted ? .green : .orange)
@@ -408,12 +308,20 @@ struct SettingsView: View {
                             accessibilityGranted = Windows.isAccessibilityTrusted()
                         }
                     }
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Accessibility")
-                        Text("Required for window positioning/sizing, open window search, and auto-pasting clipboard entries.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                }
+
+                LabeledContent("Full Disk Access") {
+                    HStack(spacing: 8) {
+                        Image(systemName: fullDiskAccessGranted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                            .foregroundStyle(fullDiskAccessGranted ? .green : .orange)
+                        Text(fullDiskAccessGranted ? "Granted" : "Not Granted")
+                            .foregroundStyle(fullDiskAccessGranted ? .secondary : .primary)
+                        Button("Open Settings") {
+                            Safari.openFullDiskAccessSettings()
+                        }
+                        Button("Recheck") {
+                            fullDiskAccessGranted = Safari.hasFullDiskAccessForBookmarks()
+                        }
                     }
                 }
             }
@@ -423,60 +331,51 @@ struct SettingsView: View {
 
     private var generatorPane: some View {
         Form {
-            Section("Default Lengths") {
-                Stepper(
-                    value: $settings.generatorOptions.stringLength,
-                    in: Generator.minLength...Generator.maxLength
-                ) {
-                    LabeledContent("String") {
+            Section {
+                LabeledContent("String Length") {
+                    HStack(spacing: 6) {
                         Text("\(settings.generatorOptions.stringLength)")
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
+                        Stepper("", value: $settings.generatorOptions.stringLength, in: Generator.minLength...Generator.maxLength)
+                            .labelsHidden()
+                            .controlSize(.small)
                     }
                 }
                 .onChange(of: settings.generatorOptions) { _, _ in
                     refreshSample()
                 }
 
-                Stepper(
-                    value: $settings.generatorOptions.pinLength,
-                    in: Generator.minLength...Generator.maxLength
-                ) {
-                    LabeledContent("PIN") {
+                LabeledContent("PIN Length") {
+                    HStack(spacing: 6) {
                         Text("\(settings.generatorOptions.pinLength)")
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
+                        Stepper("", value: $settings.generatorOptions.pinLength, in: Generator.minLength...Generator.maxLength)
+                            .labelsHidden()
+                            .controlSize(.small)
                     }
                 }
 
-                Stepper(
-                    value: $settings.generatorOptions.hexLength,
-                    in: Generator.minLength...Generator.maxLength
-                ) {
-                    LabeledContent("Hex") {
+                LabeledContent("Hex Length") {
+                    HStack(spacing: 6) {
                         Text("\(settings.generatorOptions.hexLength)")
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
+                        Stepper("", value: $settings.generatorOptions.hexLength, in: Generator.minLength...Generator.maxLength)
+                            .labelsHidden()
+                            .controlSize(.small)
                     }
                 }
             }
 
-            Section("String Characters") {
+            Section("String") {
                 Toggle("Lowercase (a–z)", isOn: $settings.generatorOptions.includeLowercase)
                 Toggle("Uppercase (A–Z)", isOn: $settings.generatorOptions.includeUppercase)
                 Toggle("Digits (0–9)", isOn: $settings.generatorOptions.includeDigits)
                 Toggle("Symbols (!@#$…)", isOn: $settings.generatorOptions.includeSymbols)
-                Toggle(isOn: $settings.generatorOptions.excludeAmbiguous) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Exclude ambiguous characters")
-                        Text("Omits 0, O, o, 1, l, I, and |")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
+                Toggle("Exclude ambiguous characters", isOn: $settings.generatorOptions.excludeAmbiguous)
 
-            Section("Preview") {
                 HStack(spacing: 12) {
                     Text(sampleString)
                         .font(.system(.body, design: .monospaced))
@@ -495,34 +394,23 @@ struct SettingsView: View {
 
     private var clipboardPane: some View {
         Form {
-            Section("Shortcut") {
-                LabeledContent {
+            Section {
+                LabeledContent("Toggle Clipboard") {
                     OptionalHotkeyRecorderView(hotkey: $settings.clipboardHotkey)
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Open Clipboard")
-                        Text("Opens CmdBar directly in Clipboard.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
                 }
-            }
 
-            Section("History") {
-                Stepper(
-                    value: $settings.clipboardRetentionDays,
-                    in: 1...365
-                ) {
-                    LabeledContent("Retention") {
+                LabeledContent("Retention") {
+                    HStack(spacing: 6) {
                         Text("\(settings.clipboardRetentionDays) days")
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
+                        Stepper("", value: $settings.clipboardRetentionDays, in: 1...365)
+                            .labelsHidden()
+                            .controlSize(.small)
                     }
                 }
-            }
 
-            Section("Storage") {
-                LabeledContent {
+                LabeledContent("Clipboard Database") {
                     HStack(spacing: 10) {
                         Text("\(clipboardStore.entries.count) entries")
                             .monospacedDigit()
@@ -531,13 +419,6 @@ struct SettingsView: View {
                             clipboardStore.clearAll()
                         }
                         .disabled(clipboardStore.entries.isEmpty)
-                    }
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Clipboard Database")
-                        Text("Stored locally in Application Support. Press ⌘⌫ in CmdBar to delete individual items.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
                     }
                 }
             }
