@@ -266,14 +266,6 @@ final class LauncherViewModel {
 
         case .randomString(let preview):
             copyAndPasteRandomString(preview, copyOnly: copyOnly)
-
-        case .command(let command):
-            switch command {
-            case .clearClipboardHistory:
-                clipboardStore.clearAll()
-                statusMessage = "Clipboard history cleared"
-                rebuildResults()
-            }
         }
     }
 
@@ -416,24 +408,6 @@ final class LauncherViewModel {
                         appIcon: nil,
                         kind: .windowAction(action),
                         score: s + 150
-                    )
-                )
-            }
-        }
-
-        // 5. Built-in Commands
-        for command in BuiltInCommand.allCases {
-            if let s = FuzzyMatcher.bestScore(query: trimmed, primary: command.title, keywords: command.keywords) {
-                scored.append(
-                    SearchResult(
-                        id: "cmd-\(command.id)",
-                        title: command.title,
-                        subtitle: command.subtitle,
-                        category: .command,
-                        symbolName: command.symbolName,
-                        appIcon: nil,
-                        kind: .command(command),
-                        score: s
                     )
                 )
             }

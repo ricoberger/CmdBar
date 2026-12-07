@@ -70,36 +70,6 @@ enum ResultCategory: String, CaseIterable {
     case command = "Command"
 }
 
-enum BuiltInCommand: String, CaseIterable, Identifiable {
-    case clearClipboardHistory
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .clearClipboardHistory: return "Clear Clipboard History"
-        }
-    }
-
-    var subtitle: String {
-        switch self {
-        case .clearClipboardHistory: return "Delete all saved clipboard entries"
-        }
-    }
-
-    var symbolName: String {
-        switch self {
-        case .clearClipboardHistory: return "trash"
-        }
-    }
-
-    var keywords: [String] {
-        switch self {
-        case .clearClipboardHistory: return ["clear", "delete", "clipboard", "history", "wipe"]
-        }
-    }
-}
-
 struct RandomStringPreview: Identifiable, Equatable {
     let id: String
     let value: String
@@ -115,7 +85,6 @@ enum SearchResultKind {
     case openWindow(OpenWindowItem)
     case clipboard(ClipboardEntry)
     case randomString(RandomStringPreview)
-    case command(BuiltInCommand)
 }
 
 struct SearchResult: Identifiable {

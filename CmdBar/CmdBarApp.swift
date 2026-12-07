@@ -29,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private enum HotkeyID {
         static let toggleLauncher: UInt32 = 1
         static let openAppLauncher: UInt32 = 2
+        static let openClipboardHistory: UInt32 = 3
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -82,6 +83,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let appLauncherHotkey = settings.appLauncherHotkey {
             hotkeyManager.register(id: HotkeyID.openAppLauncher, hotkey: appLauncherHotkey) { [weak self] in
                 self?.toggleLauncher(rootCommand: .appLauncher)
+            }
+        }
+
+        if let clipboardHistoryHotkey = settings.clipboardHistoryHotkey {
+            hotkeyManager.register(id: HotkeyID.openClipboardHistory, hotkey: clipboardHistoryHotkey) { [weak self] in
+                self?.toggleLauncher(rootCommand: .clipboardHistory)
             }
         }
     }

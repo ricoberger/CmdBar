@@ -41,7 +41,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .general: return ["general", "hotkey", "shortcut", "accessibility", "permissions", "spotlight"]
         case .appLauncher: return ["app", "apps", "launcher", "applications", "refresh", "paths", "folders", "shortcut"]
         case .randomString: return ["generator", "generate", "random", "string", "password", "uuid", "hex", "pin", "symbols", "length"]
-        case .clipboard: return ["clipboard", "history", "retention", "paste", "clear", "days"]
+        case .clipboard: return ["clipboard", "history", "retention", "paste", "clear", "days", "shortcut", "hotkey"]
         }
     }
 }
@@ -328,6 +328,19 @@ struct SettingsView: View {
 
     private var clipboardPane: some View {
         Form {
+            Section("Shortcut") {
+                LabeledContent {
+                    OptionalHotkeyRecorderView(hotkey: $settings.clipboardHistoryHotkey)
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Open Clipboard History")
+                        Text("Opens CmdBar directly in Clipboard History.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+
             Section("History") {
                 Stepper(
                     value: $settings.clipboardRetentionDays,

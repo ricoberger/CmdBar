@@ -300,4 +300,32 @@ struct CmdBarTests {
         #expect(vm.results.count == 1)
         #expect(vm.results[0].title == "TestUtility")
     }
+
+    @Test @MainActor func clipboardHistoryHotkeyPersistsAndOpensScopedView() {
+        let suiteName = "cmdbar.test.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        let combo = HotkeyCombo(keyCode: 9, modifiers: 2048)
+        settings.clipboardHistoryHotkey = combo
+
+        let reloaded = SettingsStore(defaults: defaults)
+        #expect(reloaded.clipboardHistoryHotkey == combo)
+
+        let clipboardStore = ClipboardStore(databasePath: ":memory:", retentionDays: 30)
+        clipboardStore.addText("copied snippet", sourceApp: "Notes", retentionDays: 30)
+        let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: reloaded)
+        let vm = LauncherViewModel(
+            settings: reloaded,
+            appLauncher: AppLauncher(searchPaths: []),
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor
+        )
+
+        vm.prepareForShow(previousApp: nil, initialRootCommand: .clipboardHistory)
+        #expect(vm.activeRootCommand == .clipboardHistory)
+        #expect(vm.results.count == 1)
+        #expect(vm.results[0].title == "copied snippet")
+    }
 }
