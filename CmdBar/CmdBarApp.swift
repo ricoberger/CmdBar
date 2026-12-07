@@ -179,8 +179,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
             switch Int(event.keyCode) {
             case kVK_Escape:
-                if self.viewModel.activeRootCommand != nil {
-                    self.viewModel.exitToRoot()
+                if self.viewModel.isInSubView {
+                    self.viewModel.navigateBack()
                 } else if !self.viewModel.query.isEmpty {
                     self.viewModel.query = ""
                 } else {

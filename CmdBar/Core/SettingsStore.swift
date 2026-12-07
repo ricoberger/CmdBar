@@ -71,12 +71,46 @@ struct HotkeyCombo: Equatable, Codable, Sendable {
 }
 
 nonisolated struct RandomStringOptions: Equatable, Codable, Sendable {
-    var length: Int = 24
+    var length: Int = 32
+    var pinLength: Int = 6
+    var hexLength: Int = 32
     var includeLowercase: Bool = true
     var includeUppercase: Bool = true
     var includeDigits: Bool = true
     var includeSymbols: Bool = false
     var excludeAmbiguous: Bool = false
+
+    init(
+        length: Int = 32,
+        pinLength: Int = 6,
+        hexLength: Int = 32,
+        includeLowercase: Bool = true,
+        includeUppercase: Bool = true,
+        includeDigits: Bool = true,
+        includeSymbols: Bool = false,
+        excludeAmbiguous: Bool = false
+    ) {
+        self.length = length
+        self.pinLength = pinLength
+        self.hexLength = hexLength
+        self.includeLowercase = includeLowercase
+        self.includeUppercase = includeUppercase
+        self.includeDigits = includeDigits
+        self.includeSymbols = includeSymbols
+        self.excludeAmbiguous = excludeAmbiguous
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.length = try container.decodeIfPresent(Int.self, forKey: .length) ?? 32
+        self.pinLength = try container.decodeIfPresent(Int.self, forKey: .pinLength) ?? 6
+        self.hexLength = try container.decodeIfPresent(Int.self, forKey: .hexLength) ?? 32
+        self.includeLowercase = try container.decodeIfPresent(Bool.self, forKey: .includeLowercase) ?? true
+        self.includeUppercase = try container.decodeIfPresent(Bool.self, forKey: .includeUppercase) ?? true
+        self.includeDigits = try container.decodeIfPresent(Bool.self, forKey: .includeDigits) ?? true
+        self.includeSymbols = try container.decodeIfPresent(Bool.self, forKey: .includeSymbols) ?? false
+        self.excludeAmbiguous = try container.decodeIfPresent(Bool.self, forKey: .excludeAmbiguous) ?? false
+    }
 
     var effectiveCharacterSet: String {
         var chars = ""

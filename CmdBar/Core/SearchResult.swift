@@ -13,7 +13,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .appLauncher: return "Apps"
-        case .randomString: return "Random String"
+        case .randomString: return "Generator"
         case .clipboardHistory: return "Clipboard History"
         case .windowManager: return "Window Manager"
         case .settings: return "Settings"
@@ -43,7 +43,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
     var searchPlaceholder: String {
         switch self {
         case .appLauncher: return "Search apps…"
-        case .randomString: return "Type `rand 32`, `uuid`, `hex 16`, or `pin 6`…"
+        case .randomString: return "Filter generators (String, PIN, UUID, Hex)…"
         case .clipboardHistory: return "Search clipboard history…"
         case .windowManager: return "Search open windows or layouts…"
         case .settings: return "Search settings…"
@@ -109,6 +109,7 @@ struct RandomStringPreview: Identifiable, Equatable {
 
 enum SearchResultKind {
     case rootCommand(RootCommand)
+    case randomStringSubcommand(RandomStringSubcommand)
     case app(AppItem)
     case windowAction(WindowLayoutAction)
     case openWindow(OpenWindowItem)

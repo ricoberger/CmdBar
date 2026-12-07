@@ -59,26 +59,80 @@ struct CmdBarTests {
         #expect(value.allSatisfy { !ambiguous.contains($0) })
     }
 
-    @Test func randomStringGeneratorParsesInlineCommands() {
+    @Test func randomStringSubcommandsGenerateExpectedFormats() {
         let defaults = RandomStringOptions()
+        #expect(defaults.length == 32)
+        #expect(defaults.pinLength == 6)
+        #expect(defaults.hexLength == 32)
 
-        let rand32 = RandomStringGenerator.preview(forQuery: "rand 32", defaults: defaults)
-        #expect(rand32?.value.count == 32)
+        let randVal = RandomStringSubcommand.randomString.generate(options: defaults)
+        #expect(randVal.count == 32)
 
-        let uuid = RandomStringGenerator.preview(forQuery: "uuid", defaults: defaults)
-        #expect(uuid?.value.count == 36)
-        #expect(UUID(uuidString: uuid?.value ?? "") != nil)
+        let randCustom = RandomStringSubcommand.randomString.generate(lengthOverride: 12, options: defaults)
+        #expect(randCustom.count == 12)
 
-        let hex16 = RandomStringGenerator.preview(forQuery: "hex 16", defaults: defaults)
-        #expect(hex16?.value.count == 16)
-        #expect(hex16?.value.allSatisfy { "0123456789abcdef".contains($0) } == true)
+        let pinVal = RandomStringSubcommand.pin.generate(options: defaults)
+        #expect(pinVal.count == 6)
+        #expect(pinVal.allSatisfy { $0.isNumber })
 
-        let pin6 = RandomStringGenerator.preview(forQuery: "pin 6", defaults: defaults)
-        #expect(pin6?.value.count == 6)
-        #expect(pin6?.value.allSatisfy { $0.isNumber } == true)
+        let uuidVal = RandomStringSubcommand.uuid.generate(options: defaults)
+        #expect(uuidVal.count == 36)
+        #expect(UUID(uuidString: uuidVal) != nil)
 
-        let nonCommand = RandomStringGenerator.preview(forQuery: "Safari", defaults: defaults)
-        #expect(nonCommand == nil)
+        let hexVal = RandomStringSubcommand.hex.generate(lengthOverride: 16, options: defaults)
+        #expect(hexVal.count == 16)
+        #expect(hexVal.allSatisfy { "0123456789abcdef".contains($0) })
+    }
+
+    @Test @MainActor func randomStringViewShowsSubcommandsStripsNonDigitsAndDisablesInlineRand32() {
+        let suiteName = "cmdbar.test.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        let appLauncher = AppLauncher(searchPaths: [])
+        let clipboardStore = ClipboardStore(databasePath: ":memory:", retentionDays: 30)
+        let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
+        let vm = LauncherViewModel(
+            settings: settings,
+            appLauncher: appLauncher,
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor
+        )
+
+        // Inline command `rand 32` must not produce a generated preview
+        vm.query = "rand 32"
+        #expect(vm.activeGeneratorPreview == nil)
+        #expect(vm.results.allSatisfy {
+            if case .randomString = $0.kind { return false }
+            return true
+        })
+
+        // Entering Generator shows the 4 subcommands
+        vm.enterRootCommand(.randomString)
+        #expect(vm.results.map(\.title) == ["Generate String", "Generate PIN", "Generate UUID", "Generate Hex"])
+
+        // Selecting Hex shows preview with default length 32 and strips non-numeric input
+        vm.enterRandomSubcommand(.hex)
+        #expect(vm.activeGeneratorPreview?.value.count == 32)
+        vm.query = "16abc"
+        #expect(vm.query == "16")
+        #expect(vm.activeGeneratorPreview?.value.count == 16)
+
+        // Navigating back returns to Random String subcommands, then to root
+        vm.navigateBack()
+        #expect(vm.activeRandomSubcommand == nil)
+        #expect(vm.activeRootCommand == .randomString)
+        vm.navigateBack()
+        #expect(vm.activeRootCommand == nil)
+
+        // UUID ignores input
+        vm.enterRootCommand(.randomString)
+        vm.enterRandomSubcommand(.uuid)
+        #expect(vm.isSearchInputDisabled == true)
+        vm.query = "12"
+        #expect(vm.query == "")
+        #expect(UUID(uuidString: vm.activeGeneratorPreview?.value ?? "") != nil)
     }
 
     // MARK: - ClipboardStore
@@ -179,7 +233,7 @@ struct CmdBarTests {
         #expect(vm.results.count == 5)
         #expect(vm.results.map(\.title) == [
             "Apps",
-            "Random String",
+            "Generator",
             "Clipboard History",
             "Window Manager",
             "Settings",

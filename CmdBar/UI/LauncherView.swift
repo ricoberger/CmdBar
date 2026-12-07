@@ -37,14 +37,14 @@ struct LauncherView: View {
 
     private var searchBar: some View {
         HStack(spacing: 10) {
-            if let activeRoot = viewModel.activeRootCommand {
+            if let breadcrumb = viewModel.breadcrumbTitle {
                 Button {
-                    viewModel.exitToRoot()
+                    viewModel.navigateBack()
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 11, weight: .semibold))
-                        Text(activeRoot.title)
+                        Text(breadcrumb)
                             .font(.system(size: 12, weight: .medium))
                     }
                     .padding(.horizontal, 8)
@@ -53,7 +53,7 @@ struct LauncherView: View {
                     .foregroundStyle(.primary)
                 }
                 .buttonStyle(.plain)
-                .help("Back to root (⎋)")
+                .help("Back (⎋)")
             } else {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 18, weight: .medium))
@@ -66,6 +66,7 @@ struct LauncherView: View {
             )
             .textFieldStyle(.plain)
             .font(.system(size: 18, weight: .regular))
+            .disabled(viewModel.isSearchInputDisabled)
             .focused($isSearchFocused)
             .onSubmit {
                 viewModel.executeSelected()
@@ -164,11 +165,11 @@ struct LauncherView: View {
                 if viewModel.selectedResult?.isDeletableClipboardEntry == true {
                     shortcutHint("⌘⌫", "Delete")
                 }
-                if case .randomString = viewModel.selectedResult?.kind {
+                if viewModel.activeGeneratorPreview != nil {
                     shortcutHint("⌘R", "Regenerate")
                 }
                 shortcutHint("⌘,", "Settings")
-                shortcutHint("⎋", viewModel.activeRootCommand != nil ? "Back" : "Close")
+                shortcutHint("⎋", viewModel.isInSubView ? "Back" : "Close")
             }
         }
         .padding(.horizontal, 14)
@@ -203,7 +204,7 @@ private struct ResultRowView: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(result.title)
-                    .font(result.category == .generator ? .system(size: 14, weight: .medium, design: .monospaced) : .system(size: 14, weight: .medium))
+                    .font(.system(size: 14, weight: .medium))
                     .lineLimit(1)
                     .truncationMode(.tail)
 

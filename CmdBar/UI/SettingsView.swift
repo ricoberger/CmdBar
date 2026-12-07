@@ -13,7 +13,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         switch self {
         case .general: return "General"
         case .appLauncher: return "Apps"
-        case .randomString: return "Random String"
+        case .randomString: return "Generator"
         case .clipboard: return "Clipboard"
         }
     }
@@ -40,7 +40,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         switch self {
         case .general: return ["general", "hotkey", "shortcut", "accessibility", "permissions", "spotlight"]
         case .appLauncher: return ["app", "apps", "launcher", "applications", "refresh", "paths", "folders", "shortcut"]
-        case .randomString: return ["random", "string", "password", "uuid", "hex", "pin", "symbols", "length"]
+        case .randomString: return ["generator", "generate", "random", "string", "password", "uuid", "hex", "pin", "symbols", "length"]
         case .clipboard: return ["clipboard", "history", "retention", "paste", "clear", "days"]
         }
     }
@@ -256,12 +256,12 @@ struct SettingsView: View {
 
     private var randomStringPane: some View {
         Form {
-            Section("Default Format") {
+            Section("Default Lengths") {
                 Stepper(
                     value: $settings.randomStringOptions.length,
                     in: RandomStringGenerator.minLength...RandomStringGenerator.maxLength
                 ) {
-                    LabeledContent("Default length") {
+                    LabeledContent("String") {
                         Text("\(settings.randomStringOptions.length)")
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
@@ -271,6 +271,30 @@ struct SettingsView: View {
                     refreshSample()
                 }
 
+                Stepper(
+                    value: $settings.randomStringOptions.pinLength,
+                    in: RandomStringGenerator.minLength...RandomStringGenerator.maxLength
+                ) {
+                    LabeledContent("PIN") {
+                        Text("\(settings.randomStringOptions.pinLength)")
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                Stepper(
+                    value: $settings.randomStringOptions.hexLength,
+                    in: RandomStringGenerator.minLength...RandomStringGenerator.maxLength
+                ) {
+                    LabeledContent("Hex") {
+                        Text("\(settings.randomStringOptions.hexLength)")
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+
+            Section("String Characters") {
                 Toggle("Lowercase (a–z)", isOn: $settings.randomStringOptions.includeLowercase)
                 Toggle("Uppercase (A–Z)", isOn: $settings.randomStringOptions.includeUppercase)
                 Toggle("Digits (0–9)", isOn: $settings.randomStringOptions.includeDigits)
@@ -297,9 +321,6 @@ struct SettingsView: View {
                         refreshSample()
                     }
                 }
-                Text("Inline commands: `rand`, `rand 32`, `rand 20 symbols`, `uuid`, `hex 16`, `pin 6`.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
