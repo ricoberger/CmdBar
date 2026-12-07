@@ -535,5 +535,70 @@ struct CmdBarTests {
         vm.query = "21 * 2"
         #expect(vm.results.first?.category == .calculator)
         #expect(vm.results.first?.title == "42")
+        #expect(vm.results.first?.subtitle == "= 21 * 2")
+        #expect(vm.footerHints == [
+            FooterShortcutHint(key: "↩", label: "Copy"),
+            FooterShortcutHint(key: "⎋", label: "Close"),
+        ])
+    }
+
+    @Test @MainActor func footerHintsAdaptToContextAndNeverShowSettings() {
+        let suiteName = "cmdbar.test.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        settings.autoPasteOnSelect = true
+
+        let clipboardStore = ClipboardStore(databasePath: ":memory:", retentionDays: 30)
+        clipboardStore.addText("hello", sourceApp: "Notes", retentionDays: 30)
+        let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
+        let vm = LauncherViewModel(
+            settings: settings,
+            appLauncher: AppLauncher(searchPaths: []),
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor
+        )
+
+        // Root overview: Select + Close, never Settings
+        #expect(vm.footerHints == [
+            FooterShortcutHint(key: "↩", label: "Select"),
+            FooterShortcutHint(key: "⎋", label: "Close"),
+        ])
+
+        // Generator value with auto-paste enabled
+        vm.enterRootCommand(.generator)
+        vm.enterGeneratorSubcommand(.string)
+        #expect(vm.footerHints == [
+            FooterShortcutHint(key: "↩", label: "Paste"),
+            FooterShortcutHint(key: "⌘↩", label: "Copy"),
+            FooterShortcutHint(key: "⌘R", label: "Regenerate"),
+            FooterShortcutHint(key: "⎋", label: "Back"),
+        ])
+
+        // Generator value with auto-paste disabled
+        settings.autoPasteOnSelect = false
+        #expect(vm.footerHints == [
+            FooterShortcutHint(key: "↩", label: "Copy"),
+            FooterShortcutHint(key: "⌘R", label: "Regenerate"),
+            FooterShortcutHint(key: "⎋", label: "Back"),
+        ])
+
+        // Clipboard entry with auto-paste enabled
+        settings.autoPasteOnSelect = true
+        vm.enterRootCommand(.clipboardHistory)
+        #expect(vm.footerHints == [
+            FooterShortcutHint(key: "↩", label: "Paste"),
+            FooterShortcutHint(key: "⌘↩", label: "Copy"),
+            FooterShortcutHint(key: "⌘⌫", label: "Delete"),
+            FooterShortcutHint(key: "⎋", label: "Back"),
+        ])
+
+        // Empty search hides primary action
+        vm.exitToRoot()
+        vm.query = "zzzznonexistentquery"
+        #expect(vm.footerHints == [
+            FooterShortcutHint(key: "⎋", label: "Close"),
+        ])
     }
 }

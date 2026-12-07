@@ -2,6 +2,12 @@ import AppKit
 import Foundation
 import Observation
 
+struct FooterShortcutHint: Identifiable, Equatable {
+    let key: String
+    let label: String
+    var id: String { "\(key)-\(label)" }
+}
+
 @Observable
 final class LauncherViewModel {
     var query: String = "" {
@@ -90,6 +96,44 @@ final class LauncherViewModel {
     var selectedResult: SearchResult? {
         guard results.indices.contains(selectedIndex) else { return nil }
         return results[selectedIndex]
+    }
+
+    var footerHints: [FooterShortcutHint] {
+        var hints: [FooterShortcutHint] = []
+
+        if let selected = selectedResult {
+            switch selected.kind {
+            case .rootCommand, .generatorSubcommand, .windowSwitcher, .safariSubcommand:
+                hints.append(FooterShortcutHint(key: "↩", label: "Select"))
+            case .app, .safariBookmark:
+                hints.append(FooterShortcutHint(key: "↩", label: "Open"))
+            case .windowAction:
+                hints.append(FooterShortcutHint(key: "↩", label: "Apply"))
+            case .openWindow, .safariTab:
+                hints.append(FooterShortcutHint(key: "↩", label: "Focus"))
+            case .calculator:
+                hints.append(FooterShortcutHint(key: "↩", label: "Copy"))
+            case .generatorValue:
+                if settings.autoPasteOnSelect {
+                    hints.append(FooterShortcutHint(key: "↩", label: "Paste"))
+                    hints.append(FooterShortcutHint(key: "⌘↩", label: "Copy"))
+                } else {
+                    hints.append(FooterShortcutHint(key: "↩", label: "Copy"))
+                }
+                hints.append(FooterShortcutHint(key: "⌘R", label: "Regenerate"))
+            case .clipboard:
+                if settings.autoPasteOnSelect {
+                    hints.append(FooterShortcutHint(key: "↩", label: "Paste"))
+                    hints.append(FooterShortcutHint(key: "⌘↩", label: "Copy"))
+                } else {
+                    hints.append(FooterShortcutHint(key: "↩", label: "Copy"))
+                }
+                hints.append(FooterShortcutHint(key: "⌘⌫", label: "Delete"))
+            }
+        }
+
+        hints.append(FooterShortcutHint(key: "⎋", label: isInSubView ? "Back" : "Close"))
+        return hints
     }
 
     var searchPlaceholder: String {
@@ -484,7 +528,7 @@ final class LauncherViewModel {
                 SearchResult(
                     id: preview.id,
                     title: preview.value,
-                    subtitle: "\(preview.label) · \(preview.subtitle)",
+                    subtitle: preview.label,
                     category: .generator,
                     symbolName: subcommand.symbolName,
                     appIcon: nil,
@@ -539,7 +583,7 @@ final class LauncherViewModel {
                 SearchResult(
                     id: "calc-\(calc.expression)",
                     title: calc.formattedValue,
-                    subtitle: "= \(calc.expression) · Press ↩ to copy",
+                    subtitle: "= \(calc.expression)",
                     category: .calculator,
                     symbolName: "plus.forwardslash.minus",
                     appIcon: nil,
@@ -904,13 +948,13 @@ final class LauncherViewModel {
         let opts = settings.generatorOptions
         switch sub {
         case .string:
-            return "Default length: \(opts.stringLength) · Press ↩ to generate"
+            return "Default length: \(opts.stringLength)"
         case .pin:
-            return "Default length: \(opts.pinLength) digits · Press ↩ to generate"
+            return "Default length: \(opts.pinLength) digits"
         case .uuid:
-            return "Standard UUID v4 · Press ↩ to generate"
+            return "Standard UUID v4"
         case .hex:
-            return "Default length: \(opts.hexLength) hex chars · Press ↩ to generate"
+            return "Default length: \(opts.hexLength) hex chars"
         }
     }
 
@@ -930,8 +974,7 @@ final class LauncherViewModel {
         return GeneratorPreview(
             id: "gen-\(sub.id)-\(effectiveLength)",
             value: value,
-            label: label,
-            subtitle: "Press ↩ to paste/copy · ⌘↩ copy only · ⌘R regenerate"
+            label: label
         )
     }
 

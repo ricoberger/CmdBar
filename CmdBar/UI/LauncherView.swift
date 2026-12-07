@@ -170,15 +170,9 @@ struct LauncherView: View {
             Spacer()
 
             HStack(spacing: 10) {
-                shortcutHint("↩", "Run")
-                if viewModel.selectedResult?.isDeletableClipboardEntry == true {
-                    shortcutHint("⌘⌫", "Delete")
+                ForEach(viewModel.footerHints) { hint in
+                    shortcutHint(hint.key, hint.label)
                 }
-                if viewModel.activeGeneratorPreview != nil {
-                    shortcutHint("⌘R", "Regenerate")
-                }
-                shortcutHint("⌘,", "Settings")
-                shortcutHint("⎋", viewModel.isInSubView ? "Back" : "Close")
             }
         }
         .padding(.horizontal, 14)

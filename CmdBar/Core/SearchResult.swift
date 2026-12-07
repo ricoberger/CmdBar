@@ -82,7 +82,6 @@ struct GeneratorPreview: Identifiable, Equatable {
     let id: String
     let value: String
     let label: String
-    let subtitle: String
 }
 
 enum SearchResultKind {
