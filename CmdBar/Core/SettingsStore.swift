@@ -258,7 +258,7 @@ final class SettingsStore {
         if defaults.object(forKey: Keys.autoPasteOnSelect) != nil {
             self.autoPasteOnSelect = defaults.bool(forKey: Keys.autoPasteOnSelect)
         } else {
-            self.autoPasteOnSelect = true
+            self.autoPasteOnSelect = false
         }
     }
 

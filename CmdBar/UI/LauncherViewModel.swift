@@ -112,7 +112,12 @@ final class LauncherViewModel {
             case .openWindow, .safariTab:
                 hints.append(FooterShortcutHint(key: "↩", label: "Focus"))
             case .calculator:
-                hints.append(FooterShortcutHint(key: "↩", label: "Copy"))
+                if settings.autoPasteOnSelect {
+                    hints.append(FooterShortcutHint(key: "↩", label: "Paste"))
+                    hints.append(FooterShortcutHint(key: "⌘↩", label: "Copy"))
+                } else {
+                    hints.append(FooterShortcutHint(key: "↩", label: "Copy"))
+                }
             case .generatorValue:
                 if settings.autoPasteOnSelect {
                     hints.append(FooterShortcutHint(key: "↩", label: "Paste"))
@@ -467,7 +472,10 @@ final class LauncherViewModel {
                 sourceApp: "CmdBar",
                 retentionDays: settings.clipboardRetentionDays
             )
+            let shouldPaste = !copyOnly && settings.autoPasteOnSelect
+            let target = previousApp
             onDismiss?()
+            clipboardMonitor.pasteIntoPreviousApp(previousApp: target, autoPaste: shouldPaste)
 
         case .app(let app):
             onDismiss?()

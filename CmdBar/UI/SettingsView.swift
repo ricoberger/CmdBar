@@ -46,7 +46,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
 
     var searchKeywords: [String] {
         switch self {
-        case .general: return ["general", "hotkey", "shortcut", "accessibility", "permissions", "spotlight"]
+        case .general: return ["general", "hotkey", "shortcut", "accessibility", "permissions", "spotlight", "paste", "auto-paste", "behavior"]
         case .apps: return ["app", "apps", "launcher", "applications", "refresh", "paths", "folders", "shortcut"]
         case .generator: return ["generator", "generate", "random", "string", "password", "uuid", "hex", "pin", "symbols", "length"]
         case .clipboard: return ["clipboard", "history", "retention", "paste", "clear", "days", "shortcut", "hotkey"]
@@ -383,6 +383,17 @@ struct SettingsView: View {
                 }
             }
 
+            Section("Behavior") {
+                Toggle(isOn: $settings.autoPasteOnSelect) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Auto-paste on Enter")
+                        Text("Automatically sends ⌘V into the previously focused app for Clipboard, Generator, and Calculator results.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+
             Section("Permissions") {
                 LabeledContent {
                     HStack(spacing: 8) {
@@ -505,15 +516,6 @@ struct SettingsView: View {
                     LabeledContent("Retention") {
                         Text("\(settings.clipboardRetentionDays) days")
                             .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                Toggle(isOn: $settings.autoPasteOnSelect) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Auto-paste on Enter")
-                        Text("Automatically sends ⌘V into the previously focused app when selecting an item.")
-                            .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }

@@ -536,8 +536,16 @@ struct CmdBarTests {
         #expect(vm.results.first?.category == .calculator)
         #expect(vm.results.first?.title == "42")
         #expect(vm.results.first?.subtitle == "= 21 * 2")
+        #expect(settings.autoPasteOnSelect == false)
         #expect(vm.footerHints == [
             FooterShortcutHint(key: "↩", label: "Copy"),
+            FooterShortcutHint(key: "⎋", label: "Close"),
+        ])
+
+        settings.autoPasteOnSelect = true
+        #expect(vm.footerHints == [
+            FooterShortcutHint(key: "↩", label: "Paste"),
+            FooterShortcutHint(key: "⌘↩", label: "Copy"),
             FooterShortcutHint(key: "⎋", label: "Close"),
         ])
     }

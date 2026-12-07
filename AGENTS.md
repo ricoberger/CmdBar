@@ -11,7 +11,7 @@ Core features:
 - **Clipboard**: SQLite-backed (`~/Library/Application Support/CmdBar/clipboard.sqlite`), text and copied file URLs, 30-day default retention, deduplication, manual deletion (`⌘⌫` / `⌃⌫`), auto-paste, and optional direct global shortcut in **Settings → Clipboard**.
 - **Window Manager**: Positioning/sizing layouts (halves, horizontal/vertical thirds, two-thirds, maximize, center with configurable width/height % defaulting to `65% × 75%`), per-layout global shortcuts, and **Window: Switch** (open window search/focus via Accessibility `AXUIElement`, with its own optional global shortcut).
 - **Safari**: **Safari: Tabs** (lists and focuses open Safari tabs via AppleScript / Automation) and **Safari: Bookmarks** (reads `~/Library/Safari/Bookmarks.plist` via Full Disk Access and opens in Safari), both with optional direct global shortcuts in **Settings → Safari**.
-- **Calculator**: Inline pure-Swift recursive-descent math parser in root search (`+`, `-`, `*`/`×`, `/`/`÷`, `^`, parentheses, implicit multiplication, percentages like `15% of 200` and `200 * 15%`, constants `pi`/`e`, and functions `sqrt`, `abs`, `round`, `floor`, `ceil`, `sin`, `cos`, `tan`, `log`, `ln`). Pressing `↩` copies the result without auto-pasting.
+- **Calculator**: Inline pure-Swift recursive-descent math parser in root search (`+`, `-`, `*`/`×`, `/`/`÷`, `^`, parentheses, implicit multiplication, percentages like `15% of 200` and `200 * 15%`, constants `pi`/`e`, and functions `sqrt`, `abs`, `round`, `floor`, `ceil`, `sin`, `cos`, `tan`, `log`, `ln`). Pressing `↩` copies and auto-pastes into the previous app when **Auto-paste on Enter** is enabled (`⌘↩` copies only).
 
 ## Repository Layout
 

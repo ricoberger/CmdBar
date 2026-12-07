@@ -343,9 +343,9 @@ final class ClipboardMonitor {
     }
 
     func pasteIntoPreviousApp(previousApp: NSRunningApplication?, autoPaste: Bool) {
-        guard autoPaste, AXIsProcessTrusted() else { return }
-
         previousApp?.activate(options: [])
+
+        guard autoPaste, AXIsProcessTrusted() else { return }
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
             Self.synthesizeCommandV()
