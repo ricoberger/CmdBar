@@ -152,9 +152,9 @@ struct LauncherView: View {
                 Text(status)
                     .font(.caption)
                     .foregroundStyle(.secondary)
-            } else if !WindowManager.isAccessibilityTrusted() {
+            } else if !Windows.isAccessibilityTrusted() {
                 Button {
-                    WindowManager.openAccessibilitySettings()
+                    Windows.openAccessibilitySettings()
                 } label: {
                     Label("Enable Accessibility for Window & Auto-Paste", systemImage: "exclamationmark.triangle.fill")
                         .font(.caption)

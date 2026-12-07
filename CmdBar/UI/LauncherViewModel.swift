@@ -47,7 +47,7 @@ final class LauncherViewModel {
     var statusMessage: String?
 
     let settings: SettingsStore
-    let appLauncher: AppLauncher
+    let apps: Apps
     let clipboardStore: ClipboardStore
     let clipboardMonitor: ClipboardMonitor
 
@@ -61,12 +61,12 @@ final class LauncherViewModel {
 
     init(
         settings: SettingsStore,
-        appLauncher: AppLauncher,
+        apps: Apps,
         clipboardStore: ClipboardStore,
         clipboardMonitor: ClipboardMonitor
     ) {
         self.settings = settings
-        self.appLauncher = appLauncher
+        self.apps = apps
         self.clipboardStore = clipboardStore
         self.clipboardMonitor = clipboardMonitor
         rebuildResults()
@@ -176,7 +176,7 @@ final class LauncherViewModel {
         self.query = ""
         self.selectedIndex = 0
         self.statusMessage = nil
-        self.openWindows = WindowManager.listOpenWindows()
+        self.openWindows = Windows.listOpenWindows()
         self.clipboardStore.pruneExpired(retentionDays: settings.clipboardRetentionDays)
         self.clipboardStore.reloadEntries()
 
@@ -205,8 +205,8 @@ final class LauncherViewModel {
         statusMessage = nil
 
         if command == .windowManager {
-            openWindows = WindowManager.listOpenWindows()
-        } else if command == .clipboardHistory {
+            openWindows = Windows.listOpenWindows()
+        } else if command == .clipboard {
             clipboardStore.pruneExpired(retentionDays: settings.clipboardRetentionDays)
             clipboardStore.reloadEntries()
         }
@@ -241,7 +241,7 @@ final class LauncherViewModel {
         enteredGeneratorSubcommandFromRootSearch = false
         activeGeneratorPreview = nil
         statusMessage = nil
-        openWindows = WindowManager.listOpenWindows()
+        openWindows = Windows.listOpenWindows()
         if query.isEmpty {
             selectedIndex = 0
             rebuildResults()
@@ -276,7 +276,7 @@ final class LauncherViewModel {
 
         switch subcommand {
         case .tabs:
-            switch SafariManager.listOpenTabs() {
+            switch Safari.listOpenTabs() {
             case .success(let tabs):
                 safariTabs = tabs
                 if tabs.isEmpty {
@@ -289,14 +289,14 @@ final class LauncherViewModel {
                 safariTabs = []
                 emptyStateMessage = "CmdBar needs Automation permission to read Safari tabs."
                 emptyStateActionTitle = "Open Automation Settings"
-                emptyStateAction = { SafariManager.openAutomationSettings() }
+                emptyStateAction = { Safari.openAutomationSettings() }
             case .failure(let msg):
                 safariTabs = []
                 emptyStateMessage = msg
             }
 
         case .bookmarks:
-            switch SafariManager.listBookmarks() {
+            switch Safari.listBookmarks() {
             case .success(let bookmarks):
                 safariBookmarks = bookmarks
                 if bookmarks.isEmpty {
@@ -308,7 +308,7 @@ final class LauncherViewModel {
                 safariBookmarks = []
                 emptyStateMessage = "CmdBar needs Full Disk Access to read Safari bookmarks."
                 emptyStateActionTitle = "Open Full Disk Access Settings"
-                emptyStateAction = { SafariManager.openFullDiskAccessSettings() }
+                emptyStateAction = { Safari.openFullDiskAccessSettings() }
             case .failure(let msg):
                 safariBookmarks = []
                 emptyStateMessage = msg
@@ -453,12 +453,12 @@ final class LauncherViewModel {
         case .safariTab(let tab):
             onDismiss?()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
-                SafariManager.focusTab(tab)
+                Safari.focusTab(tab)
             }
 
         case .safariBookmark(let bookmark):
             onDismiss?()
-            SafariManager.openBookmark(bookmark)
+            Safari.openBookmark(bookmark)
 
         case .calculator(let calc):
             clipboardMonitor.copyToPasteboard(calc.formattedValue, trackInHistory: true)
@@ -471,7 +471,7 @@ final class LauncherViewModel {
 
         case .app(let app):
             onDismiss?()
-            appLauncher.launch(app)
+            apps.launch(app)
 
         case .windowAction(let action):
             onDismiss?()
@@ -479,7 +479,7 @@ final class LauncherViewModel {
             let centerW = settings.windowCenterWidthPercent
             let centerH = settings.windowCenterHeightPercent
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
-                _ = WindowManager.applyLayout(
+                _ = Windows.applyLayout(
                     action,
                     to: target,
                     centerWidthPercent: centerW,
@@ -490,7 +490,7 @@ final class LauncherViewModel {
         case .openWindow(let window):
             onDismiss?()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
-                WindowManager.focusWindow(window)
+                Windows.focusWindow(window)
             }
 
         case .clipboard(let entry):
@@ -630,7 +630,7 @@ final class LauncherViewModel {
         }
 
         // 3. Applications
-        for app in appLauncher.apps {
+        for app in apps.apps {
             if let s = FuzzyMatcher.bestScore(query: trimmed, primary: app.name, keywords: [app.bundleIdentifier ?? ""]) {
                 scored.append(
                     SearchResult(
@@ -639,7 +639,7 @@ final class LauncherViewModel {
                         subtitle: app.url.path,
                         category: .app,
                         symbolName: nil,
-                        appIcon: appLauncher.icon(for: app),
+                        appIcon: apps.icon(for: app),
                         kind: .app(app),
                         score: s + 400
                     )
@@ -714,14 +714,14 @@ final class LauncherViewModel {
 
     private func buildScopedResults(for root: RootCommand, query trimmed: String) -> [SearchResult] {
         switch root {
-        case .appLauncher:
-            return buildAppLauncherResults(query: trimmed)
+        case .apps:
+            return buildAppsResults(query: trimmed)
         case .generator:
             return buildGeneratorSubcommandResults(query: trimmed)
-        case .clipboardHistory:
+        case .clipboard:
             return buildClipboardResults(query: trimmed)
         case .windowManager:
-            return buildWindowManagerResults(query: trimmed)
+            return buildWindowsResults(query: trimmed)
         case .safari:
             return buildSafariResults(query: trimmed)
         case .settings:
@@ -864,16 +864,16 @@ final class LauncherViewModel {
         return scored
     }
 
-    private func buildAppLauncherResults(query trimmed: String) -> [SearchResult] {
+    private func buildAppsResults(query trimmed: String) -> [SearchResult] {
         if trimmed.isEmpty {
-            return appLauncher.apps.enumerated().map { idx, app in
+            return apps.apps.enumerated().map { idx, app in
                 SearchResult(
                     id: "app-\(app.id)",
                     title: app.name,
                     subtitle: app.url.path,
                     category: .app,
                     symbolName: nil,
-                    appIcon: appLauncher.icon(for: app),
+                    appIcon: apps.icon(for: app),
                     kind: .app(app),
                     score: 10_000 - idx
                 )
@@ -881,7 +881,7 @@ final class LauncherViewModel {
         }
 
         var scored: [SearchResult] = []
-        for app in appLauncher.apps {
+        for app in apps.apps {
             if let s = FuzzyMatcher.bestScore(query: trimmed, primary: app.name, keywords: [app.bundleIdentifier ?? ""]) {
                 scored.append(
                     SearchResult(
@@ -890,7 +890,7 @@ final class LauncherViewModel {
                         subtitle: app.url.path,
                         category: .app,
                         symbolName: nil,
-                        appIcon: appLauncher.icon(for: app),
+                        appIcon: apps.icon(for: app),
                         kind: .app(app),
                         score: s
                     )
@@ -1023,7 +1023,7 @@ final class LauncherViewModel {
         return scored
     }
 
-    private func buildWindowManagerResults(query trimmed: String) -> [SearchResult] {
+    private func buildWindowsResults(query trimmed: String) -> [SearchResult] {
         var items: [SearchResult] = []
 
         if windowSwitcherOnly {

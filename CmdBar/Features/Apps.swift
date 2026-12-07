@@ -10,7 +10,7 @@ struct AppItem: Identifiable, Hashable {
 }
 
 @Observable
-final class AppLauncher {
+final class Apps {
     private(set) var apps: [AppItem] = []
     private(set) var searchPaths: [String]
     private var iconCache: [URL: NSImage] = [:]

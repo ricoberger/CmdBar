@@ -2,9 +2,9 @@ import AppKit
 import Foundation
 
 enum RootCommand: String, CaseIterable, Identifiable {
-    case appLauncher
+    case apps
     case generator
-    case clipboardHistory
+    case clipboard
     case windowManager
     case safari
     case settings
@@ -13,9 +13,9 @@ enum RootCommand: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .appLauncher: return "Apps"
+        case .apps: return "Apps"
         case .generator: return "Generator"
-        case .clipboardHistory: return "Clipboard History"
+        case .clipboard: return "Clipboard"
         case .windowManager: return "Window Manager"
         case .safari: return "Safari"
         case .settings: return "Settings"
@@ -24,9 +24,9 @@ enum RootCommand: String, CaseIterable, Identifiable {
 
     var subtitle: String {
         switch self {
-        case .appLauncher: return "Browse and launch installed applications"
+        case .apps: return "Browse and launch installed applications"
         case .generator: return "Generate secure random strings, UUIDs, hex, and PINs"
-        case .clipboardHistory: return "Search and paste copied text and files"
+        case .clipboard: return "Search and paste copied text and files"
         case .windowManager: return "Switch open windows and snap window layouts"
         case .safari: return "Search open Safari tabs and bookmarks"
         case .settings: return "Configure hotkeys, generator defaults, and clipboard"
@@ -35,9 +35,9 @@ enum RootCommand: String, CaseIterable, Identifiable {
 
     var symbolName: String {
         switch self {
-        case .appLauncher: return "square.grid.2x2.fill"
+        case .apps: return "square.grid.2x2.fill"
         case .generator: return "key.fill"
-        case .clipboardHistory: return "clipboard.fill"
+        case .clipboard: return "clipboard.fill"
         case .windowManager: return "macwindow.on.rectangle"
         case .safari: return "safari.fill"
         case .settings: return "gearshape.fill"
@@ -46,9 +46,9 @@ enum RootCommand: String, CaseIterable, Identifiable {
 
     var searchPlaceholder: String {
         switch self {
-        case .appLauncher: return "Search apps…"
+        case .apps: return "Search apps…"
         case .generator: return "Filter generators (String, PIN, UUID, Hex)…"
-        case .clipboardHistory: return "Search clipboard history…"
+        case .clipboard: return "Search clipboard…"
         case .windowManager: return "Search open windows or layouts…"
         case .safari: return "Filter Safari commands (Tabs, Bookmarks)…"
         case .settings: return "Search settings…"
@@ -57,9 +57,9 @@ enum RootCommand: String, CaseIterable, Identifiable {
 
     var keywords: [String] {
         switch self {
-        case .appLauncher: return ["apps", "applications", "launcher", "open"]
+        case .apps: return ["apps", "applications", "launcher", "open"]
         case .generator: return ["generator", "generate", "random", "string", "password", "pw", "uuid", "hex", "pin"]
-        case .clipboardHistory: return ["clipboard", "clip", "history", "paste", "copy"]
+        case .clipboard: return ["clipboard", "clip", "history", "paste", "copy"]
         case .windowManager: return ["window", "windows", "win", "switcher", "layout", "tile", "snap", "resize"]
         case .safari: return ["safari", "browser", "tabs", "bookmarks", "web"]
         case .settings: return ["settings", "preferences", "config", "hotkey", "options"]

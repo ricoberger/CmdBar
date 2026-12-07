@@ -3,7 +3,7 @@ import SwiftUI
 
 private enum SettingsSection: String, CaseIterable, Identifiable {
     case general
-    case appLauncher
+    case apps
     case generator
     case clipboard
     case windowManager
@@ -14,7 +14,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .general: return "General"
-        case .appLauncher: return "Apps"
+        case .apps: return "Apps"
         case .generator: return "Generator"
         case .clipboard: return "Clipboard"
         case .windowManager: return "Window Manager"
@@ -25,7 +25,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
     var symbolName: String {
         switch self {
         case .general: return "gearshape.fill"
-        case .appLauncher: return "square.grid.2x2.fill"
+        case .apps: return "square.grid.2x2.fill"
         case .generator: return "key.fill"
         case .clipboard: return "clipboard.fill"
         case .windowManager: return "macwindow.on.rectangle"
@@ -36,7 +36,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
     var badgeColor: Color {
         switch self {
         case .general: return .gray
-        case .appLauncher: return .indigo
+        case .apps: return .indigo
         case .generator: return .orange
         case .clipboard: return .blue
         case .windowManager: return .teal
@@ -47,7 +47,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
     var searchKeywords: [String] {
         switch self {
         case .general: return ["general", "hotkey", "shortcut", "accessibility", "permissions", "spotlight"]
-        case .appLauncher: return ["app", "apps", "launcher", "applications", "refresh", "paths", "folders", "shortcut"]
+        case .apps: return ["app", "apps", "launcher", "applications", "refresh", "paths", "folders", "shortcut"]
         case .generator: return ["generator", "generate", "random", "string", "password", "uuid", "hex", "pin", "symbols", "length"]
         case .clipboard: return ["clipboard", "history", "retention", "paste", "clear", "days", "shortcut", "hotkey"]
         case .windowManager: return ["window", "windows", "switcher", "layout", "tile", "snap", "center", "half", "third", "maximize", "shortcut", "hotkey"]
@@ -58,14 +58,14 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
 
 struct SettingsView: View {
     @Bindable var settings: SettingsStore
-    let appLauncher: AppLauncher
+    let apps: Apps
     let clipboardStore: ClipboardStore
 
     @State private var selectedSection: SettingsSection? = .general
     @State private var searchText: String = ""
     @State private var sampleString: String = ""
-    @State private var accessibilityGranted: Bool = WindowManager.isAccessibilityTrusted()
-    @State private var fullDiskAccessGranted: Bool = SafariManager.hasFullDiskAccessForBookmarks()
+    @State private var accessibilityGranted: Bool = Windows.isAccessibilityTrusted()
+    @State private var fullDiskAccessGranted: Bool = Safari.hasFullDiskAccessForBookmarks()
 
     private var filteredSections: [SettingsSection] {
         let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -89,8 +89,8 @@ struct SettingsView: View {
         .frame(minWidth: 620, minHeight: 400)
         .onAppear {
             refreshSample()
-            accessibilityGranted = WindowManager.isAccessibilityTrusted()
-            fullDiskAccessGranted = SafariManager.hasFullDiskAccessForBookmarks()
+            accessibilityGranted = Windows.isAccessibilityTrusted()
+            fullDiskAccessGranted = Safari.hasFullDiskAccessForBookmarks()
         }
     }
 
@@ -128,8 +128,8 @@ struct SettingsView: View {
         switch selectedSection ?? .general {
         case .general:
             generalPane
-        case .appLauncher:
-            appLauncherPane
+        case .apps:
+            appsPane
         case .generator:
             generatorPane
         case .clipboard:
@@ -175,10 +175,10 @@ struct SettingsView: View {
                         Text(fullDiskAccessGranted ? "Granted" : "Not Granted")
                             .foregroundStyle(fullDiskAccessGranted ? .secondary : .primary)
                         Button("Open Settings") {
-                            SafariManager.openFullDiskAccessSettings()
+                            Safari.openFullDiskAccessSettings()
                         }
                         Button("Recheck") {
-                            fullDiskAccessGranted = SafariManager.hasFullDiskAccessForBookmarks()
+                            fullDiskAccessGranted = Safari.hasFullDiskAccessForBookmarks()
                         }
                     }
                 } label: {
@@ -281,11 +281,11 @@ struct SettingsView: View {
         )
     }
 
-    private var appLauncherPane: some View {
+    private var appsPane: some View {
         Form {
             Section("Shortcut") {
                 LabeledContent {
-                    OptionalHotkeyRecorderView(hotkey: $settings.appLauncherHotkey)
+                    OptionalHotkeyRecorderView(hotkey: $settings.appsHotkey)
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Open Apps")
@@ -299,11 +299,11 @@ struct SettingsView: View {
             Section("Applications") {
                 LabeledContent {
                     HStack(spacing: 10) {
-                        Text("\(appLauncher.apps.count) indexed")
+                        Text("\(apps.apps.count) indexed")
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
                         Button("Refresh Applications") {
-                            appLauncher.refresh()
+                            apps.refresh()
                         }
                     }
                 } label: {
@@ -391,10 +391,10 @@ struct SettingsView: View {
                         Text(accessibilityGranted ? "Granted" : "Not Granted")
                             .foregroundStyle(accessibilityGranted ? .secondary : .primary)
                         Button("Open Settings") {
-                            WindowManager.openAccessibilitySettings()
+                            Windows.openAccessibilitySettings()
                         }
                         Button("Recheck") {
-                            accessibilityGranted = WindowManager.isAccessibilityTrusted()
+                            accessibilityGranted = Windows.isAccessibilityTrusted()
                         }
                     }
                 } label: {
@@ -486,11 +486,11 @@ struct SettingsView: View {
         Form {
             Section("Shortcut") {
                 LabeledContent {
-                    OptionalHotkeyRecorderView(hotkey: $settings.clipboardHistoryHotkey)
+                    OptionalHotkeyRecorderView(hotkey: $settings.clipboardHotkey)
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Open Clipboard History")
-                        Text("Opens CmdBar directly in Clipboard History.")
+                        Text("Open Clipboard")
+                        Text("Opens CmdBar directly in Clipboard.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

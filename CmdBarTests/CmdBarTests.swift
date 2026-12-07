@@ -90,12 +90,12 @@ struct CmdBarTests {
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
         let settings = SettingsStore(defaults: defaults)
-        let appLauncher = AppLauncher(searchPaths: [])
+        let apps = Apps(searchPaths: [])
         let clipboardStore = ClipboardStore(databasePath: ":memory:", retentionDays: 30)
         let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
         let vm = LauncherViewModel(
             settings: settings,
-            appLauncher: appLauncher,
+            apps: apps,
             clipboardStore: clipboardStore,
             clipboardMonitor: clipboardMonitor
         )
@@ -177,32 +177,32 @@ struct CmdBarTests {
         #expect(reopened.entries.isEmpty)
     }
 
-    // MARK: - WindowManager Geometry
+    // MARK: - Windows Geometry
 
-    @Test func windowManagerCalculatesHalvesThirdsMaxAndCenter() {
+    @Test func windowsCalculatesHalvesThirdsMaxAndCenter() {
         let visible = CGRect(x: 0, y: 25, width: 1500, height: 900)
 
-        #expect(WindowManager.targetFrame(for: .leftHalf, in: visible) == CGRect(x: 0, y: 25, width: 750, height: 900))
-        #expect(WindowManager.targetFrame(for: .rightHalf, in: visible) == CGRect(x: 750, y: 25, width: 750, height: 900))
-        #expect(WindowManager.targetFrame(for: .topHalf, in: visible) == CGRect(x: 0, y: 25, width: 1500, height: 450))
-        #expect(WindowManager.targetFrame(for: .bottomHalf, in: visible) == CGRect(x: 0, y: 475, width: 1500, height: 450))
+        #expect(Windows.targetFrame(for: .leftHalf, in: visible) == CGRect(x: 0, y: 25, width: 750, height: 900))
+        #expect(Windows.targetFrame(for: .rightHalf, in: visible) == CGRect(x: 750, y: 25, width: 750, height: 900))
+        #expect(Windows.targetFrame(for: .topHalf, in: visible) == CGRect(x: 0, y: 25, width: 1500, height: 450))
+        #expect(Windows.targetFrame(for: .bottomHalf, in: visible) == CGRect(x: 0, y: 475, width: 1500, height: 450))
 
-        #expect(WindowManager.targetFrame(for: .leftThird, in: visible) == CGRect(x: 0, y: 25, width: 500, height: 900))
-        #expect(WindowManager.targetFrame(for: .centerThird, in: visible) == CGRect(x: 500, y: 25, width: 500, height: 900))
-        #expect(WindowManager.targetFrame(for: .rightThird, in: visible) == CGRect(x: 1000, y: 25, width: 500, height: 900))
+        #expect(Windows.targetFrame(for: .leftThird, in: visible) == CGRect(x: 0, y: 25, width: 500, height: 900))
+        #expect(Windows.targetFrame(for: .centerThird, in: visible) == CGRect(x: 500, y: 25, width: 500, height: 900))
+        #expect(Windows.targetFrame(for: .rightThird, in: visible) == CGRect(x: 1000, y: 25, width: 500, height: 900))
 
-        #expect(WindowManager.targetFrame(for: .topThird, in: visible) == CGRect(x: 0, y: 25, width: 1500, height: 300))
-        #expect(WindowManager.targetFrame(for: .middleThird, in: visible) == CGRect(x: 0, y: 325, width: 1500, height: 300))
-        #expect(WindowManager.targetFrame(for: .bottomThird, in: visible) == CGRect(x: 0, y: 625, width: 1500, height: 300))
+        #expect(Windows.targetFrame(for: .topThird, in: visible) == CGRect(x: 0, y: 25, width: 1500, height: 300))
+        #expect(Windows.targetFrame(for: .middleThird, in: visible) == CGRect(x: 0, y: 325, width: 1500, height: 300))
+        #expect(Windows.targetFrame(for: .bottomThird, in: visible) == CGRect(x: 0, y: 625, width: 1500, height: 300))
 
-        #expect(WindowManager.targetFrame(for: .maximize, in: visible) == visible)
+        #expect(Windows.targetFrame(for: .maximize, in: visible) == visible)
 
         // Default center: 65% width (975) x 75% height (675), centered in (0, 25, 1500, 900)
-        let defaultCentered = WindowManager.targetFrame(for: .center, in: visible)
+        let defaultCentered = Windows.targetFrame(for: .center, in: visible)
         #expect(defaultCentered == CGRect(x: 262, y: 137, width: 975, height: 675))
 
         // Custom center: 50% x 50%
-        let customCentered = WindowManager.targetFrame(
+        let customCentered = Windows.targetFrame(
             for: .center,
             in: visible,
             centerWidthPercent: 50,
@@ -211,10 +211,10 @@ struct CmdBarTests {
         #expect(customCentered == CGRect(x: 375, y: 250, width: 750, height: 450))
     }
 
-    @Test func windowManagerConvertsCocoaToQuartzRect() {
+    @Test func windowsConvertsCocoaToQuartzRect() {
         // Primary screen height 1000, menu bar 25 at top, dock 75 at bottom -> Cocoa visibleFrame y=75, h=900
         let cocoaVisible = CGRect(x: 0, y: 75, width: 1440, height: 900)
-        let quartz = WindowManager.cocoaToQuartzRect(cocoaVisible, primaryScreenHeight: 1000)
+        let quartz = Windows.cocoaToQuartzRect(cocoaVisible, primaryScreenHeight: 1000)
         #expect(quartz == CGRect(x: 0, y: 25, width: 1440, height: 900))
     }
 
@@ -226,14 +226,14 @@ struct CmdBarTests {
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
         let settings = SettingsStore(defaults: defaults)
-        let appLauncher = AppLauncher()
+        let apps = Apps()
         let clipboardStore = ClipboardStore(databasePath: ":memory:", retentionDays: 30)
         clipboardStore.addText("secret-clip-token-xyz", sourceApp: "Notes", retentionDays: 30)
         let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
 
         let vm = LauncherViewModel(
             settings: settings,
-            appLauncher: appLauncher,
+            apps: apps,
             clipboardStore: clipboardStore,
             clipboardMonitor: clipboardMonitor
         )
@@ -244,7 +244,7 @@ struct CmdBarTests {
         #expect(vm.results.map(\.title) == [
             "Apps",
             "Generator",
-            "Clipboard History",
+            "Clipboard",
             "Window Manager",
             "Safari",
             "Settings",
@@ -258,9 +258,9 @@ struct CmdBarTests {
         vm.query = "left half"
         #expect(vm.results.contains { $0.category == .windowAction })
 
-        // Entering Clipboard History scopes to clipboard entries
-        vm.enterRootCommand(.clipboardHistory)
-        #expect(vm.activeRootCommand == .clipboardHistory)
+        // Entering Clipboard scopes to clipboard entries
+        vm.enterRootCommand(.clipboard)
+        #expect(vm.activeRootCommand == .clipboard)
         #expect(vm.query.isEmpty)
         #expect(vm.results.count == 1)
         #expect(vm.results[0].category == .clipboard)
@@ -271,9 +271,9 @@ struct CmdBarTests {
         #expect(vm.results.count == 6)
     }
 
-    // MARK: - App Launcher Settings & Custom Search Paths
+    // MARK: - Apps Settings & Custom Search Paths
 
-    @Test @MainActor func appLauncherUsesConfiguredSearchPathsAndDirectShortcutScope() throws {
+    @Test @MainActor func appsUsesConfiguredSearchPathsAndDirectShortcutScope() throws {
         let tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("cmdbar-apps-\(UUID().uuidString)", isDirectory: true)
         let dummyApp = tempDir.appendingPathComponent("TestUtility.app", isDirectory: true)
@@ -286,56 +286,56 @@ struct CmdBarTests {
 
         let settings = SettingsStore(defaults: defaults)
         settings.appSearchPaths = [tempDir.path]
-        settings.appLauncherHotkey = HotkeyCombo(keyCode: 0, modifiers: 2048)
+        settings.appsHotkey = HotkeyCombo(keyCode: 0, modifiers: 2048)
 
         // Verify persistence
         let reloaded = SettingsStore(defaults: defaults)
         #expect(reloaded.appSearchPaths == [tempDir.path])
-        #expect(reloaded.appLauncherHotkey == HotkeyCombo(keyCode: 0, modifiers: 2048))
+        #expect(reloaded.appsHotkey == HotkeyCombo(keyCode: 0, modifiers: 2048))
 
-        let launcher = AppLauncher(searchPaths: reloaded.appSearchPaths)
-        #expect(launcher.apps.count == 1)
-        #expect(launcher.apps[0].name == "TestUtility")
+        let apps = Apps(searchPaths: reloaded.appSearchPaths)
+        #expect(apps.apps.count == 1)
+        #expect(apps.apps[0].name == "TestUtility")
 
         let clipboardStore = ClipboardStore(databasePath: ":memory:", retentionDays: 30)
         let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: reloaded)
         let vm = LauncherViewModel(
             settings: reloaded,
-            appLauncher: launcher,
+            apps: apps,
             clipboardStore: clipboardStore,
             clipboardMonitor: clipboardMonitor
         )
 
-        vm.prepareForShow(previousApp: nil, initialRootCommand: .appLauncher)
-        #expect(vm.activeRootCommand == .appLauncher)
+        vm.prepareForShow(previousApp: nil, initialRootCommand: .apps)
+        #expect(vm.activeRootCommand == .apps)
         #expect(vm.results.count == 1)
         #expect(vm.results[0].title == "TestUtility")
     }
 
-    @Test @MainActor func clipboardHistoryHotkeyPersistsAndOpensScopedView() {
+    @Test @MainActor func clipboardHotkeyPersistsAndOpensScopedView() {
         let suiteName = "cmdbar.test.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
         let settings = SettingsStore(defaults: defaults)
         let combo = HotkeyCombo(keyCode: 9, modifiers: 2048)
-        settings.clipboardHistoryHotkey = combo
+        settings.clipboardHotkey = combo
 
         let reloaded = SettingsStore(defaults: defaults)
-        #expect(reloaded.clipboardHistoryHotkey == combo)
+        #expect(reloaded.clipboardHotkey == combo)
 
         let clipboardStore = ClipboardStore(databasePath: ":memory:", retentionDays: 30)
         clipboardStore.addText("copied snippet", sourceApp: "Notes", retentionDays: 30)
         let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: reloaded)
         let vm = LauncherViewModel(
             settings: reloaded,
-            appLauncher: AppLauncher(searchPaths: []),
+            apps: Apps(searchPaths: []),
             clipboardStore: clipboardStore,
             clipboardMonitor: clipboardMonitor
         )
 
-        vm.prepareForShow(previousApp: nil, initialRootCommand: .clipboardHistory)
-        #expect(vm.activeRootCommand == .clipboardHistory)
+        vm.prepareForShow(previousApp: nil, initialRootCommand: .clipboard)
+        #expect(vm.activeRootCommand == .clipboard)
         #expect(vm.results.count == 1)
         #expect(vm.results[0].title == "copied snippet")
     }
@@ -366,7 +366,7 @@ struct CmdBarTests {
         let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: reloaded)
         let vm = LauncherViewModel(
             settings: reloaded,
-            appLauncher: AppLauncher(searchPaths: []),
+            apps: Apps(searchPaths: []),
             clipboardStore: clipboardStore,
             clipboardMonitor: clipboardMonitor
         )
@@ -400,9 +400,9 @@ struct CmdBarTests {
 
     // MARK: - Safari
 
-    @Test func safariManagerParsesTabsOutputAndBookmarksPlist() throws {
+    @Test func safariParsesTabsOutputAndBookmarksPlist() throws {
         let rawTabs = "1\u{1F}1\u{1F}Apple\u{1F}https://www.apple.com\u{1E}1\u{1F}2\u{1F}GitHub\u{1F}https://github.com\u{1E}"
-        let tabs = SafariManager.parseTabsOutput(rawTabs)
+        let tabs = Safari.parseTabsOutput(rawTabs)
         #expect(tabs.count == 2)
         #expect(tabs[0].windowIndex == 1)
         #expect(tabs[0].tabIndex == 1)
@@ -449,7 +449,7 @@ struct CmdBarTests {
         ]
 
         let data = try PropertyListSerialization.data(fromPropertyList: plistDict, format: .binary, options: 0)
-        let bookmarks = SafariManager.parseBookmarksPlist(data: data)
+        let bookmarks = Safari.parseBookmarksPlist(data: data)
         #expect(bookmarks.count == 2)
         #expect(bookmarks[0].title == "Swift.org")
         #expect(bookmarks[0].folderPath == "Favorites")
@@ -476,7 +476,7 @@ struct CmdBarTests {
         let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: reloaded)
         let vm = LauncherViewModel(
             settings: reloaded,
-            appLauncher: AppLauncher(searchPaths: []),
+            apps: Apps(searchPaths: []),
             clipboardStore: clipboardStore,
             clipboardMonitor: clipboardMonitor
         )
@@ -527,7 +527,7 @@ struct CmdBarTests {
         let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
         let vm = LauncherViewModel(
             settings: settings,
-            appLauncher: AppLauncher(searchPaths: []),
+            apps: Apps(searchPaths: []),
             clipboardStore: clipboardStore,
             clipboardMonitor: clipboardMonitor
         )
@@ -555,7 +555,7 @@ struct CmdBarTests {
         let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
         let vm = LauncherViewModel(
             settings: settings,
-            appLauncher: AppLauncher(searchPaths: []),
+            apps: Apps(searchPaths: []),
             clipboardStore: clipboardStore,
             clipboardMonitor: clipboardMonitor
         )
@@ -586,7 +586,7 @@ struct CmdBarTests {
 
         // Clipboard entry with auto-paste enabled
         settings.autoPasteOnSelect = true
-        vm.enterRootCommand(.clipboardHistory)
+        vm.enterRootCommand(.clipboard)
         #expect(vm.footerHints == [
             FooterShortcutHint(key: "↩", label: "Paste"),
             FooterShortcutHint(key: "⌘↩", label: "Copy"),

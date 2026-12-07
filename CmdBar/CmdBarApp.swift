@@ -20,7 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var keyMonitor: Any?
 
     private let settings = SettingsStore()
-    private var appLauncher: AppLauncher!
+    private var apps: Apps!
     private var clipboardStore: ClipboardStore!
     private var clipboardMonitor: ClipboardMonitor!
     private var viewModel: LauncherViewModel!
@@ -28,8 +28,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private enum HotkeyID {
         static let toggleLauncher: UInt32 = 1
-        static let openAppLauncher: UInt32 = 2
-        static let openClipboardHistory: UInt32 = 3
+        static let openApps: UInt32 = 2
+        static let openClipboard: UInt32 = 3
         static let openWindowSwitcher: UInt32 = 4
         static let openSafariTabs: UInt32 = 5
         static let openSafariBookmarks: UInt32 = 6
@@ -39,14 +39,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
 
-        appLauncher = AppLauncher(searchPaths: settings.appSearchPaths)
+        apps = Apps(searchPaths: settings.appSearchPaths)
         clipboardStore = ClipboardStore(retentionDays: settings.clipboardRetentionDays)
         clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
         clipboardMonitor.start()
 
         viewModel = LauncherViewModel(
             settings: settings,
-            appLauncher: appLauncher,
+            apps: apps,
             clipboardStore: clipboardStore,
             clipboardMonitor: clipboardMonitor
         )
@@ -67,7 +67,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.registerHotkeys()
         }
         settings.onAppSearchPathsChanged = { [weak self] newPaths in
-            self?.appLauncher.updateSearchPaths(newPaths)
+            self?.apps.updateSearchPaths(newPaths)
         }
     }
 
@@ -84,15 +84,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.toggleLauncher(rootCommand: nil)
         }
 
-        if let appLauncherHotkey = settings.appLauncherHotkey {
-            hotkeyManager.register(id: HotkeyID.openAppLauncher, hotkey: appLauncherHotkey) { [weak self] in
-                self?.toggleLauncher(rootCommand: .appLauncher)
+        if let appsHotkey = settings.appsHotkey {
+            hotkeyManager.register(id: HotkeyID.openApps, hotkey: appsHotkey) { [weak self] in
+                self?.toggleLauncher(rootCommand: .apps)
             }
         }
 
-        if let clipboardHistoryHotkey = settings.clipboardHistoryHotkey {
-            hotkeyManager.register(id: HotkeyID.openClipboardHistory, hotkey: clipboardHistoryHotkey) { [weak self] in
-                self?.toggleLauncher(rootCommand: .clipboardHistory)
+        if let clipboardHotkey = settings.clipboardHotkey {
+            hotkeyManager.register(id: HotkeyID.openClipboard, hotkey: clipboardHotkey) { [weak self] in
+                self?.toggleLauncher(rootCommand: .clipboard)
             }
         }
 
@@ -124,7 +124,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 } else {
                     targetApp = NSWorkspace.shared.frontmostApplication
                 }
-                _ = WindowManager.applyLayout(
+                _ = Windows.applyLayout(
                     action,
                     to: targetApp,
                     centerWidthPercent: self.settings.windowCenterWidthPercent,
@@ -327,7 +327,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.center()
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(
-            rootView: SettingsView(settings: settings, appLauncher: appLauncher, clipboardStore: clipboardStore)
+            rootView: SettingsView(settings: settings, apps: apps, clipboardStore: clipboardStore)
         )
         self.settingsWindow = window
 

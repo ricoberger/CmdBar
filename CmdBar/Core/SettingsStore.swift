@@ -153,12 +153,12 @@ final class SettingsStore {
         didSet { saveCodable(hotkey, forKey: Keys.hotkey); onHotkeysChanged?() }
     }
 
-    var appLauncherHotkey: HotkeyCombo? {
-        didSet { saveOptionalCodable(appLauncherHotkey, forKey: Keys.appLauncherHotkey); onHotkeysChanged?() }
+    var appsHotkey: HotkeyCombo? {
+        didSet { saveOptionalCodable(appsHotkey, forKey: Keys.appsHotkey); onHotkeysChanged?() }
     }
 
-    var clipboardHistoryHotkey: HotkeyCombo? {
-        didSet { saveOptionalCodable(clipboardHistoryHotkey, forKey: Keys.clipboardHistoryHotkey); onHotkeysChanged?() }
+    var clipboardHotkey: HotkeyCombo? {
+        didSet { saveOptionalCodable(clipboardHotkey, forKey: Keys.clipboardHotkey); onHotkeysChanged?() }
     }
 
     var windowSwitcherHotkey: HotkeyCombo? {
@@ -219,8 +219,8 @@ final class SettingsStore {
 
     private enum Keys {
         static let hotkey = "cmdbar.hotkey"
-        static let appLauncherHotkey = "cmdbar.appLauncherHotkey"
-        static let clipboardHistoryHotkey = "cmdbar.clipboardHistoryHotkey"
+        static let appsHotkey = "cmdbar.appsHotkey"
+        static let clipboardHotkey = "cmdbar.clipboardHotkey"
         static let windowSwitcherHotkey = "cmdbar.windowSwitcherHotkey"
         static let safariTabsHotkey = "cmdbar.safariTabsHotkey"
         static let safariBookmarksHotkey = "cmdbar.safariBookmarksHotkey"
@@ -236,8 +236,8 @@ final class SettingsStore {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         self.hotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.hotkey) ?? .defaultHotkey
-        self.appLauncherHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.appLauncherHotkey)
-        self.clipboardHistoryHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.clipboardHistoryHotkey)
+        self.appsHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.appsHotkey)
+        self.clipboardHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.clipboardHotkey)
         self.windowSwitcherHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.windowSwitcherHotkey)
         self.safariTabsHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.safariTabsHotkey)
         self.safariBookmarksHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.safariBookmarksHotkey)

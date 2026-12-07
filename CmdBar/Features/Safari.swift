@@ -65,7 +65,7 @@ enum SafariLoadResult<T> {
     case failure(String)
 }
 
-struct SafariManager {
+struct Safari {
     private static let safariBundleID = "com.apple.Safari"
     private static let recordSeparator = "\u{1E}"
     private static let fieldSeparator = "\u{1F}"

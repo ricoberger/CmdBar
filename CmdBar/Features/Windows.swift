@@ -115,7 +115,7 @@ struct OpenWindowItem: Identifiable {
     let axWindow: AXUIElement?
 }
 
-struct WindowManager {
+struct Windows {
     static func isAccessibilityTrusted() -> Bool {
         AXIsProcessTrusted()
     }
