@@ -143,11 +143,7 @@ final class LauncherViewModel {
 
     var searchPlaceholder: String {
         if let sub = activeGeneratorSubcommand {
-            if sub.acceptsLength {
-                let defaultLen = sub.defaultLength(from: settings.generatorOptions)
-                return "Length (default: \(defaultLen), 1–\(Generator.maxLength))…"
-            }
-            return "UUID v4 (fixed length)"
+            return sub.acceptsLength ? "Length…" : "UUID v4"
         }
         if let safariSub = activeSafariSubcommand {
             return safariSub.searchPlaceholder
@@ -155,7 +151,7 @@ final class LauncherViewModel {
         if activeRootCommand == .windows && windowSwitcherOnly {
             return "Search open windows…"
         }
-        return activeRootCommand?.searchPlaceholder ?? "Search commands, apps, or layouts…"
+        return activeRootCommand?.searchPlaceholder ?? "Search…"
     }
 
     func triggerEmptyStateAction() {
@@ -958,11 +954,11 @@ final class LauncherViewModel {
         case .string:
             return "Default length: \(opts.stringLength)"
         case .pin:
-            return "Default length: \(opts.pinLength) digits"
+            return "Default length: \(opts.pinLength)"
         case .uuid:
-            return "Standard UUID v4"
+            return "UUID v4"
         case .hex:
-            return "Default length: \(opts.hexLength) hex chars"
+            return "Default length: \(opts.hexLength)"
         }
     }
 
@@ -1040,7 +1036,7 @@ final class LauncherViewModel {
                     SearchResult(
                         id: win.id,
                         title: win.title,
-                        subtitle: "Switch to \(win.appName)",
+                        subtitle: win.appName,
                         category: .openWindow,
                         symbolName: "macwindow",
                         appIcon: win.appIcon,
@@ -1060,7 +1056,7 @@ final class LauncherViewModel {
                         SearchResult(
                             id: win.id,
                             title: win.title,
-                            subtitle: "Switch to \(win.appName)",
+                            subtitle: win.appName,
                             category: .openWindow,
                             symbolName: "macwindow",
                             appIcon: win.appIcon,

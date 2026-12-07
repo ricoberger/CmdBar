@@ -52,10 +52,10 @@ enum WindowLayoutAction: String, CaseIterable, Identifiable, Sendable {
 
     var subtitle: String {
         switch self {
-        case .leftHalf: return "Snap active window to left 50%"
-        case .rightHalf: return "Snap active window to right 50%"
-        case .topHalf: return "Snap active window to top 50%"
-        case .bottomHalf: return "Snap active window to bottom 50%"
+        case .leftHalf: return "Snap active window to left 1/2"
+        case .rightHalf: return "Snap active window to right 1/2"
+        case .topHalf: return "Snap active window to top 1/2"
+        case .bottomHalf: return "Snap active window to bottom 1/2"
         case .leftThird: return "Snap active window to left 1/3"
         case .centerThird: return "Snap active window to center 1/3"
         case .rightThird: return "Snap active window to right 1/3"

@@ -33,6 +33,13 @@ struct LauncherView: View {
         .onAppear {
             isSearchFocused = true
         }
+        .onChange(of: viewModel.isSearchInputDisabled) { _, isDisabled in
+            if !isDisabled {
+                DispatchQueue.main.async {
+                    isSearchFocused = true
+                }
+            }
+        }
     }
 
     private var searchBar: some View {

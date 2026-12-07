@@ -25,11 +25,11 @@ enum RootCommand: String, CaseIterable, Identifiable {
     var subtitle: String {
         switch self {
         case .apps: return "Browse and launch installed applications"
-        case .generator: return "Generate secure random strings, UUIDs, hex, and PINs"
-        case .clipboard: return "Search and paste copied text and files"
+        case .generator: return "Generate random strings, PINs, UUIDs, and hex"
+        case .clipboard: return "Search copied text and files"
         case .windows: return "Switch open windows and snap window layouts"
         case .safari: return "Search open Safari tabs and bookmarks"
-        case .settings: return "Configure hotkeys, generator defaults, and clipboard"
+        case .settings: return "Configure shortcuts, permissions, and preferences"
         }
     }
 
@@ -47,10 +47,10 @@ enum RootCommand: String, CaseIterable, Identifiable {
     var searchPlaceholder: String {
         switch self {
         case .apps: return "Search apps…"
-        case .generator: return "Filter generators (String, PIN, UUID, Hex)…"
+        case .generator: return "Search generators…"
         case .clipboard: return "Search clipboard…"
-        case .windows: return "Search open windows or layouts…"
-        case .safari: return "Filter Safari commands (Tabs, Bookmarks)…"
+        case .windows: return "Search window layouts…"
+        case .safari: return "Search Safari…"
         case .settings: return "Search settings…"
         }
     }

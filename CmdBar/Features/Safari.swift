@@ -30,7 +30,7 @@ nonisolated enum SafariSubcommand: String, CaseIterable, Identifiable, Sendable 
 
     var searchPlaceholder: String {
         switch self {
-        case .tabs: return "Search open Safari tabs…"
+        case .tabs: return "Search Safari tabs…"
         case .bookmarks: return "Search Safari bookmarks…"
         }
     }
