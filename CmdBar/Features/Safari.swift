@@ -67,8 +67,8 @@ enum SafariLoadResult<T> {
 
 struct Safari {
     private static let safariBundleID = "com.apple.Safari"
-    private static let recordSeparator = "\u{1E}"
-    private static let fieldSeparator = "\u{1F}"
+    nonisolated private static let recordSeparator = "\u{1E}"
+    nonisolated private static let fieldSeparator = "\u{1F}"
 
     static var defaultBookmarksPath: String {
         FileManager.default.homeDirectoryForCurrentUser

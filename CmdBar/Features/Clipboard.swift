@@ -307,8 +307,9 @@ final class ClipboardMonitor {
         stop()
         lastChangeCount = NSPasteboard.general.changeCount
         timer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { [weak self] _ in
+            guard let self else { return }
             Task { @MainActor in
-                self?.pollPasteboard()
+                self.pollPasteboard()
             }
         }
     }
