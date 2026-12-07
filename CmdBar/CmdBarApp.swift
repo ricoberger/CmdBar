@@ -45,9 +45,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         viewModel.onOpenSettings = { [weak self] in
             self?.openSettings()
         }
-        viewModel.onQuit = {
-            NSApp.terminate(nil)
-        }
 
         setupStatusBar()
         setupPanel()
@@ -160,7 +157,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
             switch Int(event.keyCode) {
             case kVK_Escape:
-                if !self.viewModel.query.isEmpty {
+                if self.viewModel.activeRootCommand != nil {
+                    self.viewModel.exitToRoot()
+                } else if !self.viewModel.query.isEmpty {
                     self.viewModel.query = ""
                 } else {
                     self.hideLauncher()

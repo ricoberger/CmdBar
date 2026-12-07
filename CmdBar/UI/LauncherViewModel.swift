@@ -14,6 +14,7 @@ final class LauncherViewModel {
         }
     }
 
+    private(set) var activeRootCommand: RootCommand?
     private(set) var results: [SearchResult] = []
     var selectedIndex: Int = 0
     var statusMessage: String?
@@ -31,7 +32,6 @@ final class LauncherViewModel {
 
     var onDismiss: (() -> Void)?
     var onOpenSettings: (() -> Void)?
-    var onQuit: (() -> Void)?
 
     init(
         settings: SettingsStore,
@@ -51,8 +51,13 @@ final class LauncherViewModel {
         return results[selectedIndex]
     }
 
+    var searchPlaceholder: String {
+        activeRootCommand?.searchPlaceholder ?? "Search commands, apps, or layouts…"
+    }
+
     func prepareForShow(previousApp: NSRunningApplication?) {
         self.previousApp = previousApp
+        self.activeRootCommand = nil
         self.query = ""
         self.selectedIndex = 0
         self.statusMessage = nil
@@ -64,13 +69,55 @@ final class LauncherViewModel {
         rebuildResults()
     }
 
+    func enterRootCommand(_ command: RootCommand) {
+        if command == .settings {
+            onDismiss?()
+            onOpenSettings?()
+            return
+        }
+
+        activeRootCommand = command
+        statusMessage = nil
+        cachedGeneratorQuery = nil
+        cachedGeneratorPreview = nil
+
+        if command == .windowManager {
+            openWindows = WindowManager.listOpenWindows()
+        } else if command == .clipboardHistory {
+            clipboardStore.pruneExpired(retentionDays: settings.clipboardRetentionDays)
+            clipboardStore.reloadEntries()
+        }
+
+        if query.isEmpty {
+            selectedIndex = 0
+            rebuildResults()
+        } else {
+            query = ""
+            selectedIndex = 0
+        }
+    }
+
+    func exitToRoot() {
+        guard activeRootCommand != nil else { return }
+        activeRootCommand = nil
+        statusMessage = nil
+        cachedGeneratorQuery = nil
+        cachedGeneratorPreview = nil
+        if query.isEmpty {
+            selectedIndex = 0
+            rebuildResults()
+        } else {
+            query = ""
+            selectedIndex = 0
+        }
+    }
+
     func moveSelection(delta: Int) {
         guard !results.isEmpty else {
             selectedIndex = 0
             return
         }
-        let next = (selectedIndex + delta + results.count) % results.count
-        selectedIndex = next
+        selectedIndex = (selectedIndex + delta + results.count) % results.count
     }
 
     func regenerateRandomString() {
@@ -103,6 +150,9 @@ final class LauncherViewModel {
 
     func execute(_ result: SearchResult, copyOnly: Bool = false) {
         switch result.kind {
+        case .rootCommand(let command):
+            enterRootCommand(command)
+
         case .app(let app):
             onDismiss?()
             appLauncher.launch(app)
@@ -141,9 +191,6 @@ final class LauncherViewModel {
 
         case .command(let command):
             switch command {
-            case .openSettings:
-                onDismiss?()
-                onOpenSettings?()
             case .refreshApps:
                 appLauncher.refresh()
                 statusMessage = "Refreshed \(appLauncher.apps.count) apps"
@@ -152,8 +199,6 @@ final class LauncherViewModel {
                 clipboardStore.clearAll()
                 statusMessage = "Clipboard history cleared"
                 rebuildResults()
-            case .quitApp:
-                onQuit?()
             }
         }
     }
@@ -161,12 +206,39 @@ final class LauncherViewModel {
     func rebuildResults() {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        if trimmed.isEmpty {
-            results = buildDefaultResults()
-            selectedIndex = 0
-            return
+        if let activeRootCommand {
+            results = buildScopedResults(for: activeRootCommand, query: trimmed)
+        } else if trimmed.isEmpty {
+            results = buildRootOverviewResults()
+        } else {
+            results = buildRootSearchResults(query: trimmed)
         }
 
+        if selectedIndex >= results.count {
+            selectedIndex = 0
+        }
+    }
+
+    // MARK: - Root Overview & Global Search
+
+    private func buildRootOverviewResults() -> [SearchResult] {
+        RootCommand.allCases.enumerated().map { idx, command in
+            SearchResult(
+                id: "root-\(command.id)",
+                title: command.title,
+                subtitle: command.subtitle,
+                category: .command,
+                symbolName: command.symbolName,
+                appIcon: nil,
+                kind: .rootCommand(command),
+                score: 10_000 - idx
+            )
+        }
+    }
+
+    /// Searches across root commands, apps, window layouts, random string commands, and built-in commands.
+    /// Intentionally excludes individual clipboard history entries and open windows.
+    private func buildRootSearchResults(query trimmed: String) -> [SearchResult] {
         var scored: [SearchResult] = []
 
         // 1. Inline random string generator
@@ -185,127 +257,231 @@ final class LauncherViewModel {
             )
         }
 
-        // Check for category-focused prefixes like "clip ..." or "win ..."
-        let lower = trimmed.lowercased()
-        let clipboardFilterQuery: String? = {
-            if lower == "clip" || lower == "clipboard" { return "" }
-            if lower.hasPrefix("clip ") { return String(trimmed.dropFirst(5)).trimmingCharacters(in: .whitespaces) }
-            if lower.hasPrefix("clipboard ") { return String(trimmed.dropFirst(10)).trimmingCharacters(in: .whitespaces) }
-            return nil
-        }()
-
-        let windowFilterQuery: String? = {
-            if lower == "win" || lower == "window" || lower == "windows" { return "" }
-            if lower.hasPrefix("win ") { return String(trimmed.dropFirst(4)).trimmingCharacters(in: .whitespaces) }
-            if lower.hasPrefix("window ") { return String(trimmed.dropFirst(7)).trimmingCharacters(in: .whitespaces) }
-            return nil
-        }()
-
-        // 2. Applications
-        if clipboardFilterQuery == nil {
-            for app in appLauncher.apps {
-                if let s = FuzzyMatcher.bestScore(query: trimmed, primary: app.name, keywords: [app.bundleIdentifier ?? ""]) {
-                    scored.append(
-                        SearchResult(
-                            id: "app-\(app.id)",
-                            title: app.name,
-                            subtitle: app.url.path,
-                            category: .app,
-                            symbolName: nil,
-                            appIcon: appLauncher.icon(for: app),
-                            kind: .app(app),
-                            score: s + 400
-                        )
+        // 2. Root commands
+        for command in RootCommand.allCases {
+            if let s = FuzzyMatcher.bestScore(query: trimmed, primary: command.title, keywords: command.keywords) {
+                scored.append(
+                    SearchResult(
+                        id: "root-\(command.id)",
+                        title: command.title,
+                        subtitle: command.subtitle,
+                        category: .command,
+                        symbolName: command.symbolName,
+                        appIcon: nil,
+                        kind: .rootCommand(command),
+                        score: s + 500
                     )
-                }
+                )
             }
         }
 
-        // 3. Open Windows (window search)
-        if clipboardFilterQuery == nil {
-            let effectiveQuery = windowFilterQuery ?? trimmed
-            for win in openWindows {
-                let s: Int?
-                if effectiveQuery.isEmpty {
-                    s = 6_500
-                } else {
-                    s = FuzzyMatcher.bestScore(
-                        query: effectiveQuery,
-                        primary: win.title,
-                        keywords: [win.appName, "window", "switch"]
+        // 3. Applications
+        for app in appLauncher.apps {
+            if let s = FuzzyMatcher.bestScore(query: trimmed, primary: app.name, keywords: [app.bundleIdentifier ?? ""]) {
+                scored.append(
+                    SearchResult(
+                        id: "app-\(app.id)",
+                        title: app.name,
+                        subtitle: app.url.path,
+                        category: .app,
+                        symbolName: nil,
+                        appIcon: appLauncher.icon(for: app),
+                        kind: .app(app),
+                        score: s + 400
                     )
-                }
-                if let s {
-                    scored.append(
-                        SearchResult(
-                            id: win.id,
-                            title: win.title,
-                            subtitle: "Switch to \(win.appName)",
-                            category: .openWindow,
-                            symbolName: "macwindow",
-                            appIcon: win.appIcon,
-                            kind: .openWindow(win),
-                            score: s + (windowFilterQuery != nil ? 1_200 : 250)
-                        )
-                    )
-                }
+                )
             }
         }
 
         // 4. Window Layout Actions
-        if clipboardFilterQuery == nil {
-            let effectiveQuery = windowFilterQuery ?? trimmed
-            for action in WindowLayoutAction.allCases {
-                let s: Int?
-                if effectiveQuery.isEmpty {
-                    s = 5_500
-                } else {
-                    s = FuzzyMatcher.bestScore(
-                        query: effectiveQuery,
-                        primary: action.title,
-                        keywords: action.keywords
+        for action in WindowLayoutAction.allCases {
+            if let s = FuzzyMatcher.bestScore(query: trimmed, primary: action.title, keywords: action.keywords) {
+                scored.append(
+                    SearchResult(
+                        id: "layout-\(action.id)",
+                        title: action.title,
+                        subtitle: action.subtitle,
+                        category: .windowAction,
+                        symbolName: action.symbolName,
+                        appIcon: nil,
+                        kind: .windowAction(action),
+                        score: s + 150
                     )
-                }
-                if let s {
-                    scored.append(
-                        SearchResult(
-                            id: "layout-\(action.id)",
-                            title: action.title,
-                            subtitle: action.subtitle,
-                            category: .windowAction,
-                            symbolName: action.symbolName,
-                            appIcon: nil,
-                            kind: .windowAction(action),
-                            score: s + (windowFilterQuery != nil ? 900 : 150)
-                        )
-                    )
-                }
+                )
             }
         }
 
-        // 5. Clipboard History
-        let clipQuery = clipboardFilterQuery ?? trimmed
-        for (idx, entry) in clipboardStore.entries.enumerated() {
-            let s: Int?
-            if let clipboardFilterQuery {
-                if clipboardFilterQuery.isEmpty {
-                    s = 9_000 - idx * 5
-                } else {
-                    s = FuzzyMatcher.bestScore(
-                        query: clipboardFilterQuery,
-                        primary: entry.content,
-                        keywords: entry.filePaths + [entry.sourceApp ?? ""]
+        // 5. Built-in Commands
+        for command in BuiltInCommand.allCases {
+            if let s = FuzzyMatcher.bestScore(query: trimmed, primary: command.title, keywords: command.keywords) {
+                scored.append(
+                    SearchResult(
+                        id: "cmd-\(command.id)",
+                        title: command.title,
+                        subtitle: command.subtitle,
+                        category: .command,
+                        symbolName: command.symbolName,
+                        appIcon: nil,
+                        kind: .command(command),
+                        score: s
                     )
-                }
-            } else {
-                s = FuzzyMatcher.bestScore(
-                    query: clipQuery,
-                    primary: entry.content,
-                    keywords: entry.filePaths + [entry.sourceApp ?? "", "clipboard", "clip"]
                 )
             }
+        }
 
-            if let s {
+        scored.sort { lhs, rhs in
+            if lhs.score != rhs.score { return lhs.score > rhs.score }
+            return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+        }
+
+        return Array(scored.prefix(40))
+    }
+
+    // MARK: - Scoped Root Command Views
+
+    private func buildScopedResults(for root: RootCommand, query trimmed: String) -> [SearchResult] {
+        switch root {
+        case .appLauncher:
+            return buildAppLauncherResults(query: trimmed)
+        case .randomString:
+            return buildRandomStringResults(query: trimmed)
+        case .clipboardHistory:
+            return buildClipboardResults(query: trimmed)
+        case .windowManager:
+            return buildWindowManagerResults(query: trimmed)
+        case .settings:
+            return []
+        }
+    }
+
+    private func buildAppLauncherResults(query trimmed: String) -> [SearchResult] {
+        if trimmed.isEmpty {
+            return appLauncher.apps.enumerated().map { idx, app in
+                SearchResult(
+                    id: "app-\(app.id)",
+                    title: app.name,
+                    subtitle: app.url.path,
+                    category: .app,
+                    symbolName: nil,
+                    appIcon: appLauncher.icon(for: app),
+                    kind: .app(app),
+                    score: 10_000 - idx
+                )
+            }
+        }
+
+        var scored: [SearchResult] = []
+        for app in appLauncher.apps {
+            if let s = FuzzyMatcher.bestScore(query: trimmed, primary: app.name, keywords: [app.bundleIdentifier ?? ""]) {
+                scored.append(
+                    SearchResult(
+                        id: "app-\(app.id)",
+                        title: app.name,
+                        subtitle: app.url.path,
+                        category: .app,
+                        symbolName: nil,
+                        appIcon: appLauncher.icon(for: app),
+                        kind: .app(app),
+                        score: s
+                    )
+                )
+            }
+        }
+        scored.sort { lhs, rhs in
+            if lhs.score != rhs.score { return lhs.score > rhs.score }
+            return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+        }
+        return scored
+    }
+
+    private func buildRandomStringResults(query trimmed: String) -> [SearchResult] {
+        if !trimmed.isEmpty, let preview = currentGeneratorPreview(for: trimmed) {
+            return [
+                SearchResult(
+                    id: preview.id,
+                    title: preview.value,
+                    subtitle: "\(preview.label) · \(preview.subtitle)",
+                    category: .generator,
+                    symbolName: "key.fill",
+                    appIcon: nil,
+                    kind: .randomString(preview),
+                    score: 20_000
+                )
+            ]
+        }
+
+        let presets: [RandomStringPreview] = [
+            RandomStringPreview(
+                id: "preset-rand",
+                value: RandomStringGenerator.generate(options: settings.randomStringOptions),
+                label: "Random String (\(settings.randomStringOptions.length))",
+                subtitle: "Press ↩ to paste/copy · ⌘R to regenerate"
+            ),
+            RandomStringPreview(
+                id: "preset-uuid",
+                value: RandomStringGenerator.generateUUID(),
+                label: "UUID v4",
+                subtitle: "Press ↩ to paste/copy · ⌘R to regenerate"
+            ),
+            RandomStringPreview(
+                id: "preset-hex",
+                value: RandomStringGenerator.generateHex(length: 32),
+                label: "Random Hex (32)",
+                subtitle: "Press ↩ to paste/copy · ⌘R to regenerate"
+            ),
+            RandomStringPreview(
+                id: "preset-pin",
+                value: RandomStringGenerator.generatePIN(length: 6),
+                label: "Random PIN (6)",
+                subtitle: "Press ↩ to paste/copy · ⌘R to regenerate"
+            ),
+        ]
+
+        return presets.enumerated().compactMap { idx, preview in
+            let score: Int
+            if trimmed.isEmpty {
+                score = 10_000 - idx
+            } else if let s = FuzzyMatcher.bestScore(query: trimmed, primary: preview.label, keywords: [preview.value]) {
+                score = s
+            } else {
+                return nil
+            }
+            return SearchResult(
+                id: preview.id,
+                title: preview.value,
+                subtitle: "\(preview.label) · \(preview.subtitle)",
+                category: .generator,
+                symbolName: "key.fill",
+                appIcon: nil,
+                kind: .randomString(preview),
+                score: score
+            )
+        }
+    }
+
+    private func buildClipboardResults(query trimmed: String) -> [SearchResult] {
+        if trimmed.isEmpty {
+            return clipboardStore.entries.enumerated().map { idx, entry in
+                SearchResult(
+                    id: "clip-\(entry.id)",
+                    title: entry.displayTitle,
+                    subtitle: entry.displaySubtitle,
+                    category: .clipboard,
+                    symbolName: entry.kind == .files ? "doc.on.doc" : "clipboard",
+                    appIcon: nil,
+                    kind: .clipboard(entry),
+                    score: 10_000 - idx
+                )
+            }
+        }
+
+        var scored: [SearchResult] = []
+        for (idx, entry) in clipboardStore.entries.enumerated() {
+            if let s = FuzzyMatcher.bestScore(
+                query: trimmed,
+                primary: entry.content,
+                keywords: entry.filePaths + [entry.sourceApp ?? ""]
+            ) {
                 let recencyBonus = max(120 - idx * 4, 0)
                 scored.append(
                     SearchResult(
@@ -316,41 +492,96 @@ final class LauncherViewModel {
                         symbolName: entry.kind == .files ? "doc.on.doc" : "clipboard",
                         appIcon: nil,
                         kind: .clipboard(entry),
-                        score: s + recencyBonus + (clipboardFilterQuery != nil ? 2_000 : 0)
+                        score: s + recencyBonus
+                    )
+                )
+            }
+        }
+        scored.sort { lhs, rhs in
+            if lhs.score != rhs.score { return lhs.score > rhs.score }
+            return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+        }
+        return scored
+    }
+
+    private func buildWindowManagerResults(query trimmed: String) -> [SearchResult] {
+        var items: [SearchResult] = []
+
+        if trimmed.isEmpty {
+            for (idx, win) in openWindows.enumerated() {
+                items.append(
+                    SearchResult(
+                        id: win.id,
+                        title: win.title,
+                        subtitle: "Switch to \(win.appName)",
+                        category: .openWindow,
+                        symbolName: "macwindow",
+                        appIcon: win.appIcon,
+                        kind: .openWindow(win),
+                        score: 10_000 - idx
+                    )
+                )
+            }
+            for (idx, action) in WindowLayoutAction.allCases.enumerated() {
+                items.append(
+                    SearchResult(
+                        id: "layout-\(action.id)",
+                        title: action.title,
+                        subtitle: action.subtitle,
+                        category: .windowAction,
+                        symbolName: action.symbolName,
+                        appIcon: nil,
+                        kind: .windowAction(action),
+                        score: 5_000 - idx
+                    )
+                )
+            }
+            return items
+        }
+
+        for win in openWindows {
+            if let s = FuzzyMatcher.bestScore(
+                query: trimmed,
+                primary: win.title,
+                keywords: [win.appName, "window", "switch"]
+            ) {
+                items.append(
+                    SearchResult(
+                        id: win.id,
+                        title: win.title,
+                        subtitle: "Switch to \(win.appName)",
+                        category: .openWindow,
+                        symbolName: "macwindow",
+                        appIcon: win.appIcon,
+                        kind: .openWindow(win),
+                        score: s + 200
                     )
                 )
             }
         }
 
-        // 6. Built-in Commands
-        if clipboardFilterQuery == nil {
-            for command in BuiltInCommand.allCases {
-                if let s = FuzzyMatcher.bestScore(query: trimmed, primary: command.title, keywords: command.keywords) {
-                    scored.append(
-                        SearchResult(
-                            id: "cmd-\(command.id)",
-                            title: command.title,
-                            subtitle: command.subtitle,
-                            category: .command,
-                            symbolName: command.symbolName,
-                            appIcon: nil,
-                            kind: .command(command),
-                            score: s
-                        )
+        for action in WindowLayoutAction.allCases {
+            if let s = FuzzyMatcher.bestScore(query: trimmed, primary: action.title, keywords: action.keywords) {
+                items.append(
+                    SearchResult(
+                        id: "layout-\(action.id)",
+                        title: action.title,
+                        subtitle: action.subtitle,
+                        category: .windowAction,
+                        symbolName: action.symbolName,
+                        appIcon: nil,
+                        kind: .windowAction(action),
+                        score: s
                     )
-                }
+                )
             }
         }
 
-        scored.sort { lhs, rhs in
+        items.sort { lhs, rhs in
             if lhs.score != rhs.score { return lhs.score > rhs.score }
             return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
         }
-
-        results = Array(scored.prefix(40))
-        if selectedIndex >= results.count {
-            selectedIndex = 0
-        }
+        return items
     }
 
     private func currentGeneratorPreview(for query: String) -> RandomStringPreview? {
@@ -361,80 +592,5 @@ final class LauncherViewModel {
         cachedGeneratorQuery = query
         cachedGeneratorPreview = preview
         return preview
-    }
-
-    private func buildDefaultResults() -> [SearchResult] {
-        var items: [SearchResult] = []
-
-        // Quick random string suggestion
-        let quickPreview = RandomStringPreview(
-            id: "quick-rand",
-            value: RandomStringGenerator.generate(options: settings.randomStringOptions),
-            label: "Random String (\(settings.randomStringOptions.length))",
-            subtitle: "Type `rand 32`, `uuid`, `hex`, or `pin` · ⌘R to regenerate"
-        )
-        items.append(
-            SearchResult(
-                id: quickPreview.id,
-                title: quickPreview.value,
-                subtitle: "\(quickPreview.label) · \(quickPreview.subtitle)",
-                category: .generator,
-                symbolName: "key.fill",
-                appIcon: nil,
-                kind: .randomString(quickPreview),
-                score: 1000
-            )
-        )
-
-        // Recent clipboard entries (up to 5)
-        for entry in clipboardStore.entries.prefix(5) {
-            items.append(
-                SearchResult(
-                    id: "clip-\(entry.id)",
-                    title: entry.displayTitle,
-                    subtitle: entry.displaySubtitle,
-                    category: .clipboard,
-                    symbolName: entry.kind == .files ? "doc.on.doc" : "clipboard",
-                    appIcon: nil,
-                    kind: .clipboard(entry),
-                    score: 900
-                )
-            )
-        }
-
-        // Open windows (up to 4)
-        for win in openWindows.prefix(4) {
-            items.append(
-                SearchResult(
-                    id: win.id,
-                    title: win.title,
-                    subtitle: "Switch to \(win.appName)",
-                    category: .openWindow,
-                    symbolName: "macwindow",
-                    appIcon: win.appIcon,
-                    kind: .openWindow(win),
-                    score: 800
-                )
-            )
-        }
-
-        // Common window layouts
-        let quickLayouts: [WindowLayoutAction] = [.leftHalf, .rightHalf, .maximize, .center]
-        for action in quickLayouts {
-            items.append(
-                SearchResult(
-                    id: "layout-\(action.id)",
-                    title: action.title,
-                    subtitle: action.subtitle,
-                    category: .windowAction,
-                    symbolName: action.symbolName,
-                    appIcon: nil,
-                    kind: .windowAction(action),
-                    score: 700
-                )
-            )
-        }
-
-        return items
     }
 }

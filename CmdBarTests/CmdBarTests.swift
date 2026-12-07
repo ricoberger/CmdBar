@@ -153,4 +153,56 @@ struct CmdBarTests {
         let quartz = WindowManager.cocoaToQuartzRect(cocoaVisible, primaryScreenHeight: 1000)
         #expect(quartz == CGRect(x: 0, y: 25, width: 1440, height: 900))
     }
+
+    // MARK: - Navigation
+
+    @Test @MainActor func navigationShowsRootCommandsAndExcludesClipboardFromRootSearch() {
+        let suiteName = "cmdbar.test.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        let appLauncher = AppLauncher()
+        let clipboardStore = ClipboardStore(databasePath: ":memory:", retentionDays: 30)
+        clipboardStore.addText("secret-clip-token-xyz", sourceApp: "Notes", retentionDays: 30)
+        let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
+
+        let vm = LauncherViewModel(
+            settings: settings,
+            appLauncher: appLauncher,
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor
+        )
+
+        // Root overview shows exactly the 5 root commands
+        #expect(vm.activeRootCommand == nil)
+        #expect(vm.results.count == 5)
+        #expect(vm.results.map(\.title) == [
+            "App Launcher",
+            "Random String",
+            "Clipboard History",
+            "Window Manager",
+            "Settings",
+        ])
+
+        // Root search excludes clipboard entries and open windows
+        vm.query = "secret-clip-token-xyz"
+        #expect(vm.results.allSatisfy { $0.category != .clipboard && $0.category != .openWindow })
+
+        // Root search still finds window layouts and root commands
+        vm.query = "left half"
+        #expect(vm.results.contains { $0.category == .windowAction })
+
+        // Entering Clipboard History scopes to clipboard entries
+        vm.enterRootCommand(.clipboardHistory)
+        #expect(vm.activeRootCommand == .clipboardHistory)
+        #expect(vm.query.isEmpty)
+        #expect(vm.results.count == 1)
+        #expect(vm.results[0].category == .clipboard)
+
+        // Exiting returns to the 5 root commands
+        vm.exitToRoot()
+        #expect(vm.activeRootCommand == nil)
+        #expect(vm.results.count == 5)
+    }
 }

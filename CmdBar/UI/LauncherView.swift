@@ -36,13 +36,32 @@ struct LauncherView: View {
     }
 
     private var searchBar: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 18, weight: .medium))
-                .foregroundStyle(.secondary)
+        HStack(spacing: 10) {
+            if let activeRoot = viewModel.activeRootCommand {
+                Button {
+                    viewModel.exitToRoot()
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text(activeRoot.title)
+                            .font(.system(size: 12, weight: .medium))
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.accentColor.opacity(0.18), in: Capsule())
+                    .foregroundStyle(.primary)
+                }
+                .buttonStyle(.plain)
+                .help("Back to root (⎋)")
+            } else {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(.secondary)
+            }
 
             TextField(
-                "Search apps, windows, layouts, clipboard, or type `rand 32` / `uuid`...",
+                viewModel.searchPlaceholder,
                 text: $viewModel.query
             )
             .textFieldStyle(.plain)
@@ -149,7 +168,7 @@ struct LauncherView: View {
                     shortcutHint("⌘R", "Regenerate")
                 }
                 shortcutHint("⌘,", "Settings")
-                shortcutHint("⎋", "Close")
+                shortcutHint("⎋", viewModel.activeRootCommand != nil ? "Back" : "Close")
             }
         }
         .padding(.horizontal, 14)
