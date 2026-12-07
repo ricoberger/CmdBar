@@ -1,0 +1,88 @@
+# CmdBar
+
+**CmdBar** is a lightweight, native macOS Spotlight / Raycast / Alfred
+replacement built with Swift, SwiftUI, and AppKit — with zero third-party
+dependencies.
+
+![CmdBar](.github/assets/screenshot.png)
+
+## Features
+
+- **Unified Search & Navigation**: Floating panel toggled via a configurable
+  global shortcut (default `⌘Space`), with hierarchical sub-views (`⎋` navigates
+  back one level), context-aware footer hints, and full keyboard navigation
+  (`↑`/`↓`, `⌃N`/`⌃P`, `↩`, `⌘↩`, `⌘⌫`/`⌃⌫`, `⌘R`, `⌘,`, `⎋`)
+- **Apps**: Fuzzy search and launch installed applications from configurable
+  search paths, with an optional direct toggle shortcut and manual index refresh
+- **Generator**: Cryptographically secure random string, PIN, UUID v4, and hex
+  generator (`SecRandomCopyBytes` with rejection sampling), configurable default
+  lengths and character sets, inline numeric length override, and `⌘R`
+  regeneration
+- **Clipboard**: SQLite-backed history of copied text and file URLs with
+  configurable retention (default 30 days), deduplication, privacy filtering for
+  concealed/transient pasteboard entries, `⌘⌫` deletion, and an optional direct
+  toggle shortcut
+- **Windows**: Snap and resize windows (maximize, center with configurable
+  width/height percentage, halves, horizontal/vertical thirds and two-thirds)
+  with optional per-layout global shortcuts, plus **Window: Switch** to search
+  and focus open windows
+- **Safari**: Search and focus open Safari tabs (**Safari: Tabs**) and search
+  and open bookmarks from `~/Library/Safari/Bookmarks.plist` (**Safari:
+  Bookmarks**), each with an optional direct toggle shortcut
+- **Calculator**: Inline math evaluator in root search supporting arithmetic
+  (`+`, `-`, `*`/`×`, `/`/`÷`, `^`), parentheses, implicit multiplication,
+  percentages (`15% of 200`, `200 * 15%`), constants (`pi`/`π`, `e`), and
+  functions (`sqrt`, `abs`, `round`, `floor`, `ceil`, `sin`, `cos`, `tan`,
+  `log`, `ln`)
+- **Auto-paste on Enter**: Optional global setting (off by default) to
+  automatically send `⌘V` into the previously focused app for Clipboard,
+  Generator, and Calculator results (`⌘↩` always copies only)
+- **Native macOS Settings**: System Settings-style sidebar window (`⌘,`) for
+  configuring shortcuts, permissions, app paths, generator defaults, clipboard
+  retention, and window layouts
+
+## Permissions
+
+CmdBar is a non-sandboxed menu-bar app and uses the following macOS permissions
+(manageable under **Settings → General → Permissions**):
+
+- **Accessibility**: Required for window positioning/sizing, open window search,
+  and synthetic `⌘V` auto-paste.
+- **Automation (Safari)**: Prompted automatically when listing or focusing open
+  Safari tabs.
+- **Full Disk Access**: Required to read Safari bookmarks from
+  `~/Library/Safari/Bookmarks.plist`.
+
+## Development
+
+```bash
+# Build (Debug, macOS)
+xcodebuild build -project CmdBar.xcodeproj -scheme CmdBar -configuration Debug
+
+# Build (Release)
+xcodebuild archive -project CmdBar.xcodeproj -scheme CmdBar -configuration Release -archivePath build/CmdBar.xcarchive
+```
+
+```bash
+# Run all tests
+xcodebuild test -project CmdBar.xcodeproj -scheme CmdBar -destination 'platform=macOS'
+
+# Unit tests only (Swift Testing)
+xcodebuild test -project CmdBar.xcodeproj -scheme CmdBar -destination 'platform=macOS' -only-testing:CmdBarTests
+
+# UI tests only (XCTest)
+xcodebuild test -project CmdBar.xcodeproj -scheme CmdBar -destination 'platform=macOS' -only-testing:CmdBarUITests
+```
+
+### SourceKit-LSP / `buildServer.json`
+
+To make SourceKit-LSP work properly with the Xcode project, a `buildServer.json`
+file must be generated at the project root using
+[`xcode-build-server`](https://github.com/SolaWing/xcode-build-server)
+(installable via Homebrew: `brew install xcode-build-server`).
+
+```bash
+rm -rf .bundle
+xcodebuild build -project CmdBar.xcodeproj -scheme CmdBar -configuration Debug -resultBundlePath .bundle
+xcode-build-server config -project CmdBar.xcodeproj -scheme CmdBar
+```
