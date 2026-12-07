@@ -35,12 +35,12 @@ enum RootCommand: String, CaseIterable, Identifiable {
 
     var symbolName: String {
         switch self {
-        case .apps: return "square.grid.2x2.fill"
-        case .generator: return "key.fill"
-        case .clipboard: return "clipboard.fill"
+        case .apps: return "square.grid.2x2"
+        case .generator: return "key"
+        case .clipboard: return "clipboard"
         case .windows: return "macwindow.on.rectangle"
-        case .safari: return "safari.fill"
-        case .settings: return "gearshape.fill"
+        case .safari: return "safari"
+        case .settings: return "gearshape"
         }
     }
 

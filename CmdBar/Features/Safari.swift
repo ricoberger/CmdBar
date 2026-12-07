@@ -23,8 +23,8 @@ nonisolated enum SafariSubcommand: String, CaseIterable, Identifiable, Sendable 
 
     var symbolName: String {
         switch self {
-        case .tabs: return "safari"
-        case .bookmarks: return "book"
+        case .tabs: return "globe"
+        case .bookmarks: return "bookmark"
         }
     }
 

@@ -73,12 +73,16 @@ enum WindowLayoutAction: String, CaseIterable, Identifiable, Sendable {
 
     var symbolName: String {
         switch self {
-        case .leftHalf, .leftThird, .leftTwoThirds: return "rectangle.lefthalf.filled"
-        case .rightHalf, .rightThird, .rightTwoThirds: return "rectangle.righthalf.filled"
-        case .topHalf, .topThird, .topTwoThirds: return "rectangle.tophalf.filled"
-        case .bottomHalf, .bottomThird, .bottomTwoThirds: return "rectangle.bottomhalf.filled"
+        case .leftHalf: return "rectangle.lefthalf.inset.filled"
+        case .rightHalf: return "rectangle.righthalf.inset.filled"
+        case .topHalf: return "rectangle.tophalf.inset.filled"
+        case .bottomHalf: return "rectangle.bottomhalf.inset.filled"
+        case .leftThird, .leftTwoThirds: return "rectangle.leadingthird.inset.filled"
         case .centerThird, .middleThird: return "rectangle.center.inset.filled"
-        case .maximize: return "arrow.up.left.and.arrow.down.right"
+        case .rightThird, .rightTwoThirds: return "rectangle.trailingthird.inset.filled"
+        case .topThird, .topTwoThirds: return "rectangle.topthird.inset.filled"
+        case .bottomThird, .bottomTwoThirds: return "rectangle.bottomthird.inset.filled"
+        case .maximize: return "rectangle.inset.filled"
         case .center: return "viewfinder"
         }
     }

@@ -29,7 +29,7 @@ nonisolated enum GeneratorSubcommand: String, CaseIterable, Identifiable, Sendab
 
     var symbolName: String {
         switch self {
-        case .string: return "key.fill"
+        case .string: return "key"
         case .pin: return "number"
         case .uuid: return "barcode"
         case .hex: return "number.square"

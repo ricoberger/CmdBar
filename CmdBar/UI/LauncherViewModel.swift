@@ -790,7 +790,7 @@ final class LauncherViewModel {
                     title: tab.title,
                     subtitle: tab.url.isEmpty ? "Window \(tab.windowIndex)" : tab.url,
                     category: .safari,
-                    symbolName: "safari",
+                    symbolName: "globe",
                     appIcon: nil,
                     kind: .safariTab(tab),
                     score: 10_000 - idx
@@ -807,7 +807,7 @@ final class LauncherViewModel {
                         title: tab.title,
                         subtitle: tab.url.isEmpty ? "Window \(tab.windowIndex)" : tab.url,
                         category: .safari,
-                        symbolName: "safari",
+                        symbolName: "globe",
                         appIcon: nil,
                         kind: .safariTab(tab),
                         score: s
@@ -831,7 +831,7 @@ final class LauncherViewModel {
                     title: bookmark.title,
                     subtitle: subtitle,
                     category: .safari,
-                    symbolName: "book",
+                    symbolName: "bookmark",
                     appIcon: nil,
                     kind: .safariBookmark(bookmark),
                     score: 10_000 - idx
@@ -853,7 +853,7 @@ final class LauncherViewModel {
                         title: bookmark.title,
                         subtitle: subtitle,
                         category: .safari,
-                        symbolName: "book",
+                        symbolName: "bookmark",
                         appIcon: nil,
                         kind: .safariBookmark(bookmark),
                         score: s
