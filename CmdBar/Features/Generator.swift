@@ -1,8 +1,8 @@
 import Foundation
 import Security
 
-nonisolated enum RandomStringSubcommand: String, CaseIterable, Identifiable, Sendable {
-    case randomString
+nonisolated enum GeneratorSubcommand: String, CaseIterable, Identifiable, Sendable {
+    case string
     case pin
     case uuid
     case hex
@@ -11,7 +11,7 @@ nonisolated enum RandomStringSubcommand: String, CaseIterable, Identifiable, Sen
 
     var title: String {
         switch self {
-        case .randomString: return "Generate String"
+        case .string: return "Generate String"
         case .pin: return "Generate PIN"
         case .uuid: return "Generate UUID"
         case .hex: return "Generate Hex"
@@ -20,7 +20,7 @@ nonisolated enum RandomStringSubcommand: String, CaseIterable, Identifiable, Sen
 
     var subtitle: String {
         switch self {
-        case .randomString: return "Generate a secure random string"
+        case .string: return "Generate a secure random string"
         case .pin: return "Generate a numeric PIN"
         case .uuid: return "Generate a UUID v4"
         case .hex: return "Generate a random hexadecimal string"
@@ -29,7 +29,7 @@ nonisolated enum RandomStringSubcommand: String, CaseIterable, Identifiable, Sen
 
     var symbolName: String {
         switch self {
-        case .randomString: return "key.fill"
+        case .string: return "key.fill"
         case .pin: return "number"
         case .uuid: return "barcode"
         case .hex: return "number.square"
@@ -38,10 +38,10 @@ nonisolated enum RandomStringSubcommand: String, CaseIterable, Identifiable, Sen
 
     var keywords: [String] {
         switch self {
-        case .randomString: return ["random", "string", "password", "pw", "pass", "token", "rand"]
-        case .pin: return ["pin", "code", "digits", "number", "numeric"]
-        case .uuid: return ["uuid", "guid", "id"]
-        case .hex: return ["hex", "hexadecimal", "hash"]
+        case .string: return ["random", "string", "password", "pw", "pass", "token", "rand", "generate"]
+        case .pin: return ["pin", "code", "digits", "number", "numeric", "generate"]
+        case .uuid: return ["uuid", "guid", "id", "generate"]
+        case .hex: return ["hex", "hexadecimal", "hash", "generate"]
         }
     }
 
@@ -49,30 +49,30 @@ nonisolated enum RandomStringSubcommand: String, CaseIterable, Identifiable, Sen
         self != .uuid
     }
 
-    func defaultLength(from options: RandomStringOptions) -> Int {
+    func defaultLength(from options: GeneratorOptions) -> Int {
         switch self {
-        case .randomString: return options.length
+        case .string: return options.stringLength
         case .pin: return options.pinLength
         case .hex: return options.hexLength
         case .uuid: return 36
         }
     }
 
-    func generate(lengthOverride: Int? = nil, options: RandomStringOptions) -> String {
+    func generate(lengthOverride: Int? = nil, options: GeneratorOptions) -> String {
         switch self {
-        case .randomString:
-            return RandomStringGenerator.generate(options: options, lengthOverride: lengthOverride)
+        case .string:
+            return Generator.generateString(options: options, lengthOverride: lengthOverride)
         case .pin:
-            return RandomStringGenerator.generatePIN(length: lengthOverride ?? options.pinLength)
+            return Generator.generatePIN(length: lengthOverride ?? options.pinLength)
         case .uuid:
-            return RandomStringGenerator.generateUUID()
+            return Generator.generateUUID()
         case .hex:
-            return RandomStringGenerator.generateHex(length: lengthOverride ?? options.hexLength)
+            return Generator.generateHex(length: lengthOverride ?? options.hexLength)
         }
     }
 }
 
-nonisolated struct RandomStringGenerator {
+nonisolated struct Generator {
     static let minLength = 1
     static let maxLength = 256
 
@@ -112,8 +112,8 @@ nonisolated struct RandomStringGenerator {
         return String(result)
     }
 
-    static func generate(options: RandomStringOptions, lengthOverride: Int? = nil) -> String {
-        let length = lengthOverride ?? options.length
+    static func generateString(options: GeneratorOptions, lengthOverride: Int? = nil) -> String {
+        let length = lengthOverride ?? options.stringLength
         return generate(length: length, characters: options.effectiveCharacterSet)
     }
 

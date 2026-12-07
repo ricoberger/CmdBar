@@ -6,7 +6,7 @@ import Observation
 final class LauncherViewModel {
     var query: String = "" {
         didSet {
-            if let subcommand = activeRandomSubcommand {
+            if let subcommand = activeGeneratorSubcommand {
                 if !subcommand.acceptsLength {
                     if !query.isEmpty {
                         query = ""
@@ -28,12 +28,12 @@ final class LauncherViewModel {
 
     private(set) var activeRootCommand: RootCommand?
     private(set) var windowSwitcherOnly: Bool = false
-    private(set) var activeRandomSubcommand: RandomStringSubcommand?
+    private(set) var activeGeneratorSubcommand: GeneratorSubcommand?
     private(set) var activeSafariSubcommand: SafariSubcommand?
-    private var enteredRandomSubcommandFromRootSearch: Bool = false
+    private var enteredGeneratorSubcommandFromRootSearch: Bool = false
 
     private(set) var results: [SearchResult] = []
-    private(set) var activeGeneratorPreview: RandomStringPreview?
+    private(set) var activeGeneratorPreview: GeneratorPreview?
     private(set) var emptyStateMessage: String?
     private(set) var emptyStateActionTitle: String?
     private var emptyStateAction: (() -> Void)?
@@ -67,15 +67,15 @@ final class LauncherViewModel {
     }
 
     var isInSubView: Bool {
-        activeRootCommand != nil || activeRandomSubcommand != nil || activeSafariSubcommand != nil
+        activeRootCommand != nil || activeGeneratorSubcommand != nil || activeSafariSubcommand != nil
     }
 
     var isSearchInputDisabled: Bool {
-        activeRandomSubcommand?.acceptsLength == false
+        activeGeneratorSubcommand?.acceptsLength == false
     }
 
     var breadcrumbTitle: String? {
-        if let sub = activeRandomSubcommand {
+        if let sub = activeGeneratorSubcommand {
             return sub.title
         }
         if let safariSub = activeSafariSubcommand {
@@ -93,10 +93,10 @@ final class LauncherViewModel {
     }
 
     var searchPlaceholder: String {
-        if let sub = activeRandomSubcommand {
+        if let sub = activeGeneratorSubcommand {
             if sub.acceptsLength {
-                let defaultLen = sub.defaultLength(from: settings.randomStringOptions)
-                return "Length (default: \(defaultLen), 1–\(RandomStringGenerator.maxLength))…"
+                let defaultLen = sub.defaultLength(from: settings.generatorOptions)
+                return "Length (default: \(defaultLen), 1–\(Generator.maxLength))…"
             }
             return "UUID v4 (fixed length)"
         }
@@ -122,9 +122,9 @@ final class LauncherViewModel {
         self.previousApp = previousApp
         self.activeRootCommand = (initialRootCommand == .settings) ? nil : initialRootCommand
         self.windowSwitcherOnly = (initialRootCommand == .windowManager) && windowSwitcherOnly
-        self.activeRandomSubcommand = nil
+        self.activeGeneratorSubcommand = nil
         self.activeSafariSubcommand = (initialRootCommand == .safari) ? initialSafariSubcommand : nil
-        self.enteredRandomSubcommandFromRootSearch = false
+        self.enteredGeneratorSubcommandFromRootSearch = false
         self.activeGeneratorPreview = nil
         self.emptyStateMessage = nil
         self.emptyStateActionTitle = nil
@@ -151,9 +151,9 @@ final class LauncherViewModel {
 
         activeRootCommand = command
         windowSwitcherOnly = false
-        activeRandomSubcommand = nil
+        activeGeneratorSubcommand = nil
         activeSafariSubcommand = nil
-        enteredRandomSubcommandFromRootSearch = false
+        enteredGeneratorSubcommandFromRootSearch = false
         activeGeneratorPreview = nil
         emptyStateMessage = nil
         emptyStateActionTitle = nil
@@ -176,10 +176,10 @@ final class LauncherViewModel {
         }
     }
 
-    func enterRandomSubcommand(_ subcommand: RandomStringSubcommand) {
-        enteredRandomSubcommandFromRootSearch = (activeRootCommand == nil)
-        activeRootCommand = .randomString
-        activeRandomSubcommand = subcommand
+    func enterGeneratorSubcommand(_ subcommand: GeneratorSubcommand) {
+        enteredGeneratorSubcommandFromRootSearch = (activeRootCommand == nil)
+        activeRootCommand = .generator
+        activeGeneratorSubcommand = subcommand
         statusMessage = nil
         if query.isEmpty {
             selectedIndex = 0
@@ -193,8 +193,8 @@ final class LauncherViewModel {
     func enterWindowSwitcher() {
         activeRootCommand = .windowManager
         windowSwitcherOnly = true
-        activeRandomSubcommand = nil
-        enteredRandomSubcommandFromRootSearch = false
+        activeGeneratorSubcommand = nil
+        enteredGeneratorSubcommandFromRootSearch = false
         activeGeneratorPreview = nil
         statusMessage = nil
         openWindows = WindowManager.listOpenWindows()
@@ -211,8 +211,8 @@ final class LauncherViewModel {
         activeRootCommand = .safari
         activeSafariSubcommand = subcommand
         windowSwitcherOnly = false
-        activeRandomSubcommand = nil
-        enteredRandomSubcommandFromRootSearch = false
+        activeGeneratorSubcommand = nil
+        enteredGeneratorSubcommandFromRootSearch = false
         activeGeneratorPreview = nil
         statusMessage = nil
         loadSafariData(for: subcommand)
@@ -278,12 +278,12 @@ final class LauncherViewModel {
         emptyStateActionTitle = nil
         emptyStateAction = nil
 
-        if activeRandomSubcommand != nil {
-            activeRandomSubcommand = nil
+        if activeGeneratorSubcommand != nil {
+            activeGeneratorSubcommand = nil
             activeGeneratorPreview = nil
-            if enteredRandomSubcommandFromRootSearch {
+            if enteredGeneratorSubcommandFromRootSearch {
                 activeRootCommand = nil
-                enteredRandomSubcommandFromRootSearch = false
+                enteredGeneratorSubcommandFromRootSearch = false
             }
             if query.isEmpty {
                 selectedIndex = 0
@@ -334,9 +334,9 @@ final class LauncherViewModel {
     }
 
     func exitToRoot() {
-        activeRandomSubcommand = nil
+        activeGeneratorSubcommand = nil
         activeSafariSubcommand = nil
-        enteredRandomSubcommandFromRootSearch = false
+        enteredGeneratorSubcommandFromRootSearch = false
         activeGeneratorPreview = nil
         activeRootCommand = nil
         windowSwitcherOnly = false
@@ -361,8 +361,8 @@ final class LauncherViewModel {
         selectedIndex = (selectedIndex + delta + results.count) % results.count
     }
 
-    func regenerateRandomString() {
-        guard activeRandomSubcommand != nil else { return }
+    func regenerateValue() {
+        guard activeGeneratorSubcommand != nil else { return }
         rebuildResults()
     }
 
@@ -385,7 +385,7 @@ final class LauncherViewModel {
 
     func executeSelected(copyOnly: Bool = false) {
         if let preview = activeGeneratorPreview {
-            copyAndPasteRandomString(preview, copyOnly: copyOnly)
+            copyAndPasteGeneratedValue(preview, copyOnly: copyOnly)
             return
         }
         guard let selected = selectedResult else { return }
@@ -397,8 +397,8 @@ final class LauncherViewModel {
         case .rootCommand(let command):
             enterRootCommand(command)
 
-        case .randomStringSubcommand(let subcommand):
-            enterRandomSubcommand(subcommand)
+        case .generatorSubcommand(let subcommand):
+            enterGeneratorSubcommand(subcommand)
 
         case .windowSwitcher:
             enterWindowSwitcher()
@@ -456,12 +456,12 @@ final class LauncherViewModel {
             onDismiss?()
             clipboardMonitor.pasteIntoPreviousApp(previousApp: target, autoPaste: shouldPaste)
 
-        case .randomString(let preview):
-            copyAndPasteRandomString(preview, copyOnly: copyOnly)
+        case .generatorValue(let preview):
+            copyAndPasteGeneratedValue(preview, copyOnly: copyOnly)
         }
     }
 
-    private func copyAndPasteRandomString(_ preview: RandomStringPreview, copyOnly: Bool) {
+    private func copyAndPasteGeneratedValue(_ preview: GeneratorPreview, copyOnly: Bool) {
         clipboardMonitor.copyToPasteboard(preview.value, trackInHistory: true)
         clipboardStore.addText(
             preview.value,
@@ -477,8 +477,8 @@ final class LauncherViewModel {
     func rebuildResults() {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        if let subcommand = activeRandomSubcommand {
-            let preview = buildActiveRandomPreview(for: subcommand, lengthInput: trimmed)
+        if let subcommand = activeGeneratorSubcommand {
+            let preview = buildActiveGeneratorPreview(for: subcommand, lengthInput: trimmed)
             activeGeneratorPreview = preview
             results = [
                 SearchResult(
@@ -488,7 +488,7 @@ final class LauncherViewModel {
                     category: .generator,
                     symbolName: subcommand.symbolName,
                     appIcon: nil,
-                    kind: .randomString(preview),
+                    kind: .generatorValue(preview),
                     score: 20_000
                 )
             ]
@@ -567,18 +567,18 @@ final class LauncherViewModel {
             }
         }
 
-        // 2. Random String subcommands
-        for sub in RandomStringSubcommand.allCases {
+        // 2. Generator subcommands
+        for sub in GeneratorSubcommand.allCases {
             if let s = FuzzyMatcher.bestScore(query: trimmed, primary: sub.title, keywords: sub.keywords) {
                 scored.append(
                     SearchResult(
-                        id: "rand-sub-\(sub.id)",
+                        id: "gen-sub-\(sub.id)",
                         title: sub.title,
                         subtitle: sub.subtitle,
                         category: .generator,
                         symbolName: sub.symbolName,
                         appIcon: nil,
-                        kind: .randomStringSubcommand(sub),
+                        kind: .generatorSubcommand(sub),
                         score: s + 450
                     )
                 )
@@ -672,8 +672,8 @@ final class LauncherViewModel {
         switch root {
         case .appLauncher:
             return buildAppLauncherResults(query: trimmed)
-        case .randomString:
-            return buildRandomStringSubcommandResults(query: trimmed)
+        case .generator:
+            return buildGeneratorSubcommandResults(query: trimmed)
         case .clipboardHistory:
             return buildClipboardResults(query: trimmed)
         case .windowManager:
@@ -860,34 +860,34 @@ final class LauncherViewModel {
         return scored
     }
 
-    private func buildRandomStringSubcommandResults(query trimmed: String) -> [SearchResult] {
+    private func buildGeneratorSubcommandResults(query trimmed: String) -> [SearchResult] {
         if trimmed.isEmpty {
-            return RandomStringSubcommand.allCases.enumerated().map { idx, sub in
+            return GeneratorSubcommand.allCases.enumerated().map { idx, sub in
                 SearchResult(
-                    id: "rand-sub-\(sub.id)",
+                    id: "gen-sub-\(sub.id)",
                     title: sub.title,
                     subtitle: subcommandSubtitle(sub),
                     category: .generator,
                     symbolName: sub.symbolName,
                     appIcon: nil,
-                    kind: .randomStringSubcommand(sub),
+                    kind: .generatorSubcommand(sub),
                     score: 10_000 - idx
                 )
             }
         }
 
         var scored: [SearchResult] = []
-        for sub in RandomStringSubcommand.allCases {
+        for sub in GeneratorSubcommand.allCases {
             if let s = FuzzyMatcher.bestScore(query: trimmed, primary: sub.title, keywords: sub.keywords) {
                 scored.append(
                     SearchResult(
-                        id: "rand-sub-\(sub.id)",
+                        id: "gen-sub-\(sub.id)",
                         title: sub.title,
                         subtitle: subcommandSubtitle(sub),
                         category: .generator,
                         symbolName: sub.symbolName,
                         appIcon: nil,
-                        kind: .randomStringSubcommand(sub),
+                        kind: .generatorSubcommand(sub),
                         score: s
                     )
                 )
@@ -900,11 +900,11 @@ final class LauncherViewModel {
         return scored
     }
 
-    private func subcommandSubtitle(_ sub: RandomStringSubcommand) -> String {
-        let opts = settings.randomStringOptions
+    private func subcommandSubtitle(_ sub: GeneratorSubcommand) -> String {
+        let opts = settings.generatorOptions
         switch sub {
-        case .randomString:
-            return "Default length: \(opts.length) · Press ↩ to generate"
+        case .string:
+            return "Default length: \(opts.stringLength) · Press ↩ to generate"
         case .pin:
             return "Default length: \(opts.pinLength) digits · Press ↩ to generate"
         case .uuid:
@@ -914,11 +914,11 @@ final class LauncherViewModel {
         }
     }
 
-    private func buildActiveRandomPreview(for sub: RandomStringSubcommand, lengthInput: String) -> RandomStringPreview {
-        let opts = settings.randomStringOptions
+    private func buildActiveGeneratorPreview(for sub: GeneratorSubcommand, lengthInput: String) -> GeneratorPreview {
+        let opts = settings.generatorOptions
         let requestedLength: Int?
         if sub.acceptsLength, let parsed = Int(lengthInput), parsed > 0 {
-            requestedLength = min(max(parsed, RandomStringGenerator.minLength), RandomStringGenerator.maxLength)
+            requestedLength = min(max(parsed, Generator.minLength), Generator.maxLength)
         } else {
             requestedLength = nil
         }
@@ -927,7 +927,7 @@ final class LauncherViewModel {
         let value = sub.generate(lengthOverride: requestedLength, options: opts)
         let label = sub == .uuid ? "UUID v4" : "\(sub.title) (\(effectiveLength))"
 
-        return RandomStringPreview(
+        return GeneratorPreview(
             id: "gen-\(sub.id)-\(effectiveLength)",
             value: value,
             label: label,

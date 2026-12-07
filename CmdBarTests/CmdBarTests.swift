@@ -29,62 +29,62 @@ struct CmdBarTests {
         #expect(score != nil)
     }
 
-    // MARK: - RandomStringGenerator
+    // MARK: - Generator
 
-    @Test func randomStringGeneratorRespectsLengthAndCharacterSet() {
-        var opts = RandomStringOptions()
-        opts.length = 32
+    @Test func generatorRespectsLengthAndCharacterSet() {
+        var opts = GeneratorOptions()
+        opts.stringLength = 32
         opts.includeLowercase = false
         opts.includeUppercase = false
         opts.includeDigits = true
         opts.includeSymbols = false
 
-        let value = RandomStringGenerator.generate(options: opts)
+        let value = Generator.generateString(options: opts)
         #expect(value.count == 32)
         #expect(value.allSatisfy { $0.isNumber })
     }
 
-    @Test func randomStringGeneratorExcludesAmbiguousCharacters() {
-        var opts = RandomStringOptions()
-        opts.length = 128
+    @Test func generatorExcludesAmbiguousCharacters() {
+        var opts = GeneratorOptions()
+        opts.stringLength = 128
         opts.includeLowercase = true
         opts.includeUppercase = true
         opts.includeDigits = true
         opts.includeSymbols = false
         opts.excludeAmbiguous = true
 
-        let value = RandomStringGenerator.generate(options: opts)
+        let value = Generator.generateString(options: opts)
         let ambiguous: Set<Character> = ["0", "O", "o", "1", "l", "I", "|"]
         #expect(value.count == 128)
         #expect(value.allSatisfy { !ambiguous.contains($0) })
     }
 
-    @Test func randomStringSubcommandsGenerateExpectedFormats() {
-        let defaults = RandomStringOptions()
-        #expect(defaults.length == 32)
+    @Test func generatorSubcommandsGenerateExpectedFormats() {
+        let defaults = GeneratorOptions()
+        #expect(defaults.stringLength == 32)
         #expect(defaults.pinLength == 6)
         #expect(defaults.hexLength == 32)
 
-        let randVal = RandomStringSubcommand.randomString.generate(options: defaults)
+        let randVal = GeneratorSubcommand.string.generate(options: defaults)
         #expect(randVal.count == 32)
 
-        let randCustom = RandomStringSubcommand.randomString.generate(lengthOverride: 12, options: defaults)
+        let randCustom = GeneratorSubcommand.string.generate(lengthOverride: 12, options: defaults)
         #expect(randCustom.count == 12)
 
-        let pinVal = RandomStringSubcommand.pin.generate(options: defaults)
+        let pinVal = GeneratorSubcommand.pin.generate(options: defaults)
         #expect(pinVal.count == 6)
         #expect(pinVal.allSatisfy { $0.isNumber })
 
-        let uuidVal = RandomStringSubcommand.uuid.generate(options: defaults)
+        let uuidVal = GeneratorSubcommand.uuid.generate(options: defaults)
         #expect(uuidVal.count == 36)
         #expect(UUID(uuidString: uuidVal) != nil)
 
-        let hexVal = RandomStringSubcommand.hex.generate(lengthOverride: 16, options: defaults)
+        let hexVal = GeneratorSubcommand.hex.generate(lengthOverride: 16, options: defaults)
         #expect(hexVal.count == 16)
         #expect(hexVal.allSatisfy { "0123456789abcdef".contains($0) })
     }
 
-    @Test @MainActor func randomStringViewShowsSubcommandsStripsNonDigitsAndDisablesInlineRand32() {
+    @Test @MainActor func generatorViewShowsSubcommandsStripsNonDigitsAndDisablesInlineRand32() {
         let suiteName = "cmdbar.test.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defer { defaults.removePersistentDomain(forName: suiteName) }
@@ -104,31 +104,31 @@ struct CmdBarTests {
         vm.query = "rand 32"
         #expect(vm.activeGeneratorPreview == nil)
         #expect(vm.results.allSatisfy {
-            if case .randomString = $0.kind { return false }
+            if case .generatorValue = $0.kind { return false }
             return true
         })
 
         // Entering Generator shows the 4 subcommands
-        vm.enterRootCommand(.randomString)
+        vm.enterRootCommand(.generator)
         #expect(vm.results.map(\.title) == ["Generate String", "Generate PIN", "Generate UUID", "Generate Hex"])
 
         // Selecting Hex shows preview with default length 32 and strips non-numeric input
-        vm.enterRandomSubcommand(.hex)
+        vm.enterGeneratorSubcommand(.hex)
         #expect(vm.activeGeneratorPreview?.value.count == 32)
         vm.query = "16abc"
         #expect(vm.query == "16")
         #expect(vm.activeGeneratorPreview?.value.count == 16)
 
-        // Navigating back returns to Random String subcommands, then to root
+        // Navigating back returns to Generator subcommands, then to root
         vm.navigateBack()
-        #expect(vm.activeRandomSubcommand == nil)
-        #expect(vm.activeRootCommand == .randomString)
+        #expect(vm.activeGeneratorSubcommand == nil)
+        #expect(vm.activeRootCommand == .generator)
         vm.navigateBack()
         #expect(vm.activeRootCommand == nil)
 
         // UUID ignores input
-        vm.enterRootCommand(.randomString)
-        vm.enterRandomSubcommand(.uuid)
+        vm.enterRootCommand(.generator)
+        vm.enterGeneratorSubcommand(.uuid)
         #expect(vm.isSearchInputDisabled == true)
         vm.query = "12"
         #expect(vm.query == "")

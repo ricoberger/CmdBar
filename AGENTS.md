@@ -5,33 +5,39 @@
 **CmdBar** is a lightweight, native macOS Spotlight / Raycast / Alfred replacement built with Swift, SwiftUI, and AppKit (zero third-party dependencies).
 
 Core features:
-- **Unified Search Bar**: Floating `NSPanel` toggled via a global hotkey (default `⌘Space`).
-- **App Launcher**: Scans `/Applications`, `/System/Applications`, `/System/Applications/Utilities`, `/System/Library/CoreServices/Applications`, and `~/Applications`.
-- **Random String Generator**: Cryptographically secure (`SecRandomCopyBytes` with rejection sampling), configurable defaults in Settings, plus inline commands (`rand`, `rand 32`, `rand 20 symbols`, `uuid`, `hex`, `pin`).
-- **Clipboard History**: SQLite-backed (`~/Library/Application Support/CmdBar/clipboard.sqlite`), text and copied file URLs, 30-day default retention, deduplication, manual deletion, and auto-paste.
-- **Window Management**: Positioning/sizing layouts (halves, horizontal/vertical thirds, two-thirds, maximize, center) and open window search/focus via Accessibility (`AXUIElement`).
+- **Root Navigation & Unified Search**: Floating `NSPanel` toggled via a global hotkey (default `⌘Space`). Opening with an empty query shows only the root commands (**Apps**, **Generator**, **Clipboard History**, **Window Manager**, **Safari**, **Settings**). Searching from root searches root commands, subcommands, apps, window layouts, and inline calculator expressions while excluding individual clipboard entries, open windows, and Safari tabs/bookmarks. Pressing `⎋` inside a sub-view navigates back one level; `⌫` only deletes text.
+- **Apps**: Scans configurable application directories (defaulting to `/Applications`, `/System/Applications`, `/System/Applications/Utilities`, `/System/Library/CoreServices/Applications`, and `~/Applications`), with optional direct global shortcut and index refresh in **Settings → Apps**.
+- **Generator**: Cryptographically secure (`SecRandomCopyBytes` with rejection sampling) subcommands (**Generate String**, **Generate PIN**, **Generate UUID**, **Generate Hex**). Selecting a subcommand shows the generated value as a standard search result; numeric-only input adjusts length live for String, PIN, and Hex (`1–256`), while UUID disables input. Default lengths (String `32`, PIN `6`, Hex `32`) and character sets are configurable in **Settings → Generator**.
+- **Clipboard History**: SQLite-backed (`~/Library/Application Support/CmdBar/clipboard.sqlite`), text and copied file URLs, 30-day default retention, deduplication, manual deletion (`⌘⌫` / `⌃⌫`), auto-paste, and optional direct global shortcut in **Settings → Clipboard**.
+- **Window Manager**: Positioning/sizing layouts (halves, horizontal/vertical thirds, two-thirds, maximize, center with configurable width/height % defaulting to `65% × 75%`), per-layout global shortcuts, and **Window: Switch** (open window search/focus via Accessibility `AXUIElement`, with its own optional global shortcut).
+- **Safari**: **Safari: Tabs** (lists and focuses open Safari tabs via AppleScript / Automation) and **Safari: Bookmarks** (reads `~/Library/Safari/Bookmarks.plist` via Full Disk Access and opens in Safari), both with optional direct global shortcuts in **Settings → Safari**.
+- **Calculator**: Inline pure-Swift recursive-descent math parser in root search (`+`, `-`, `*`/`×`, `/`/`÷`, `^`, parentheses, implicit multiplication, percentages like `15% of 200` and `200 * 15%`, constants `pi`/`e`, and functions `sqrt`, `abs`, `round`, `floor`, `ceil`, `sin`, `cos`, `tan`, `log`, `ln`). Pressing `↩` copies the result without auto-pasting.
 
 ## Repository Layout
 
 ```text
 CmdBar/
+├── AppIcon.icon/                   # App icon asset
+├── CmdBar.entitlements             # com.apple.security.automation.apple-events (required for Hardened Runtime)
 ├── CmdBarApp.swift                 # AppDelegate, NSStatusItem, FloatingPanel lifecycle, key monitor, Settings window
 ├── Core/
 │   ├── FuzzyMatcher.swift          # Deterministic fuzzy subsequence scorer
-│   ├── GlobalHotkeyManager.swift   # Carbon RegisterEventHotKey wrapper
-│   ├── SearchResult.swift          # Unified search result & built-in command models
-│   └── SettingsStore.swift         # @Observable UserDefaults-backed settings
+│   ├── GlobalHotkeyManager.swift   # Multi-hotkey Carbon RegisterEventHotKey manager
+│   ├── SearchResult.swift          # RootCommand, ResultCategory, SearchResult, and GeneratorPreview models
+│   └── SettingsStore.swift         # @Observable UserDefaults-backed settings and HotkeyCombo
 ├── Features/
-│   ├── AppLauncher.swift           # Application discovery, icon cache, launch
+│   ├── AppLauncher.swift           # Application discovery (configurable paths), icon cache, launch
+│   ├── Calculator.swift            # Pure-Swift recursive-descent math expression evaluator
 │   ├── ClipboardStore.swift        # SQLite store + NSPasteboard monitor + Cmd+V auto-paste
-│   ├── RandomStringGenerator.swift # Secure generator & inline command parser
+│   ├── Generator.swift             # Secure Generator & GeneratorSubcommand (String, PIN, UUID, Hex)
+│   ├── SafariManager.swift         # AppleScript Safari tab listing/focus + Bookmarks.plist parser
 │   └── WindowManager.swift         # AXUIElement layouts, geometry helpers, open window search
 └── UI/
     ├── FloatingPanel.swift         # Borderless non-activating NSPanel over full-screen spaces
-    ├── HotkeyRecorderView.swift    # Interactive shortcut recorder for Settings
-    ├── LauncherView.swift          # Spotlight-style SwiftUI search panel
-    ├── LauncherViewModel.swift     # Unified search ranking, selection, and command execution
-    └── SettingsView.swift          # Tabbed Settings UI (General, Random String, Clipboard)
+    ├── HotkeyRecorderView.swift    # Required & optional shortcut recorders for Settings
+    ├── LauncherView.swift          # Spotlight-style SwiftUI search panel with breadcrumb & empty states
+    ├── LauncherViewModel.swift     # Root/sub-view navigation, search ranking, and command execution
+    └── SettingsView.swift          # macOS System Settings-style NavigationSplitView Settings UI
 CmdBarTests/
 └── CmdBarTests.swift               # Swift Testing unit tests
 ```
@@ -51,7 +57,7 @@ xcodebuild -project CmdBar.xcodeproj -scheme CmdBar -destination 'platform=macOS
 ## Xcode Project & Compiler Settings
 
 - **Folder-synchronized project**: `CmdBar.xcodeproj/project.xcproj` uses folder references for `CmdBar`, `CmdBarTests`, and `CmdBarUITests`. Adding or removing `.swift` files under those directories automatically updates target membership—no manual project file edits are needed for source files.
-- **Non-sandboxed**: `ENABLE_APP_SANDBOX = NO` is required for Accessibility (`AXUIElement`), synthetic `Cmd+V` (`CGEvent`), and scanning application directories. Do not re-enable App Sandbox.
+- **Non-sandboxed with Hardened Runtime**: `ENABLE_APP_SANDBOX = NO` and `ENABLE_HARDENED_RUNTIME = YES`. `CmdBar/CmdBar.entitlements` grants `com.apple.security.automation.apple-events` (required under Hardened Runtime for AppleScript/Safari Automation), and `INFOPLIST_KEY_NSAppleEventsUsageDescription` provides the macOS Automation prompt text. Do not re-enable App Sandbox.
 - **Menu-bar accessory app**: `INFOPLIST_KEY_LSUIElement = YES` hides the Dock icon.
 - **Swift concurrency & imports**:
   - `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor` and `SWIFT_APPROACHABLE_CONCURRENCY = YES` are enabled. Mark pure data/utility types `nonisolated` when accessed from nonisolated contexts.
@@ -60,9 +66,13 @@ xcodebuild -project CmdBar.xcodeproj -scheme CmdBar -destination 'platform=macOS
 ## Conventions & Implementation Gotchas
 
 - **Zero third-party dependencies**: Prefer Apple system frameworks (`AppKit`, `SwiftUI`, `Carbon.HIToolbox`, `ApplicationServices`, `Security`, `SQLite3`). Ask before adding external packages.
-- **Previous app tracking**: Always capture `NSWorkspace.shared.frontmostApplication` *before* activating CmdBar and showing `FloatingPanel` (`LauncherViewModel.prepareForShow(previousApp:)`), so window layouts and clipboard auto-paste target the app the user was just using.
+- **Previous app tracking**: Always capture `NSWorkspace.shared.frontmostApplication` *before* activating CmdBar and showing `FloatingPanel` (`LauncherViewModel.prepareForShow`), preserving `previousApp` when switching scopes while CmdBar is already frontmost so window layouts and clipboard auto-paste target the app the user was just using.
 - **Coordinate systems**: `NSScreen.visibleFrame` uses Cocoa bottom-left coordinates, whereas `AXUIElement` uses Quartz top-left coordinates relative to the primary screen height. Convert via `WindowManager.cocoaToQuartzRect(_:primaryScreenHeight:)`.
 - **Clipboard privacy & testing**:
   - `ClipboardMonitor` must continue skipping concealed/transient pasteboard types (`org.nspasteboard.ConcealedType`, `org.nspasteboard.TransientType`, `org.nspasteboard.AutoGeneratedType`, `com.agilebits.onepassword`) and suppressing its own pasteboard writes.
   - Always pass a temporary or `:memory:` database path to `ClipboardStore(databasePath:)` in unit tests—never touch the user's real SQLite database.
-- **Keyboard navigation**: Panel key handling (`↑`/`↓`, `⌃N`/`⌃P`, `↩`, `⌘↩`, `⌘⌫`/`⌃⌫`, `⌘R`, `⌘,`, `⎋`) is handled via `NSEvent.addLocalMonitorForEvents` in `CmdBarApp.swift` while the panel is key so the search field stays focused without system beeps.
+- **macOS Permissions**:
+  - **Accessibility**: Required for window positioning/sizing, full AX window search, and synthetic `Cmd+V` auto-paste.
+  - **Automation (Safari)**: Required for listing/focusing Safari tabs; needs `com.apple.security.automation.apple-events` under Hardened Runtime.
+  - **Full Disk Access**: Required for reading `~/Library/Safari/Bookmarks.plist`.
+- **Keyboard navigation**: Panel key handling (`↑`/`↓`, `⌃N`/`⌃P`, `↩`, `⌘↩`, `⌘⌫`/`⌃⌫`, `⌘R`, `⌘,`, `⎋`) is handled via `NSEvent.addLocalMonitorForEvents` in `CmdBarApp.swift` while the panel is key so the search field stays focused without system beeps. Only `⎋` navigates back; plain `⌫` only deletes text.

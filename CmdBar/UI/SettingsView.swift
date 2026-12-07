@@ -4,7 +4,7 @@ import SwiftUI
 private enum SettingsSection: String, CaseIterable, Identifiable {
     case general
     case appLauncher
-    case randomString
+    case generator
     case clipboard
     case windowManager
     case safari
@@ -15,7 +15,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         switch self {
         case .general: return "General"
         case .appLauncher: return "Apps"
-        case .randomString: return "Generator"
+        case .generator: return "Generator"
         case .clipboard: return "Clipboard"
         case .windowManager: return "Window Manager"
         case .safari: return "Safari"
@@ -26,7 +26,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         switch self {
         case .general: return "gearshape.fill"
         case .appLauncher: return "square.grid.2x2.fill"
-        case .randomString: return "key.fill"
+        case .generator: return "key.fill"
         case .clipboard: return "clipboard.fill"
         case .windowManager: return "macwindow.on.rectangle"
         case .safari: return "safari.fill"
@@ -37,7 +37,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         switch self {
         case .general: return .gray
         case .appLauncher: return .indigo
-        case .randomString: return .orange
+        case .generator: return .orange
         case .clipboard: return .blue
         case .windowManager: return .teal
         case .safari: return .cyan
@@ -48,7 +48,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         switch self {
         case .general: return ["general", "hotkey", "shortcut", "accessibility", "permissions", "spotlight"]
         case .appLauncher: return ["app", "apps", "launcher", "applications", "refresh", "paths", "folders", "shortcut"]
-        case .randomString: return ["generator", "generate", "random", "string", "password", "uuid", "hex", "pin", "symbols", "length"]
+        case .generator: return ["generator", "generate", "random", "string", "password", "uuid", "hex", "pin", "symbols", "length"]
         case .clipboard: return ["clipboard", "history", "retention", "paste", "clear", "days", "shortcut", "hotkey"]
         case .windowManager: return ["window", "windows", "switcher", "layout", "tile", "snap", "center", "half", "third", "maximize", "shortcut", "hotkey"]
         case .safari: return ["safari", "tabs", "bookmarks", "browser", "full disk access", "automation", "shortcut", "hotkey"]
@@ -130,8 +130,8 @@ struct SettingsView: View {
             generalPane
         case .appLauncher:
             appLauncherPane
-        case .randomString:
-            randomStringPane
+        case .generator:
+            generatorPane
         case .clipboard:
             clipboardPane
         case .windowManager:
@@ -410,40 +410,40 @@ struct SettingsView: View {
         .formStyle(.grouped)
     }
 
-    private var randomStringPane: some View {
+    private var generatorPane: some View {
         Form {
             Section("Default Lengths") {
                 Stepper(
-                    value: $settings.randomStringOptions.length,
-                    in: RandomStringGenerator.minLength...RandomStringGenerator.maxLength
+                    value: $settings.generatorOptions.stringLength,
+                    in: Generator.minLength...Generator.maxLength
                 ) {
                     LabeledContent("String") {
-                        Text("\(settings.randomStringOptions.length)")
+                        Text("\(settings.generatorOptions.stringLength)")
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
                     }
                 }
-                .onChange(of: settings.randomStringOptions) { _, _ in
+                .onChange(of: settings.generatorOptions) { _, _ in
                     refreshSample()
                 }
 
                 Stepper(
-                    value: $settings.randomStringOptions.pinLength,
-                    in: RandomStringGenerator.minLength...RandomStringGenerator.maxLength
+                    value: $settings.generatorOptions.pinLength,
+                    in: Generator.minLength...Generator.maxLength
                 ) {
                     LabeledContent("PIN") {
-                        Text("\(settings.randomStringOptions.pinLength)")
+                        Text("\(settings.generatorOptions.pinLength)")
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
                     }
                 }
 
                 Stepper(
-                    value: $settings.randomStringOptions.hexLength,
-                    in: RandomStringGenerator.minLength...RandomStringGenerator.maxLength
+                    value: $settings.generatorOptions.hexLength,
+                    in: Generator.minLength...Generator.maxLength
                 ) {
                     LabeledContent("Hex") {
-                        Text("\(settings.randomStringOptions.hexLength)")
+                        Text("\(settings.generatorOptions.hexLength)")
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
                     }
@@ -451,11 +451,11 @@ struct SettingsView: View {
             }
 
             Section("String Characters") {
-                Toggle("Lowercase (a–z)", isOn: $settings.randomStringOptions.includeLowercase)
-                Toggle("Uppercase (A–Z)", isOn: $settings.randomStringOptions.includeUppercase)
-                Toggle("Digits (0–9)", isOn: $settings.randomStringOptions.includeDigits)
-                Toggle("Symbols (!@#$…)", isOn: $settings.randomStringOptions.includeSymbols)
-                Toggle(isOn: $settings.randomStringOptions.excludeAmbiguous) {
+                Toggle("Lowercase (a–z)", isOn: $settings.generatorOptions.includeLowercase)
+                Toggle("Uppercase (A–Z)", isOn: $settings.generatorOptions.includeUppercase)
+                Toggle("Digits (0–9)", isOn: $settings.generatorOptions.includeDigits)
+                Toggle("Symbols (!@#$…)", isOn: $settings.generatorOptions.includeSymbols)
+                Toggle(isOn: $settings.generatorOptions.excludeAmbiguous) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Exclude ambiguous characters")
                         Text("Omits 0, O, o, 1, l, I, and |")
@@ -544,6 +544,6 @@ struct SettingsView: View {
     }
 
     private func refreshSample() {
-        sampleString = RandomStringGenerator.generate(options: settings.randomStringOptions)
+        sampleString = Generator.generateString(options: settings.generatorOptions)
     }
 }

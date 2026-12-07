@@ -285,7 +285,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return event
 
             case kVK_ANSI_R where mods == .command:
-                self.viewModel.regenerateRandomString()
+                self.viewModel.regenerateValue()
                 return nil
 
             case kVK_ANSI_Comma where mods == .command:

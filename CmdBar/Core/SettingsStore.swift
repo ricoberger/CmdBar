@@ -81,8 +81,8 @@ struct HotkeyCombo: Equatable, Codable, Sendable {
     }
 }
 
-nonisolated struct RandomStringOptions: Equatable, Codable, Sendable {
-    var length: Int = 32
+nonisolated struct GeneratorOptions: Equatable, Codable, Sendable {
+    var stringLength: Int = 32
     var pinLength: Int = 6
     var hexLength: Int = 32
     var includeLowercase: Bool = true
@@ -92,7 +92,7 @@ nonisolated struct RandomStringOptions: Equatable, Codable, Sendable {
     var excludeAmbiguous: Bool = false
 
     init(
-        length: Int = 32,
+        stringLength: Int = 32,
         pinLength: Int = 6,
         hexLength: Int = 32,
         includeLowercase: Bool = true,
@@ -101,7 +101,7 @@ nonisolated struct RandomStringOptions: Equatable, Codable, Sendable {
         includeSymbols: Bool = false,
         excludeAmbiguous: Bool = false
     ) {
-        self.length = length
+        self.stringLength = stringLength
         self.pinLength = pinLength
         self.hexLength = hexLength
         self.includeLowercase = includeLowercase
@@ -113,7 +113,7 @@ nonisolated struct RandomStringOptions: Equatable, Codable, Sendable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.length = try container.decodeIfPresent(Int.self, forKey: .length) ?? 32
+        self.stringLength = try container.decodeIfPresent(Int.self, forKey: .stringLength) ?? 32
         self.pinLength = try container.decodeIfPresent(Int.self, forKey: .pinLength) ?? 6
         self.hexLength = try container.decodeIfPresent(Int.self, forKey: .hexLength) ?? 32
         self.includeLowercase = try container.decodeIfPresent(Bool.self, forKey: .includeLowercase) ?? true
@@ -192,8 +192,8 @@ final class SettingsStore {
         }
     }
 
-    var randomStringOptions: RandomStringOptions {
-        didSet { saveCodable(randomStringOptions, forKey: Keys.randomStringOptions) }
+    var generatorOptions: GeneratorOptions {
+        didSet { saveCodable(generatorOptions, forKey: Keys.generatorOptions) }
     }
 
     var clipboardRetentionDays: Int {
@@ -228,7 +228,7 @@ final class SettingsStore {
         static let windowCenterWidthPercent = "cmdbar.windowCenterWidthPercent"
         static let windowCenterHeightPercent = "cmdbar.windowCenterHeightPercent"
         static let appSearchPaths = "cmdbar.appSearchPaths"
-        static let randomStringOptions = "cmdbar.randomStringOptions"
+        static let generatorOptions = "cmdbar.generatorOptions"
         static let clipboardRetentionDays = "cmdbar.clipboardRetentionDays"
         static let autoPasteOnSelect = "cmdbar.autoPasteOnSelect"
     }
@@ -250,7 +250,7 @@ final class SettingsStore {
         self.windowCenterHeightPercent = (30...95).contains(storedCenterH) ? storedCenterH : 75
 
         self.appSearchPaths = defaults.stringArray(forKey: Keys.appSearchPaths) ?? Self.defaultAppSearchPaths
-        self.randomStringOptions = Self.loadCodable(RandomStringOptions.self, from: defaults, forKey: Keys.randomStringOptions) ?? RandomStringOptions()
+        self.generatorOptions = Self.loadCodable(GeneratorOptions.self, from: defaults, forKey: Keys.generatorOptions) ?? GeneratorOptions()
 
         let storedRetention = defaults.integer(forKey: Keys.clipboardRetentionDays)
         self.clipboardRetentionDays = storedRetention > 0 ? storedRetention : 30

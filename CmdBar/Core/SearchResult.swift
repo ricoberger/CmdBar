@@ -3,7 +3,7 @@ import Foundation
 
 enum RootCommand: String, CaseIterable, Identifiable {
     case appLauncher
-    case randomString
+    case generator
     case clipboardHistory
     case windowManager
     case safari
@@ -14,7 +14,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .appLauncher: return "Apps"
-        case .randomString: return "Generator"
+        case .generator: return "Generator"
         case .clipboardHistory: return "Clipboard History"
         case .windowManager: return "Window Manager"
         case .safari: return "Safari"
@@ -25,18 +25,18 @@ enum RootCommand: String, CaseIterable, Identifiable {
     var subtitle: String {
         switch self {
         case .appLauncher: return "Browse and launch installed applications"
-        case .randomString: return "Generate secure random strings, UUIDs, hex, and PINs"
+        case .generator: return "Generate secure random strings, UUIDs, hex, and PINs"
         case .clipboardHistory: return "Search and paste copied text and files"
         case .windowManager: return "Switch open windows and snap window layouts"
         case .safari: return "Search open Safari tabs and bookmarks"
-        case .settings: return "Configure hotkeys, random strings, and clipboard"
+        case .settings: return "Configure hotkeys, generator defaults, and clipboard"
         }
     }
 
     var symbolName: String {
         switch self {
         case .appLauncher: return "square.grid.2x2.fill"
-        case .randomString: return "key.fill"
+        case .generator: return "key.fill"
         case .clipboardHistory: return "clipboard.fill"
         case .windowManager: return "macwindow.on.rectangle"
         case .safari: return "safari.fill"
@@ -47,7 +47,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
     var searchPlaceholder: String {
         switch self {
         case .appLauncher: return "Search apps…"
-        case .randomString: return "Filter generators (String, PIN, UUID, Hex)…"
+        case .generator: return "Filter generators (String, PIN, UUID, Hex)…"
         case .clipboardHistory: return "Search clipboard history…"
         case .windowManager: return "Search open windows or layouts…"
         case .safari: return "Filter Safari commands (Tabs, Bookmarks)…"
@@ -58,7 +58,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
     var keywords: [String] {
         switch self {
         case .appLauncher: return ["apps", "applications", "launcher", "open"]
-        case .randomString: return ["random", "string", "password", "pw", "uuid", "hex", "pin", "generate"]
+        case .generator: return ["generator", "generate", "random", "string", "password", "pw", "uuid", "hex", "pin"]
         case .clipboardHistory: return ["clipboard", "clip", "history", "paste", "copy"]
         case .windowManager: return ["window", "windows", "win", "switcher", "layout", "tile", "snap", "resize"]
         case .safari: return ["safari", "browser", "tabs", "bookmarks", "web"]
@@ -78,7 +78,7 @@ enum ResultCategory: String, CaseIterable {
     case command = "Command"
 }
 
-struct RandomStringPreview: Identifiable, Equatable {
+struct GeneratorPreview: Identifiable, Equatable {
     let id: String
     let value: String
     let label: String
@@ -87,7 +87,7 @@ struct RandomStringPreview: Identifiable, Equatable {
 
 enum SearchResultKind {
     case rootCommand(RootCommand)
-    case randomStringSubcommand(RandomStringSubcommand)
+    case generatorSubcommand(GeneratorSubcommand)
     case windowSwitcher
     case safariSubcommand(SafariSubcommand)
     case safariTab(SafariTab)
@@ -97,7 +97,7 @@ enum SearchResultKind {
     case windowAction(WindowLayoutAction)
     case openWindow(OpenWindowItem)
     case clipboard(ClipboardEntry)
-    case randomString(RandomStringPreview)
+    case generatorValue(GeneratorPreview)
 }
 
 struct SearchResult: Identifiable {
