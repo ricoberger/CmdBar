@@ -609,4 +609,39 @@ struct CmdBarTests {
             FooterShortcutHint(key: "⎋", label: "Close"),
         ])
     }
+
+    @Test func rootSearchRanksSpecificSubcommandsAboveRootCommands() throws {
+        let suiteName = "cmdbar.tests.ranking.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        let apps = Apps(searchPaths: [])
+        let clipboardStore = ClipboardStore(databasePath: ":memory:")
+        let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
+        let vm = LauncherViewModel(
+            settings: settings,
+            apps: apps,
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor
+        )
+
+        vm.query = "uuid"
+        #expect(vm.results.first?.title == "Generate UUID")
+
+        vm.query = "tabs"
+        #expect(vm.results.first?.title == "Safari: Tabs")
+
+        vm.query = "bookmarks"
+        #expect(vm.results.first?.title == "Safari: Bookmarks")
+
+        vm.query = "switch"
+        #expect(vm.results.first?.title == "Window: Switch")
+
+        vm.query = "safari"
+        #expect(vm.results.first?.title == "Safari")
+
+        vm.query = "generator"
+        #expect(vm.results.first?.title == "Generator")
+    }
 }

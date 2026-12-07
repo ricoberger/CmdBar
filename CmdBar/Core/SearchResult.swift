@@ -57,7 +57,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
 
     var keywords: [String] {
         switch self {
-        case .apps: return ["apps", "applications", "launcher", "open"]
+        case .apps: return ["apps", "applications", "launcher"]
         case .generator: return ["generator", "generate", "random", "string", "password", "pw", "uuid", "hex", "pin"]
         case .clipboard: return ["clipboard", "clip", "history", "paste", "copy"]
         case .windows: return ["window", "windows", "win", "switcher", "layout", "tile", "snap", "resize"]

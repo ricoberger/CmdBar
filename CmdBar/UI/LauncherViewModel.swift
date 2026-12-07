@@ -609,7 +609,7 @@ final class LauncherViewModel {
                         symbolName: command.symbolName,
                         appIcon: nil,
                         kind: .rootCommand(command),
-                        score: s + 500
+                        score: s + 420
                     )
                 )
             }
@@ -627,7 +627,7 @@ final class LauncherViewModel {
                         symbolName: sub.symbolName,
                         appIcon: nil,
                         kind: .generatorSubcommand(sub),
-                        score: s + 450
+                        score: s + 480
                     )
                 )
             }
@@ -655,7 +655,7 @@ final class LauncherViewModel {
         if let s = FuzzyMatcher.bestScore(
             query: trimmed,
             primary: "Window: Switch",
-            keywords: ["window", "switch", "switcher", "focus", "open"]
+            keywords: ["window", "switch", "switcher", "focus"]
         ) {
             scored.append(
                 SearchResult(
@@ -666,7 +666,7 @@ final class LauncherViewModel {
                     symbolName: "macwindow",
                     appIcon: nil,
                     kind: .windowSwitcher,
-                    score: s + 200
+                    score: s + 480
                 )
             )
         }
@@ -682,7 +682,7 @@ final class LauncherViewModel {
                         symbolName: action.symbolName,
                         appIcon: nil,
                         kind: .windowAction(action),
-                        score: s + 150
+                        score: s + 250
                     )
                 )
             }
@@ -700,7 +700,7 @@ final class LauncherViewModel {
                         symbolName: sub.symbolName,
                         appIcon: nil,
                         kind: .safariSubcommand(sub),
-                        score: s + 200
+                        score: s + 480
                     )
                 )
             }
@@ -1050,7 +1050,7 @@ final class LauncherViewModel {
                 if let s = FuzzyMatcher.bestScore(
                     query: trimmed,
                     primary: win.title,
-                    keywords: [win.appName, "window", "switch"]
+                    keywords: [win.appName]
                 ) {
                     items.append(
                         SearchResult(
@@ -1107,7 +1107,7 @@ final class LauncherViewModel {
         if let s = FuzzyMatcher.bestScore(
             query: trimmed,
             primary: "Window: Switch",
-            keywords: ["window", "switch", "switcher", "focus", "open"]
+            keywords: ["window", "switch", "switcher", "focus"]
         ) {
             items.append(
                 SearchResult(

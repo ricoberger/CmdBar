@@ -89,10 +89,10 @@ enum WindowLayoutAction: String, CaseIterable, Identifiable, Sendable {
 
     var keywords: [String] {
         switch self {
-        case .leftHalf: return ["left", "half", "tile", "snap", "window", "50"]
-        case .rightHalf: return ["right", "half", "tile", "snap", "window", "50"]
-        case .topHalf: return ["top", "half", "tile", "snap", "window", "50"]
-        case .bottomHalf: return ["bottom", "half", "tile", "snap", "window", "50"]
+        case .leftHalf: return ["left", "half", "1/2", "50", "tile", "snap", "window"]
+        case .rightHalf: return ["right", "half", "1/2", "50", "tile", "snap", "window"]
+        case .topHalf: return ["top", "half", "1/2", "50", "tile", "snap", "window"]
+        case .bottomHalf: return ["bottom", "half", "1/2", "50", "tile", "snap", "window"]
         case .leftThird: return ["left", "third", "1/3", "tile", "snap", "window"]
         case .centerThird: return ["center", "middle", "third", "1/3", "tile", "snap", "window"]
         case .rightThird: return ["right", "third", "1/3", "tile", "snap", "window"]

@@ -37,7 +37,7 @@ nonisolated enum SafariSubcommand: String, CaseIterable, Identifiable, Sendable 
 
     var keywords: [String] {
         switch self {
-        case .tabs: return ["safari", "tab", "tabs", "browser", "open", "switch"]
+        case .tabs: return ["safari", "tab", "tabs", "browser"]
         case .bookmarks: return ["safari", "bookmark", "bookmarks", "favorites", "reading"]
         }
     }

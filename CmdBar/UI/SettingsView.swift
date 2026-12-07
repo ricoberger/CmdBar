@@ -33,13 +33,13 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         }
     }
 
-    var searchKeywords: [String] {
+    var keywords: [String] {
         switch self {
-        case .general: return ["general", "hotkey", "shortcut", "accessibility", "full disk access", "permissions", "spotlight", "paste", "auto-paste", "behavior"]
-        case .apps: return ["app", "apps", "launcher", "applications", "refresh", "paths", "folders", "shortcut"]
-        case .generator: return ["generator", "generate", "random", "string", "password", "uuid", "hex", "pin", "symbols", "length"]
-        case .clipboard: return ["clipboard", "history", "retention", "paste", "clear", "days", "shortcut", "hotkey"]
-        case .windows: return ["window", "windows", "switch", "switcher", "layout", "tile", "snap", "center", "half", "third", "maximize", "shortcut", "hotkey"]
+        case .general: return ["general", "hotkey", "shortcut", "accessibility", "full disk access", "permissions", "paste", "auto-paste"]
+        case .apps: return ["app", "apps", "applications", "index", "refresh", "paths", "folders", "shortcut", "hotkey"]
+        case .generator: return ["generator", "generate", "random", "string", "password", "hex", "pin", "lowercase", "uppercase", "digits", "symbols", "ambiguous", "length"]
+        case .clipboard: return ["clipboard", "history", "retention", "database", "clear", "days", "shortcut", "hotkey"]
+        case .windows: return ["window", "windows", "switch", "switcher", "layout", "tile", "snap", "center", "width", "height", "half", "third", "maximize", "shortcut", "hotkey"]
         case .safari: return ["safari", "tabs", "bookmarks", "browser", "shortcut", "hotkey"]
         }
     }
@@ -62,7 +62,7 @@ struct SettingsView: View {
         guard !trimmed.isEmpty else { return SettingsSection.allCases }
         return SettingsSection.allCases.filter { section in
             section.title.lowercased().contains(trimmed)
-                || section.searchKeywords.contains { $0.contains(trimmed) }
+                || section.keywords.contains { $0.contains(trimmed) }
         }
     }
 
