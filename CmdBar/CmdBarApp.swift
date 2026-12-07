@@ -30,6 +30,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         static let toggleLauncher: UInt32 = 1
         static let openAppLauncher: UInt32 = 2
         static let openClipboardHistory: UInt32 = 3
+        static let openWindowSwitcher: UInt32 = 4
+        static let windowLayoutBase: UInt32 = 100
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -91,6 +93,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.toggleLauncher(rootCommand: .clipboardHistory)
             }
         }
+
+        if let windowSwitcherHotkey = settings.windowSwitcherHotkey {
+            hotkeyManager.register(id: HotkeyID.openWindowSwitcher, hotkey: windowSwitcherHotkey) { [weak self] in
+                self?.toggleLauncher(rootCommand: .windowManager, windowSwitcherOnly: true)
+            }
+        }
+
+        for (index, action) in WindowLayoutAction.allCases.enumerated() {
+            guard let combo = settings.windowLayoutHotkeys[action.rawValue] else { continue }
+            hotkeyManager.register(id: HotkeyID.windowLayoutBase + UInt32(index), hotkey: combo) { [weak self] in
+                guard let self else { return }
+                let targetApp: NSRunningApplication?
+                if self.panel?.isVisible == true {
+                    targetApp = self.viewModel.previousApp
+                } else {
+                    targetApp = NSWorkspace.shared.frontmostApplication
+                }
+                _ = WindowManager.applyLayout(
+                    action,
+                    to: targetApp,
+                    centerWidthPercent: self.settings.windowCenterWidthPercent,
+                    centerHeightPercent: self.settings.windowCenterHeightPercent
+                )
+            }
+        }
     }
 
     // MARK: - Status Bar
@@ -142,17 +169,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.panel = panel
     }
 
-    private func toggleLauncher(rootCommand: RootCommand?) {
+    private func toggleLauncher(rootCommand: RootCommand?, windowSwitcherOnly: Bool = false) {
         if panel?.isVisible == true {
-            if rootCommand == nil || viewModel.activeRootCommand == rootCommand {
+            if rootCommand == nil
+                || (viewModel.activeRootCommand == rootCommand && viewModel.windowSwitcherOnly == windowSwitcherOnly) {
                 hideLauncher()
                 return
             }
         }
-        showLauncher(rootCommand: rootCommand)
+        showLauncher(rootCommand: rootCommand, windowSwitcherOnly: windowSwitcherOnly)
     }
 
-    private func showLauncher(rootCommand: RootCommand?) {
+    private func showLauncher(rootCommand: RootCommand?, windowSwitcherOnly: Bool = false) {
         guard let panel else { return }
 
         let currentFrontmost = NSWorkspace.shared.frontmostApplication
@@ -162,7 +190,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             previousApp = currentFrontmost
         }
-        viewModel.prepareForShow(previousApp: previousApp, initialRootCommand: rootCommand)
+        viewModel.prepareForShow(
+            previousApp: previousApp,
+            initialRootCommand: rootCommand,
+            windowSwitcherOnly: windowSwitcherOnly
+        )
 
         panel.positionOnActiveScreen()
         NSApp.activate(ignoringOtherApps: true)

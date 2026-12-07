@@ -136,7 +136,8 @@ struct WindowManager {
     nonisolated static func targetFrame(
         for action: WindowLayoutAction,
         in visibleRect: CGRect,
-        currentSize: CGSize? = nil
+        centerWidthPercent: Int = 65,
+        centerHeightPercent: Int = 75
     ) -> CGRect {
         let x = visibleRect.origin.x
         let y = visibleRect.origin.y
@@ -187,8 +188,10 @@ struct WindowManager {
             return visibleRect
 
         case .center:
-            let targetW = min(currentSize?.width ?? floor(w * 0.7), w)
-            let targetH = min(currentSize?.height ?? floor(h * 0.75), h)
+            let clampedW = CGFloat(min(max(centerWidthPercent, 30), 95)) / 100.0
+            let clampedH = CGFloat(min(max(centerHeightPercent, 30), 95)) / 100.0
+            let targetW = floor(w * clampedW)
+            let targetH = floor(h * clampedH)
             let centeredX = x + floor((w - targetW) / 2)
             let centeredY = y + floor((h - targetH) / 2)
             return CGRect(x: centeredX, y: centeredY, width: targetW, height: targetH)
@@ -207,7 +210,12 @@ struct WindowManager {
 
     /// Applies a layout action to the focused window of `targetApp`.
     @discardableResult
-    static func applyLayout(_ action: WindowLayoutAction, to targetApp: NSRunningApplication?) -> Bool {
+    static func applyLayout(
+        _ action: WindowLayoutAction,
+        to targetApp: NSRunningApplication?,
+        centerWidthPercent: Int = 65,
+        centerHeightPercent: Int = 75
+    ) -> Bool {
         guard isAccessibilityTrusted() else {
             requestAccessibilityPermission()
             return false
@@ -225,7 +233,12 @@ struct WindowManager {
 
         let primaryHeight = primaryScreenHeight()
         let visibleQuartz = cocoaToQuartzRect(screen.visibleFrame, primaryScreenHeight: primaryHeight)
-        let target = targetFrame(for: action, in: visibleQuartz, currentSize: currentFrame?.size)
+        let target = targetFrame(
+            for: action,
+            in: visibleQuartz,
+            centerWidthPercent: centerWidthPercent,
+            centerHeightPercent: centerHeightPercent
+        )
 
         // Move -> Resize -> Move helps prevent macOS clamping windows near display edges
         setAXPosition(target.origin, on: window)

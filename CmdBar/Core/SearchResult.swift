@@ -80,6 +80,7 @@ struct RandomStringPreview: Identifiable, Equatable {
 enum SearchResultKind {
     case rootCommand(RootCommand)
     case randomStringSubcommand(RandomStringSubcommand)
+    case windowSwitcher
     case app(AppItem)
     case windowAction(WindowLayoutAction)
     case openWindow(OpenWindowItem)

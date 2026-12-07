@@ -197,8 +197,18 @@ struct CmdBarTests {
 
         #expect(WindowManager.targetFrame(for: .maximize, in: visible) == visible)
 
-        let centered = WindowManager.targetFrame(for: .center, in: visible, currentSize: CGSize(width: 600, height: 400))
-        #expect(centered == CGRect(x: 450, y: 275, width: 600, height: 400))
+        // Default center: 65% width (975) x 75% height (675), centered in (0, 25, 1500, 900)
+        let defaultCentered = WindowManager.targetFrame(for: .center, in: visible)
+        #expect(defaultCentered == CGRect(x: 262, y: 137, width: 975, height: 675))
+
+        // Custom center: 50% x 50%
+        let customCentered = WindowManager.targetFrame(
+            for: .center,
+            in: visible,
+            centerWidthPercent: 50,
+            centerHeightPercent: 50
+        )
+        #expect(customCentered == CGRect(x: 375, y: 250, width: 750, height: 450))
     }
 
     @Test func windowManagerConvertsCocoaToQuartzRect() {
@@ -327,5 +337,63 @@ struct CmdBarTests {
         #expect(vm.activeRootCommand == .clipboardHistory)
         #expect(vm.results.count == 1)
         #expect(vm.results[0].title == "copied snippet")
+    }
+
+    @Test @MainActor func windowManagerSettingsPersistAndWindowSwitcherExcludesLayouts() {
+        let suiteName = "cmdbar.test.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        #expect(settings.windowCenterWidthPercent == 65)
+        #expect(settings.windowCenterHeightPercent == 75)
+
+        let switcherCombo = HotkeyCombo(keyCode: 13, modifiers: 2048)
+        let leftHalfCombo = HotkeyCombo(keyCode: 123, modifiers: 2048)
+        settings.windowSwitcherHotkey = switcherCombo
+        settings.windowLayoutHotkeys[WindowLayoutAction.leftHalf.rawValue] = leftHalfCombo
+        settings.windowCenterWidthPercent = 50
+        settings.windowCenterHeightPercent = 60
+
+        let reloaded = SettingsStore(defaults: defaults)
+        #expect(reloaded.windowSwitcherHotkey == switcherCombo)
+        #expect(reloaded.windowLayoutHotkeys[WindowLayoutAction.leftHalf.rawValue] == leftHalfCombo)
+        #expect(reloaded.windowCenterWidthPercent == 50)
+        #expect(reloaded.windowCenterHeightPercent == 60)
+
+        let clipboardStore = ClipboardStore(databasePath: ":memory:", retentionDays: 30)
+        let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: reloaded)
+        let vm = LauncherViewModel(
+            settings: reloaded,
+            appLauncher: AppLauncher(searchPaths: []),
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor
+        )
+
+        // Regular Window Manager mode shows "Window: Switch" first + layout actions (no inline open windows)
+        vm.enterRootCommand(.windowManager)
+        #expect(vm.windowSwitcherOnly == false)
+        #expect(vm.results.first?.title == "Window: Switch")
+        #expect(vm.results.contains { $0.category == .windowAction })
+        #expect(vm.results.allSatisfy {
+            if case .openWindow = $0.kind { return false }
+            return true
+        })
+
+        // Window Switcher mode shows only open windows (excludes layout actions)
+        vm.prepareForShow(previousApp: nil, initialRootCommand: .windowManager, windowSwitcherOnly: true)
+        #expect(vm.activeRootCommand == .windowManager)
+        #expect(vm.windowSwitcherOnly == true)
+        #expect(vm.breadcrumbTitle == "Window: Switch")
+        #expect(vm.results.allSatisfy { $0.category == .openWindow })
+
+        // Esc in Window Switcher goes back to Window Manager, then to root
+        vm.navigateBack()
+        #expect(vm.activeRootCommand == .windowManager)
+        #expect(vm.windowSwitcherOnly == false)
+        #expect(vm.results.first?.title == "Window: Switch")
+
+        vm.navigateBack()
+        #expect(vm.activeRootCommand == nil)
     }
 }

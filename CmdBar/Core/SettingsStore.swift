@@ -29,6 +29,17 @@ struct HotkeyCombo: Equatable, Codable, Sendable {
         case kVK_Tab: return "⇥"
         case kVK_Escape: return "⎋"
         case kVK_Delete: return "⌫"
+        case kVK_LeftArrow: return "←"
+        case kVK_RightArrow: return "→"
+        case kVK_UpArrow: return "↑"
+        case kVK_DownArrow: return "↓"
+        case kVK_ANSI_LeftBracket: return "["
+        case kVK_ANSI_RightBracket: return "]"
+        case kVK_ANSI_Minus: return "-"
+        case kVK_ANSI_Equal: return "="
+        case kVK_ANSI_Comma: return ","
+        case kVK_ANSI_Period: return "."
+        case kVK_ANSI_Slash: return "/"
         case kVK_ANSI_A: return "A"
         case kVK_ANSI_B: return "B"
         case kVK_ANSI_C: return "C"
@@ -150,6 +161,22 @@ final class SettingsStore {
         didSet { saveOptionalCodable(clipboardHistoryHotkey, forKey: Keys.clipboardHistoryHotkey); onHotkeysChanged?() }
     }
 
+    var windowSwitcherHotkey: HotkeyCombo? {
+        didSet { saveOptionalCodable(windowSwitcherHotkey, forKey: Keys.windowSwitcherHotkey); onHotkeysChanged?() }
+    }
+
+    var windowLayoutHotkeys: [String: HotkeyCombo] {
+        didSet { saveCodable(windowLayoutHotkeys, forKey: Keys.windowLayoutHotkeys); onHotkeysChanged?() }
+    }
+
+    var windowCenterWidthPercent: Int {
+        didSet { defaults.set(windowCenterWidthPercent, forKey: Keys.windowCenterWidthPercent) }
+    }
+
+    var windowCenterHeightPercent: Int {
+        didSet { defaults.set(windowCenterHeightPercent, forKey: Keys.windowCenterHeightPercent) }
+    }
+
     var appSearchPaths: [String] {
         didSet {
             defaults.set(appSearchPaths, forKey: Keys.appSearchPaths)
@@ -186,6 +213,10 @@ final class SettingsStore {
         static let hotkey = "cmdbar.hotkey"
         static let appLauncherHotkey = "cmdbar.appLauncherHotkey"
         static let clipboardHistoryHotkey = "cmdbar.clipboardHistoryHotkey"
+        static let windowSwitcherHotkey = "cmdbar.windowSwitcherHotkey"
+        static let windowLayoutHotkeys = "cmdbar.windowLayoutHotkeys"
+        static let windowCenterWidthPercent = "cmdbar.windowCenterWidthPercent"
+        static let windowCenterHeightPercent = "cmdbar.windowCenterHeightPercent"
         static let appSearchPaths = "cmdbar.appSearchPaths"
         static let randomStringOptions = "cmdbar.randomStringOptions"
         static let clipboardRetentionDays = "cmdbar.clipboardRetentionDays"
@@ -197,6 +228,15 @@ final class SettingsStore {
         self.hotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.hotkey) ?? .defaultHotkey
         self.appLauncherHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.appLauncherHotkey)
         self.clipboardHistoryHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.clipboardHistoryHotkey)
+        self.windowSwitcherHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.windowSwitcherHotkey)
+        self.windowLayoutHotkeys = Self.loadCodable([String: HotkeyCombo].self, from: defaults, forKey: Keys.windowLayoutHotkeys) ?? [:]
+
+        let storedCenterW = defaults.integer(forKey: Keys.windowCenterWidthPercent)
+        self.windowCenterWidthPercent = (30...95).contains(storedCenterW) ? storedCenterW : 65
+
+        let storedCenterH = defaults.integer(forKey: Keys.windowCenterHeightPercent)
+        self.windowCenterHeightPercent = (30...95).contains(storedCenterH) ? storedCenterH : 75
+
         self.appSearchPaths = defaults.stringArray(forKey: Keys.appSearchPaths) ?? Self.defaultAppSearchPaths
         self.randomStringOptions = Self.loadCodable(RandomStringOptions.self, from: defaults, forKey: Keys.randomStringOptions) ?? RandomStringOptions()
 

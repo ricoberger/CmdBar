@@ -6,6 +6,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
     case appLauncher
     case randomString
     case clipboard
+    case windowManager
 
     var id: String { rawValue }
 
@@ -15,6 +16,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .appLauncher: return "Apps"
         case .randomString: return "Generator"
         case .clipboard: return "Clipboard"
+        case .windowManager: return "Window Manager"
         }
     }
 
@@ -24,6 +26,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .appLauncher: return "square.grid.2x2.fill"
         case .randomString: return "key.fill"
         case .clipboard: return "clipboard.fill"
+        case .windowManager: return "macwindow.on.rectangle"
         }
     }
 
@@ -33,6 +36,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .appLauncher: return .indigo
         case .randomString: return .orange
         case .clipboard: return .blue
+        case .windowManager: return .teal
         }
     }
 
@@ -42,6 +46,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .appLauncher: return ["app", "apps", "launcher", "applications", "refresh", "paths", "folders", "shortcut"]
         case .randomString: return ["generator", "generate", "random", "string", "password", "uuid", "hex", "pin", "symbols", "length"]
         case .clipboard: return ["clipboard", "history", "retention", "paste", "clear", "days", "shortcut", "hotkey"]
+        case .windowManager: return ["window", "windows", "switcher", "layout", "tile", "snap", "center", "half", "third", "maximize", "shortcut", "hotkey"]
         }
     }
 }
@@ -122,7 +127,96 @@ struct SettingsView: View {
             randomStringPane
         case .clipboard:
             clipboardPane
+        case .windowManager:
+            windowManagerPane
         }
+    }
+
+    private var windowManagerPane: some View {
+        Form {
+            Section("Window Switcher") {
+                LabeledContent {
+                    OptionalHotkeyRecorderView(hotkey: $settings.windowSwitcherHotkey)
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Open Window Switcher")
+                        Text("Opens CmdBar directly showing only open windows.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+
+            Section("Center Layout Size") {
+                Stepper(
+                    value: $settings.windowCenterWidthPercent,
+                    in: 30...95,
+                    step: 5
+                ) {
+                    LabeledContent("Width") {
+                        Text("\(settings.windowCenterWidthPercent)%")
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                Stepper(
+                    value: $settings.windowCenterHeightPercent,
+                    in: 30...95,
+                    step: 5
+                ) {
+                    LabeledContent("Height") {
+                        Text("\(settings.windowCenterHeightPercent)%")
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+
+            layoutShortcutsSection(
+                title: "Layout Shortcuts — Halves",
+                actions: [.leftHalf, .rightHalf, .topHalf, .bottomHalf]
+            )
+
+            layoutShortcutsSection(
+                title: "Layout Shortcuts — Horizontal Thirds",
+                actions: [.leftThird, .centerThird, .rightThird, .leftTwoThirds, .rightTwoThirds]
+            )
+
+            layoutShortcutsSection(
+                title: "Layout Shortcuts — Vertical Thirds",
+                actions: [.topThird, .middleThird, .bottomThird, .topTwoThirds, .bottomTwoThirds]
+            )
+
+            layoutShortcutsSection(
+                title: "Layout Shortcuts — Maximize & Center",
+                actions: [.maximize, .center]
+            )
+        }
+        .formStyle(.grouped)
+    }
+
+    private func layoutShortcutsSection(title: String, actions: [WindowLayoutAction]) -> some View {
+        Section(title) {
+            ForEach(actions) { action in
+                LabeledContent(action.title.replacingOccurrences(of: "Window: ", with: "")) {
+                    OptionalHotkeyRecorderView(hotkey: layoutHotkeyBinding(for: action))
+                }
+            }
+        }
+    }
+
+    private func layoutHotkeyBinding(for action: WindowLayoutAction) -> Binding<HotkeyCombo?> {
+        Binding(
+            get: { settings.windowLayoutHotkeys[action.rawValue] },
+            set: { newValue in
+                if let newValue {
+                    settings.windowLayoutHotkeys[action.rawValue] = newValue
+                } else {
+                    settings.windowLayoutHotkeys.removeValue(forKey: action.rawValue)
+                }
+            }
+        )
     }
 
     private var appLauncherPane: some View {

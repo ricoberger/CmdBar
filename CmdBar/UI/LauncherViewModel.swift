@@ -27,6 +27,7 @@ final class LauncherViewModel {
     }
 
     private(set) var activeRootCommand: RootCommand?
+    private(set) var windowSwitcherOnly: Bool = false
     private(set) var activeRandomSubcommand: RandomStringSubcommand?
     private var enteredRandomSubcommandFromRootSearch: Bool = false
 
@@ -71,6 +72,9 @@ final class LauncherViewModel {
         if let sub = activeRandomSubcommand {
             return sub.title
         }
+        if activeRootCommand == .windowManager && windowSwitcherOnly {
+            return "Window: Switch"
+        }
         return activeRootCommand?.title
     }
 
@@ -87,12 +91,20 @@ final class LauncherViewModel {
             }
             return "UUID v4 (fixed length)"
         }
+        if activeRootCommand == .windowManager && windowSwitcherOnly {
+            return "Search open windows…"
+        }
         return activeRootCommand?.searchPlaceholder ?? "Search commands, apps, or layouts…"
     }
 
-    func prepareForShow(previousApp: NSRunningApplication?, initialRootCommand: RootCommand? = nil) {
+    func prepareForShow(
+        previousApp: NSRunningApplication?,
+        initialRootCommand: RootCommand? = nil,
+        windowSwitcherOnly: Bool = false
+    ) {
         self.previousApp = previousApp
         self.activeRootCommand = (initialRootCommand == .settings) ? nil : initialRootCommand
+        self.windowSwitcherOnly = (initialRootCommand == .windowManager) && windowSwitcherOnly
         self.activeRandomSubcommand = nil
         self.enteredRandomSubcommandFromRootSearch = false
         self.activeGeneratorPreview = nil
@@ -113,6 +125,7 @@ final class LauncherViewModel {
         }
 
         activeRootCommand = command
+        windowSwitcherOnly = false
         activeRandomSubcommand = nil
         enteredRandomSubcommandFromRootSearch = false
         activeGeneratorPreview = nil
@@ -148,6 +161,23 @@ final class LauncherViewModel {
         }
     }
 
+    func enterWindowSwitcher() {
+        activeRootCommand = .windowManager
+        windowSwitcherOnly = true
+        activeRandomSubcommand = nil
+        enteredRandomSubcommandFromRootSearch = false
+        activeGeneratorPreview = nil
+        statusMessage = nil
+        openWindows = WindowManager.listOpenWindows()
+        if query.isEmpty {
+            selectedIndex = 0
+            rebuildResults()
+        } else {
+            query = ""
+            selectedIndex = 0
+        }
+    }
+
     func navigateBack() {
         statusMessage = nil
         if activeRandomSubcommand != nil {
@@ -167,8 +197,22 @@ final class LauncherViewModel {
             return
         }
 
+        if windowSwitcherOnly {
+            windowSwitcherOnly = false
+            activeRootCommand = .windowManager
+            if query.isEmpty {
+                selectedIndex = 0
+                rebuildResults()
+            } else {
+                query = ""
+                selectedIndex = 0
+            }
+            return
+        }
+
         guard activeRootCommand != nil else { return }
         activeRootCommand = nil
+        windowSwitcherOnly = false
         if query.isEmpty {
             selectedIndex = 0
             rebuildResults()
@@ -183,6 +227,7 @@ final class LauncherViewModel {
         enteredRandomSubcommandFromRootSearch = false
         activeGeneratorPreview = nil
         activeRootCommand = nil
+        windowSwitcherOnly = false
         statusMessage = nil
         if query.isEmpty {
             selectedIndex = 0
@@ -240,6 +285,9 @@ final class LauncherViewModel {
         case .randomStringSubcommand(let subcommand):
             enterRandomSubcommand(subcommand)
 
+        case .windowSwitcher:
+            enterWindowSwitcher()
+
         case .app(let app):
             onDismiss?()
             appLauncher.launch(app)
@@ -247,8 +295,15 @@ final class LauncherViewModel {
         case .windowAction(let action):
             onDismiss?()
             let target = previousApp
+            let centerW = settings.windowCenterWidthPercent
+            let centerH = settings.windowCenterHeightPercent
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
-                _ = WindowManager.applyLayout(action, to: target)
+                _ = WindowManager.applyLayout(
+                    action,
+                    to: target,
+                    centerWidthPercent: centerW,
+                    centerHeightPercent: centerH
+                )
             }
 
         case .openWindow(let window):
@@ -395,7 +450,26 @@ final class LauncherViewModel {
             }
         }
 
-        // 4. Window Layout Actions
+        // 4. Window Switch & Layout Actions
+        if let s = FuzzyMatcher.bestScore(
+            query: trimmed,
+            primary: "Window: Switch",
+            keywords: ["window", "switch", "switcher", "focus", "open"]
+        ) {
+            scored.append(
+                SearchResult(
+                    id: "window-switch",
+                    title: "Window: Switch",
+                    subtitle: "Search and focus an open window",
+                    category: .openWindow,
+                    symbolName: "macwindow",
+                    appIcon: nil,
+                    kind: .windowSwitcher,
+                    score: s + 200
+                )
+            )
+        }
+
         for action in WindowLayoutAction.allCases {
             if let s = FuzzyMatcher.bestScore(query: trimmed, primary: action.title, keywords: action.keywords) {
                 scored.append(
@@ -601,9 +675,9 @@ final class LauncherViewModel {
     private func buildWindowManagerResults(query trimmed: String) -> [SearchResult] {
         var items: [SearchResult] = []
 
-        if trimmed.isEmpty {
-            for (idx, win) in openWindows.enumerated() {
-                items.append(
+        if windowSwitcherOnly {
+            if trimmed.isEmpty {
+                return openWindows.enumerated().map { idx, win in
                     SearchResult(
                         id: win.id,
                         title: win.title,
@@ -614,8 +688,50 @@ final class LauncherViewModel {
                         kind: .openWindow(win),
                         score: 10_000 - idx
                     )
-                )
+                }
             }
+
+            for win in openWindows {
+                if let s = FuzzyMatcher.bestScore(
+                    query: trimmed,
+                    primary: win.title,
+                    keywords: [win.appName, "window", "switch"]
+                ) {
+                    items.append(
+                        SearchResult(
+                            id: win.id,
+                            title: win.title,
+                            subtitle: "Switch to \(win.appName)",
+                            category: .openWindow,
+                            symbolName: "macwindow",
+                            appIcon: win.appIcon,
+                            kind: .openWindow(win),
+                            score: s
+                        )
+                    )
+                }
+            }
+
+            items.sort { lhs, rhs in
+                if lhs.score != rhs.score { return lhs.score > rhs.score }
+                return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+            }
+            return items
+        }
+
+        if trimmed.isEmpty {
+            items.append(
+                SearchResult(
+                    id: "window-switch",
+                    title: "Window: Switch",
+                    subtitle: "Search and focus an open window",
+                    category: .openWindow,
+                    symbolName: "macwindow",
+                    appIcon: nil,
+                    kind: .windowSwitcher,
+                    score: 10_000
+                )
+            )
             for (idx, action) in WindowLayoutAction.allCases.enumerated() {
                 items.append(
                     SearchResult(
@@ -633,25 +749,23 @@ final class LauncherViewModel {
             return items
         }
 
-        for win in openWindows {
-            if let s = FuzzyMatcher.bestScore(
-                query: trimmed,
-                primary: win.title,
-                keywords: [win.appName, "window", "switch"]
-            ) {
-                items.append(
-                    SearchResult(
-                        id: win.id,
-                        title: win.title,
-                        subtitle: "Switch to \(win.appName)",
-                        category: .openWindow,
-                        symbolName: "macwindow",
-                        appIcon: win.appIcon,
-                        kind: .openWindow(win),
-                        score: s + 200
-                    )
+        if let s = FuzzyMatcher.bestScore(
+            query: trimmed,
+            primary: "Window: Switch",
+            keywords: ["window", "switch", "switcher", "focus", "open"]
+        ) {
+            items.append(
+                SearchResult(
+                    id: "window-switch",
+                    title: "Window: Switch",
+                    subtitle: "Search and focus an open window",
+                    category: .openWindow,
+                    symbolName: "macwindow",
+                    appIcon: nil,
+                    kind: .windowSwitcher,
+                    score: s + 200
                 )
-            }
+            )
         }
 
         for action in WindowLayoutAction.allCases {
