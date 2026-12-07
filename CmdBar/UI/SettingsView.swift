@@ -7,6 +7,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
     case randomString
     case clipboard
     case windowManager
+    case safari
 
     var id: String { rawValue }
 
@@ -17,6 +18,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .randomString: return "Generator"
         case .clipboard: return "Clipboard"
         case .windowManager: return "Window Manager"
+        case .safari: return "Safari"
         }
     }
 
@@ -27,6 +29,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .randomString: return "key.fill"
         case .clipboard: return "clipboard.fill"
         case .windowManager: return "macwindow.on.rectangle"
+        case .safari: return "safari.fill"
         }
     }
 
@@ -37,6 +40,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .randomString: return .orange
         case .clipboard: return .blue
         case .windowManager: return .teal
+        case .safari: return .cyan
         }
     }
 
@@ -47,6 +51,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .randomString: return ["generator", "generate", "random", "string", "password", "uuid", "hex", "pin", "symbols", "length"]
         case .clipboard: return ["clipboard", "history", "retention", "paste", "clear", "days", "shortcut", "hotkey"]
         case .windowManager: return ["window", "windows", "switcher", "layout", "tile", "snap", "center", "half", "third", "maximize", "shortcut", "hotkey"]
+        case .safari: return ["safari", "tabs", "bookmarks", "browser", "full disk access", "automation", "shortcut", "hotkey"]
         }
     }
 }
@@ -60,6 +65,7 @@ struct SettingsView: View {
     @State private var searchText: String = ""
     @State private var sampleString: String = ""
     @State private var accessibilityGranted: Bool = WindowManager.isAccessibilityTrusted()
+    @State private var fullDiskAccessGranted: Bool = SafariManager.hasFullDiskAccessForBookmarks()
 
     private var filteredSections: [SettingsSection] {
         let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -84,6 +90,7 @@ struct SettingsView: View {
         .onAppear {
             refreshSample()
             accessibilityGranted = WindowManager.isAccessibilityTrusted()
+            fullDiskAccessGranted = SafariManager.hasFullDiskAccessForBookmarks()
         }
     }
 
@@ -129,7 +136,62 @@ struct SettingsView: View {
             clipboardPane
         case .windowManager:
             windowManagerPane
+        case .safari:
+            safariPane
         }
+    }
+
+    private var safariPane: some View {
+        Form {
+            Section("Shortcuts") {
+                LabeledContent {
+                    OptionalHotkeyRecorderView(hotkey: $settings.safariTabsHotkey)
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Open Safari: Tabs")
+                        Text("Opens CmdBar directly showing open Safari tabs.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                LabeledContent {
+                    OptionalHotkeyRecorderView(hotkey: $settings.safariBookmarksHotkey)
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Open Safari: Bookmarks")
+                        Text("Opens CmdBar directly showing Safari bookmarks.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+
+            Section("Permissions") {
+                LabeledContent {
+                    HStack(spacing: 8) {
+                        Image(systemName: fullDiskAccessGranted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                            .foregroundStyle(fullDiskAccessGranted ? .green : .orange)
+                        Text(fullDiskAccessGranted ? "Granted" : "Not Granted")
+                            .foregroundStyle(fullDiskAccessGranted ? .secondary : .primary)
+                        Button("Open Settings") {
+                            SafariManager.openFullDiskAccessSettings()
+                        }
+                        Button("Recheck") {
+                            fullDiskAccessGranted = SafariManager.hasFullDiskAccessForBookmarks()
+                        }
+                    }
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Full Disk Access")
+                        Text("Required to read Safari bookmarks from ~/Library/Safari/Bookmarks.plist.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
     }
 
     private var windowManagerPane: some View {

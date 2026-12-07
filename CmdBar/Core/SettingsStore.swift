@@ -165,6 +165,14 @@ final class SettingsStore {
         didSet { saveOptionalCodable(windowSwitcherHotkey, forKey: Keys.windowSwitcherHotkey); onHotkeysChanged?() }
     }
 
+    var safariTabsHotkey: HotkeyCombo? {
+        didSet { saveOptionalCodable(safariTabsHotkey, forKey: Keys.safariTabsHotkey); onHotkeysChanged?() }
+    }
+
+    var safariBookmarksHotkey: HotkeyCombo? {
+        didSet { saveOptionalCodable(safariBookmarksHotkey, forKey: Keys.safariBookmarksHotkey); onHotkeysChanged?() }
+    }
+
     var windowLayoutHotkeys: [String: HotkeyCombo] {
         didSet { saveCodable(windowLayoutHotkeys, forKey: Keys.windowLayoutHotkeys); onHotkeysChanged?() }
     }
@@ -214,6 +222,8 @@ final class SettingsStore {
         static let appLauncherHotkey = "cmdbar.appLauncherHotkey"
         static let clipboardHistoryHotkey = "cmdbar.clipboardHistoryHotkey"
         static let windowSwitcherHotkey = "cmdbar.windowSwitcherHotkey"
+        static let safariTabsHotkey = "cmdbar.safariTabsHotkey"
+        static let safariBookmarksHotkey = "cmdbar.safariBookmarksHotkey"
         static let windowLayoutHotkeys = "cmdbar.windowLayoutHotkeys"
         static let windowCenterWidthPercent = "cmdbar.windowCenterWidthPercent"
         static let windowCenterHeightPercent = "cmdbar.windowCenterHeightPercent"
@@ -229,6 +239,8 @@ final class SettingsStore {
         self.appLauncherHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.appLauncherHotkey)
         self.clipboardHistoryHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.clipboardHistoryHotkey)
         self.windowSwitcherHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.windowSwitcherHotkey)
+        self.safariTabsHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.safariTabsHotkey)
+        self.safariBookmarksHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.safariBookmarksHotkey)
         self.windowLayoutHotkeys = Self.loadCodable([String: HotkeyCombo].self, from: defaults, forKey: Keys.windowLayoutHotkeys) ?? [:]
 
         let storedCenterW = defaults.integer(forKey: Keys.windowCenterWidthPercent)

@@ -121,17 +121,26 @@ struct LauncherView: View {
     }
 
     private var emptyState: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 10) {
             Spacer()
-            Image(systemName: "magnifyingglass")
+            Image(systemName: viewModel.emptyStateActionTitle != nil ? "lock.shield" : "magnifyingglass")
                 .font(.system(size: 28))
                 .foregroundStyle(.tertiary)
-            Text("No matching results")
+            Text(viewModel.emptyStateMessage ?? "No matching results")
                 .font(.headline)
                 .foregroundStyle(.secondary)
-            Text("Try typing an app name, `clip`, `win`, `left half`, `rand 32`, or `uuid`.")
-                .font(.caption)
-                .foregroundStyle(.tertiary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 24)
+            if let actionTitle = viewModel.emptyStateActionTitle {
+                Button(actionTitle) {
+                    viewModel.triggerEmptyStateAction()
+                }
+                .buttonStyle(.bordered)
+            } else if viewModel.emptyStateMessage == nil {
+                Text("Try typing an app name, command, or window layout.")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+            }
             Spacer()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

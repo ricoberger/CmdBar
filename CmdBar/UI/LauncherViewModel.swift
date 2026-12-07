@@ -29,10 +29,14 @@ final class LauncherViewModel {
     private(set) var activeRootCommand: RootCommand?
     private(set) var windowSwitcherOnly: Bool = false
     private(set) var activeRandomSubcommand: RandomStringSubcommand?
+    private(set) var activeSafariSubcommand: SafariSubcommand?
     private var enteredRandomSubcommandFromRootSearch: Bool = false
 
     private(set) var results: [SearchResult] = []
     private(set) var activeGeneratorPreview: RandomStringPreview?
+    private(set) var emptyStateMessage: String?
+    private(set) var emptyStateActionTitle: String?
+    private var emptyStateAction: (() -> Void)?
     var selectedIndex: Int = 0
     var statusMessage: String?
 
@@ -43,6 +47,8 @@ final class LauncherViewModel {
 
     private(set) var previousApp: NSRunningApplication?
     private var openWindows: [OpenWindowItem] = []
+    private var safariTabs: [SafariTab] = []
+    private var safariBookmarks: [SafariBookmark] = []
 
     var onDismiss: (() -> Void)?
     var onOpenSettings: (() -> Void)?
@@ -61,7 +67,7 @@ final class LauncherViewModel {
     }
 
     var isInSubView: Bool {
-        activeRootCommand != nil || activeRandomSubcommand != nil
+        activeRootCommand != nil || activeRandomSubcommand != nil || activeSafariSubcommand != nil
     }
 
     var isSearchInputDisabled: Bool {
@@ -71,6 +77,9 @@ final class LauncherViewModel {
     var breadcrumbTitle: String? {
         if let sub = activeRandomSubcommand {
             return sub.title
+        }
+        if let safariSub = activeSafariSubcommand {
+            return safariSub.title
         }
         if activeRootCommand == .windowManager && windowSwitcherOnly {
             return "Window: Switch"
@@ -91,29 +100,45 @@ final class LauncherViewModel {
             }
             return "UUID v4 (fixed length)"
         }
+        if let safariSub = activeSafariSubcommand {
+            return safariSub.searchPlaceholder
+        }
         if activeRootCommand == .windowManager && windowSwitcherOnly {
             return "Search open windows…"
         }
         return activeRootCommand?.searchPlaceholder ?? "Search commands, apps, or layouts…"
     }
 
+    func triggerEmptyStateAction() {
+        emptyStateAction?()
+    }
+
     func prepareForShow(
         previousApp: NSRunningApplication?,
         initialRootCommand: RootCommand? = nil,
-        windowSwitcherOnly: Bool = false
+        windowSwitcherOnly: Bool = false,
+        initialSafariSubcommand: SafariSubcommand? = nil
     ) {
         self.previousApp = previousApp
         self.activeRootCommand = (initialRootCommand == .settings) ? nil : initialRootCommand
         self.windowSwitcherOnly = (initialRootCommand == .windowManager) && windowSwitcherOnly
         self.activeRandomSubcommand = nil
+        self.activeSafariSubcommand = (initialRootCommand == .safari) ? initialSafariSubcommand : nil
         self.enteredRandomSubcommandFromRootSearch = false
         self.activeGeneratorPreview = nil
+        self.emptyStateMessage = nil
+        self.emptyStateActionTitle = nil
+        self.emptyStateAction = nil
         self.query = ""
         self.selectedIndex = 0
         self.statusMessage = nil
         self.openWindows = WindowManager.listOpenWindows()
         self.clipboardStore.pruneExpired(retentionDays: settings.clipboardRetentionDays)
         self.clipboardStore.reloadEntries()
+
+        if let safariSub = self.activeSafariSubcommand {
+            loadSafariData(for: safariSub)
+        }
         rebuildResults()
     }
 
@@ -127,8 +152,12 @@ final class LauncherViewModel {
         activeRootCommand = command
         windowSwitcherOnly = false
         activeRandomSubcommand = nil
+        activeSafariSubcommand = nil
         enteredRandomSubcommandFromRootSearch = false
         activeGeneratorPreview = nil
+        emptyStateMessage = nil
+        emptyStateActionTitle = nil
+        emptyStateAction = nil
         statusMessage = nil
 
         if command == .windowManager {
@@ -178,8 +207,77 @@ final class LauncherViewModel {
         }
     }
 
+    func enterSafariSubcommand(_ subcommand: SafariSubcommand) {
+        activeRootCommand = .safari
+        activeSafariSubcommand = subcommand
+        windowSwitcherOnly = false
+        activeRandomSubcommand = nil
+        enteredRandomSubcommandFromRootSearch = false
+        activeGeneratorPreview = nil
+        statusMessage = nil
+        loadSafariData(for: subcommand)
+        if query.isEmpty {
+            selectedIndex = 0
+            rebuildResults()
+        } else {
+            query = ""
+            selectedIndex = 0
+        }
+    }
+
+    private func loadSafariData(for subcommand: SafariSubcommand) {
+        emptyStateMessage = nil
+        emptyStateActionTitle = nil
+        emptyStateAction = nil
+
+        switch subcommand {
+        case .tabs:
+            switch SafariManager.listOpenTabs() {
+            case .success(let tabs):
+                safariTabs = tabs
+                if tabs.isEmpty {
+                    emptyStateMessage = "No open Safari tabs found."
+                }
+            case .safariNotRunning:
+                safariTabs = []
+                emptyStateMessage = "Safari is not currently running."
+            case .permissionDenied:
+                safariTabs = []
+                emptyStateMessage = "CmdBar needs Automation permission to read Safari tabs."
+                emptyStateActionTitle = "Open Automation Settings"
+                emptyStateAction = { SafariManager.openAutomationSettings() }
+            case .failure(let msg):
+                safariTabs = []
+                emptyStateMessage = msg
+            }
+
+        case .bookmarks:
+            switch SafariManager.listBookmarks() {
+            case .success(let bookmarks):
+                safariBookmarks = bookmarks
+                if bookmarks.isEmpty {
+                    emptyStateMessage = "No Safari bookmarks found."
+                }
+            case .safariNotRunning:
+                safariBookmarks = []
+            case .permissionDenied:
+                safariBookmarks = []
+                emptyStateMessage = "CmdBar needs Full Disk Access to read Safari bookmarks."
+                emptyStateActionTitle = "Open Full Disk Access Settings"
+                emptyStateAction = { SafariManager.openFullDiskAccessSettings() }
+            case .failure(let msg):
+                safariBookmarks = []
+                emptyStateMessage = msg
+            }
+        }
+    }
+
     func navigateBack() {
         statusMessage = nil
+        emptyStateMessage = nil
+        emptyStateActionTitle = nil
+        emptyStateAction = nil
+
         if activeRandomSubcommand != nil {
             activeRandomSubcommand = nil
             activeGeneratorPreview = nil
@@ -187,6 +285,19 @@ final class LauncherViewModel {
                 activeRootCommand = nil
                 enteredRandomSubcommandFromRootSearch = false
             }
+            if query.isEmpty {
+                selectedIndex = 0
+                rebuildResults()
+            } else {
+                query = ""
+                selectedIndex = 0
+            }
+            return
+        }
+
+        if activeSafariSubcommand != nil {
+            activeSafariSubcommand = nil
+            activeRootCommand = .safari
             if query.isEmpty {
                 selectedIndex = 0
                 rebuildResults()
@@ -224,10 +335,14 @@ final class LauncherViewModel {
 
     func exitToRoot() {
         activeRandomSubcommand = nil
+        activeSafariSubcommand = nil
         enteredRandomSubcommandFromRootSearch = false
         activeGeneratorPreview = nil
         activeRootCommand = nil
         windowSwitcherOnly = false
+        emptyStateMessage = nil
+        emptyStateActionTitle = nil
+        emptyStateAction = nil
         statusMessage = nil
         if query.isEmpty {
             selectedIndex = 0
@@ -287,6 +402,19 @@ final class LauncherViewModel {
 
         case .windowSwitcher:
             enterWindowSwitcher()
+
+        case .safariSubcommand(let subcommand):
+            enterSafariSubcommand(subcommand)
+
+        case .safariTab(let tab):
+            onDismiss?()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
+                SafariManager.focusTab(tab)
+            }
+
+        case .safariBookmark(let bookmark):
+            onDismiss?()
+            SafariManager.openBookmark(bookmark)
 
         case .app(let app):
             onDismiss?()
@@ -487,6 +615,24 @@ final class LauncherViewModel {
             }
         }
 
+        // 5. Safari subcommands
+        for sub in SafariSubcommand.allCases {
+            if let s = FuzzyMatcher.bestScore(query: trimmed, primary: sub.title, keywords: sub.keywords) {
+                scored.append(
+                    SearchResult(
+                        id: "safari-sub-\(sub.id)",
+                        title: sub.title,
+                        subtitle: sub.subtitle,
+                        category: .safari,
+                        symbolName: sub.symbolName,
+                        appIcon: nil,
+                        kind: .safariSubcommand(sub),
+                        score: s + 200
+                    )
+                )
+            }
+        }
+
         scored.sort { lhs, rhs in
             if lhs.score != rhs.score { return lhs.score > rhs.score }
             return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
@@ -507,9 +653,146 @@ final class LauncherViewModel {
             return buildClipboardResults(query: trimmed)
         case .windowManager:
             return buildWindowManagerResults(query: trimmed)
+        case .safari:
+            return buildSafariResults(query: trimmed)
         case .settings:
             return []
         }
+    }
+
+    private func buildSafariResults(query trimmed: String) -> [SearchResult] {
+        if let activeSafariSubcommand {
+            switch activeSafariSubcommand {
+            case .tabs:
+                return buildSafariTabResults(query: trimmed)
+            case .bookmarks:
+                return buildSafariBookmarkResults(query: trimmed)
+            }
+        }
+
+        if trimmed.isEmpty {
+            return SafariSubcommand.allCases.enumerated().map { idx, sub in
+                SearchResult(
+                    id: "safari-sub-\(sub.id)",
+                    title: sub.title,
+                    subtitle: sub.subtitle,
+                    category: .safari,
+                    symbolName: sub.symbolName,
+                    appIcon: nil,
+                    kind: .safariSubcommand(sub),
+                    score: 10_000 - idx
+                )
+            }
+        }
+
+        var scored: [SearchResult] = []
+        for sub in SafariSubcommand.allCases {
+            if let s = FuzzyMatcher.bestScore(query: trimmed, primary: sub.title, keywords: sub.keywords) {
+                scored.append(
+                    SearchResult(
+                        id: "safari-sub-\(sub.id)",
+                        title: sub.title,
+                        subtitle: sub.subtitle,
+                        category: .safari,
+                        symbolName: sub.symbolName,
+                        appIcon: nil,
+                        kind: .safariSubcommand(sub),
+                        score: s
+                    )
+                )
+            }
+        }
+        scored.sort { lhs, rhs in
+            if lhs.score != rhs.score { return lhs.score > rhs.score }
+            return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+        }
+        return scored
+    }
+
+    private func buildSafariTabResults(query trimmed: String) -> [SearchResult] {
+        if trimmed.isEmpty {
+            return safariTabs.enumerated().map { idx, tab in
+                SearchResult(
+                    id: tab.id,
+                    title: tab.title,
+                    subtitle: tab.url.isEmpty ? "Window \(tab.windowIndex)" : tab.url,
+                    category: .safari,
+                    symbolName: "safari",
+                    appIcon: nil,
+                    kind: .safariTab(tab),
+                    score: 10_000 - idx
+                )
+            }
+        }
+
+        var scored: [SearchResult] = []
+        for tab in safariTabs {
+            if let s = FuzzyMatcher.bestScore(query: trimmed, primary: tab.title, keywords: [tab.url]) {
+                scored.append(
+                    SearchResult(
+                        id: tab.id,
+                        title: tab.title,
+                        subtitle: tab.url.isEmpty ? "Window \(tab.windowIndex)" : tab.url,
+                        category: .safari,
+                        symbolName: "safari",
+                        appIcon: nil,
+                        kind: .safariTab(tab),
+                        score: s
+                    )
+                )
+            }
+        }
+        scored.sort { lhs, rhs in
+            if lhs.score != rhs.score { return lhs.score > rhs.score }
+            return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+        }
+        return scored
+    }
+
+    private func buildSafariBookmarkResults(query trimmed: String) -> [SearchResult] {
+        if trimmed.isEmpty {
+            return safariBookmarks.enumerated().map { idx, bookmark in
+                let subtitle = bookmark.folderPath.map { "\($0) · \(bookmark.url)" } ?? bookmark.url
+                return SearchResult(
+                    id: bookmark.id,
+                    title: bookmark.title,
+                    subtitle: subtitle,
+                    category: .safari,
+                    symbolName: "book",
+                    appIcon: nil,
+                    kind: .safariBookmark(bookmark),
+                    score: 10_000 - idx
+                )
+            }
+        }
+
+        var scored: [SearchResult] = []
+        for bookmark in safariBookmarks {
+            if let s = FuzzyMatcher.bestScore(
+                query: trimmed,
+                primary: bookmark.title,
+                keywords: [bookmark.url, bookmark.folderPath ?? ""]
+            ) {
+                let subtitle = bookmark.folderPath.map { "\($0) · \(bookmark.url)" } ?? bookmark.url
+                scored.append(
+                    SearchResult(
+                        id: bookmark.id,
+                        title: bookmark.title,
+                        subtitle: subtitle,
+                        category: .safari,
+                        symbolName: "book",
+                        appIcon: nil,
+                        kind: .safariBookmark(bookmark),
+                        score: s
+                    )
+                )
+            }
+        }
+        scored.sort { lhs, rhs in
+            if lhs.score != rhs.score { return lhs.score > rhs.score }
+            return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+        }
+        return scored
     }
 
     private func buildAppLauncherResults(query trimmed: String) -> [SearchResult] {

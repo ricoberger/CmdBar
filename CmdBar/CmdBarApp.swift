@@ -31,6 +31,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         static let openAppLauncher: UInt32 = 2
         static let openClipboardHistory: UInt32 = 3
         static let openWindowSwitcher: UInt32 = 4
+        static let openSafariTabs: UInt32 = 5
+        static let openSafariBookmarks: UInt32 = 6
         static let windowLayoutBase: UInt32 = 100
     }
 
@@ -97,6 +99,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let windowSwitcherHotkey = settings.windowSwitcherHotkey {
             hotkeyManager.register(id: HotkeyID.openWindowSwitcher, hotkey: windowSwitcherHotkey) { [weak self] in
                 self?.toggleLauncher(rootCommand: .windowManager, windowSwitcherOnly: true)
+            }
+        }
+
+        if let safariTabsHotkey = settings.safariTabsHotkey {
+            hotkeyManager.register(id: HotkeyID.openSafariTabs, hotkey: safariTabsHotkey) { [weak self] in
+                self?.toggleLauncher(rootCommand: .safari, safariSubcommand: .tabs)
+            }
+        }
+
+        if let safariBookmarksHotkey = settings.safariBookmarksHotkey {
+            hotkeyManager.register(id: HotkeyID.openSafariBookmarks, hotkey: safariBookmarksHotkey) { [weak self] in
+                self?.toggleLauncher(rootCommand: .safari, safariSubcommand: .bookmarks)
             }
         }
 
@@ -169,18 +183,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.panel = panel
     }
 
-    private func toggleLauncher(rootCommand: RootCommand?, windowSwitcherOnly: Bool = false) {
+    private func toggleLauncher(
+        rootCommand: RootCommand?,
+        windowSwitcherOnly: Bool = false,
+        safariSubcommand: SafariSubcommand? = nil
+    ) {
         if panel?.isVisible == true {
             if rootCommand == nil
-                || (viewModel.activeRootCommand == rootCommand && viewModel.windowSwitcherOnly == windowSwitcherOnly) {
+                || (viewModel.activeRootCommand == rootCommand
+                    && viewModel.windowSwitcherOnly == windowSwitcherOnly
+                    && viewModel.activeSafariSubcommand == safariSubcommand) {
                 hideLauncher()
                 return
             }
         }
-        showLauncher(rootCommand: rootCommand, windowSwitcherOnly: windowSwitcherOnly)
+        showLauncher(
+            rootCommand: rootCommand,
+            windowSwitcherOnly: windowSwitcherOnly,
+            safariSubcommand: safariSubcommand
+        )
     }
 
-    private func showLauncher(rootCommand: RootCommand?, windowSwitcherOnly: Bool = false) {
+    private func showLauncher(
+        rootCommand: RootCommand?,
+        windowSwitcherOnly: Bool = false,
+        safariSubcommand: SafariSubcommand? = nil
+    ) {
         guard let panel else { return }
 
         let currentFrontmost = NSWorkspace.shared.frontmostApplication
@@ -193,7 +221,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         viewModel.prepareForShow(
             previousApp: previousApp,
             initialRootCommand: rootCommand,
-            windowSwitcherOnly: windowSwitcherOnly
+            windowSwitcherOnly: windowSwitcherOnly,
+            initialSafariSubcommand: safariSubcommand
         )
 
         panel.positionOnActiveScreen()

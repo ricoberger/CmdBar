@@ -6,6 +6,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
     case randomString
     case clipboardHistory
     case windowManager
+    case safari
     case settings
 
     var id: String { rawValue }
@@ -16,6 +17,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .randomString: return "Generator"
         case .clipboardHistory: return "Clipboard History"
         case .windowManager: return "Window Manager"
+        case .safari: return "Safari"
         case .settings: return "Settings"
         }
     }
@@ -26,6 +28,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .randomString: return "Generate secure random strings, UUIDs, hex, and PINs"
         case .clipboardHistory: return "Search and paste copied text and files"
         case .windowManager: return "Switch open windows and snap window layouts"
+        case .safari: return "Search open Safari tabs and bookmarks"
         case .settings: return "Configure hotkeys, random strings, and clipboard"
         }
     }
@@ -36,6 +39,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .randomString: return "key.fill"
         case .clipboardHistory: return "clipboard.fill"
         case .windowManager: return "macwindow.on.rectangle"
+        case .safari: return "safari.fill"
         case .settings: return "gearshape.fill"
         }
     }
@@ -46,6 +50,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .randomString: return "Filter generators (String, PIN, UUID, Hex)…"
         case .clipboardHistory: return "Search clipboard history…"
         case .windowManager: return "Search open windows or layouts…"
+        case .safari: return "Filter Safari commands (Tabs, Bookmarks)…"
         case .settings: return "Search settings…"
         }
     }
@@ -56,6 +61,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .randomString: return ["random", "string", "password", "pw", "uuid", "hex", "pin", "generate"]
         case .clipboardHistory: return ["clipboard", "clip", "history", "paste", "copy"]
         case .windowManager: return ["window", "windows", "win", "switcher", "layout", "tile", "snap", "resize"]
+        case .safari: return ["safari", "browser", "tabs", "bookmarks", "web"]
         case .settings: return ["settings", "preferences", "config", "hotkey", "options"]
         }
     }
@@ -67,6 +73,7 @@ enum ResultCategory: String, CaseIterable {
     case openWindow = "Window"
     case windowAction = "Layout"
     case clipboard = "Clipboard"
+    case safari = "Safari"
     case command = "Command"
 }
 
@@ -81,6 +88,9 @@ enum SearchResultKind {
     case rootCommand(RootCommand)
     case randomStringSubcommand(RandomStringSubcommand)
     case windowSwitcher
+    case safariSubcommand(SafariSubcommand)
+    case safariTab(SafariTab)
+    case safariBookmark(SafariBookmark)
     case app(AppItem)
     case windowAction(WindowLayoutAction)
     case openWindow(OpenWindowItem)

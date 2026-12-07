@@ -238,14 +238,15 @@ struct CmdBarTests {
             clipboardMonitor: clipboardMonitor
         )
 
-        // Root overview shows exactly the 5 root commands
+        // Root overview shows exactly the 6 root commands
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 5)
+        #expect(vm.results.count == 6)
         #expect(vm.results.map(\.title) == [
             "Apps",
             "Generator",
             "Clipboard History",
             "Window Manager",
+            "Safari",
             "Settings",
         ])
 
@@ -264,10 +265,10 @@ struct CmdBarTests {
         #expect(vm.results.count == 1)
         #expect(vm.results[0].category == .clipboard)
 
-        // Exiting returns to the 5 root commands
+        // Exiting returns to the 6 root commands
         vm.exitToRoot()
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 5)
+        #expect(vm.results.count == 6)
     }
 
     // MARK: - App Launcher Settings & Custom Search Paths
@@ -392,6 +393,105 @@ struct CmdBarTests {
         #expect(vm.activeRootCommand == .windowManager)
         #expect(vm.windowSwitcherOnly == false)
         #expect(vm.results.first?.title == "Window: Switch")
+
+        vm.navigateBack()
+        #expect(vm.activeRootCommand == nil)
+    }
+
+    // MARK: - Safari
+
+    @Test func safariManagerParsesTabsOutputAndBookmarksPlist() throws {
+        let rawTabs = "1\u{1F}1\u{1F}Apple\u{1F}https://www.apple.com\u{1E}1\u{1F}2\u{1F}GitHub\u{1F}https://github.com\u{1E}"
+        let tabs = SafariManager.parseTabsOutput(rawTabs)
+        #expect(tabs.count == 2)
+        #expect(tabs[0].windowIndex == 1)
+        #expect(tabs[0].tabIndex == 1)
+        #expect(tabs[0].title == "Apple")
+        #expect(tabs[0].url == "https://www.apple.com")
+        #expect(tabs[1].title == "GitHub")
+
+        let plistDict: [String: Any] = [
+            "Children": [
+                [
+                    "Title": "BookmarksBar",
+                    "WebBookmarkType": "WebBookmarkTypeList",
+                    "Children": [
+                        [
+                            "WebBookmarkType": "WebBookmarkTypeLeaf",
+                            "URLString": "https://swift.org",
+                            "URIDictionary": ["title": "Swift.org"],
+                        ],
+                        [
+                            "Title": "Dev",
+                            "WebBookmarkType": "WebBookmarkTypeList",
+                            "Children": [
+                                [
+                                    "WebBookmarkType": "WebBookmarkTypeLeaf",
+                                    "URLString": "https://developer.apple.com",
+                                    "URIDictionary": ["title": "Apple Developer"],
+                                ],
+                            ],
+                        ],
+                    ],
+                ],
+                [
+                    "Title": "History",
+                    "WebBookmarkType": "WebBookmarkTypeList",
+                    "Children": [
+                        [
+                            "WebBookmarkType": "WebBookmarkTypeLeaf",
+                            "URLString": "https://ignored.example",
+                            "URIDictionary": ["title": "Ignored History"],
+                        ],
+                    ],
+                ],
+            ],
+        ]
+
+        let data = try PropertyListSerialization.data(fromPropertyList: plistDict, format: .binary, options: 0)
+        let bookmarks = SafariManager.parseBookmarksPlist(data: data)
+        #expect(bookmarks.count == 2)
+        #expect(bookmarks[0].title == "Swift.org")
+        #expect(bookmarks[0].folderPath == "Favorites")
+        #expect(bookmarks[1].title == "Apple Developer")
+        #expect(bookmarks[1].folderPath == "Favorites › Dev")
+    }
+
+    @Test @MainActor func safariSettingsPersistAndSubcommandNavigationWorks() {
+        let suiteName = "cmdbar.test.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        let tabsCombo = HotkeyCombo(keyCode: 17, modifiers: 2048)
+        let bmCombo = HotkeyCombo(keyCode: 11, modifiers: 2048)
+        settings.safariTabsHotkey = tabsCombo
+        settings.safariBookmarksHotkey = bmCombo
+
+        let reloaded = SettingsStore(defaults: defaults)
+        #expect(reloaded.safariTabsHotkey == tabsCombo)
+        #expect(reloaded.safariBookmarksHotkey == bmCombo)
+
+        let clipboardStore = ClipboardStore(databasePath: ":memory:", retentionDays: 30)
+        let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: reloaded)
+        let vm = LauncherViewModel(
+            settings: reloaded,
+            appLauncher: AppLauncher(searchPaths: []),
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor
+        )
+
+        vm.enterRootCommand(.safari)
+        #expect(vm.activeRootCommand == .safari)
+        #expect(vm.results.map(\.title) == ["Safari: Tabs", "Safari: Bookmarks"])
+
+        vm.enterSafariSubcommand(.bookmarks)
+        #expect(vm.activeSafariSubcommand == .bookmarks)
+        #expect(vm.breadcrumbTitle == "Safari: Bookmarks")
+
+        vm.navigateBack()
+        #expect(vm.activeSafariSubcommand == nil)
+        #expect(vm.activeRootCommand == .safari)
 
         vm.navigateBack()
         #expect(vm.activeRootCommand == nil)
