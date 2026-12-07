@@ -97,11 +97,6 @@ struct LauncherView: View {
                             onSelect: {
                                 viewModel.selectedIndex = index
                                 viewModel.execute(result)
-                            },
-                            onDeleteClipboard: {
-                                if case .clipboard(let entry) = result.kind {
-                                    viewModel.deleteClipboardEntry(entry)
-                                }
                             }
                         )
                         .id(result.id)
@@ -197,7 +192,6 @@ private struct ResultRowView: View {
     let result: SearchResult
     let isSelected: Bool
     let onSelect: () -> Void
-    let onDeleteClipboard: () -> Void
 
     @State private var isHovered = false
 
@@ -219,17 +213,6 @@ private struct ResultRowView: View {
             }
 
             Spacer(minLength: 8)
-
-            if result.isDeletableClipboardEntry && (isSelected || isHovered) {
-                Button(action: onDeleteClipboard) {
-                    Image(systemName: "trash")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                        .padding(4)
-                }
-                .buttonStyle(.plain)
-                .help("Delete clipboard entry (⌘⌫)")
-            }
 
             Text(result.category.rawValue)
                 .font(.caption2.weight(.medium))
