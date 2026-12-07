@@ -496,4 +496,44 @@ struct CmdBarTests {
         vm.navigateBack()
         #expect(vm.activeRootCommand == nil)
     }
+
+    // MARK: - Calculator
+
+    @Test func calculatorEvaluatesArithmeticPercentagesFunctionsAndRejectsPlainNumbers() {
+        #expect(Calculator.evaluate("2 + 2")?.formattedValue == "4")
+        #expect(Calculator.evaluate("(10 + 5) * 3")?.formattedValue == "45")
+        #expect(Calculator.evaluate("2^3^2")?.formattedValue == "512")
+        #expect(Calculator.evaluate("0.1 + 0.2")?.formattedValue == "0.3")
+        #expect(Calculator.evaluate("15% of 200")?.formattedValue == "30")
+        #expect(Calculator.evaluate("200 * 15%")?.formattedValue == "30")
+        #expect(Calculator.evaluate("sqrt(144)")?.formattedValue == "12")
+        #expect(Calculator.evaluate("round(pi)")?.formattedValue == "3")
+        #expect(Calculator.evaluate("-5 + 12")?.formattedValue == "7")
+        #expect(Calculator.evaluate("2(3 + 4)")?.formattedValue == "14")
+
+        // Division by zero, invalid syntax, and plain numbers return nil
+        #expect(Calculator.evaluate("10 / 0") == nil)
+        #expect(Calculator.evaluate("2026") == nil)
+        #expect(Calculator.evaluate("Safari") == nil)
+    }
+
+    @Test @MainActor func calculatorResultAppearsAtTopOfRootSearch() {
+        let suiteName = "cmdbar.test.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        let clipboardStore = ClipboardStore(databasePath: ":memory:", retentionDays: 30)
+        let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
+        let vm = LauncherViewModel(
+            settings: settings,
+            appLauncher: AppLauncher(searchPaths: []),
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor
+        )
+
+        vm.query = "21 * 2"
+        #expect(vm.results.first?.category == .calculator)
+        #expect(vm.results.first?.title == "42")
+    }
 }

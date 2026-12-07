@@ -416,6 +416,15 @@ final class LauncherViewModel {
             onDismiss?()
             SafariManager.openBookmark(bookmark)
 
+        case .calculator(let calc):
+            clipboardMonitor.copyToPasteboard(calc.formattedValue, trackInHistory: true)
+            clipboardStore.addText(
+                calc.formattedValue,
+                sourceApp: "CmdBar",
+                retentionDays: settings.clipboardRetentionDays
+            )
+            onDismiss?()
+
         case .app(let app):
             onDismiss?()
             appLauncher.launch(app)
@@ -523,6 +532,22 @@ final class LauncherViewModel {
     /// Intentionally excludes individual clipboard history entries and open windows.
     private func buildRootSearchResults(query trimmed: String) -> [SearchResult] {
         var scored: [SearchResult] = []
+
+        // 0. Inline Calculator
+        if let calc = Calculator.evaluate(trimmed) {
+            scored.append(
+                SearchResult(
+                    id: "calc-\(calc.expression)",
+                    title: calc.formattedValue,
+                    subtitle: "= \(calc.expression) · Press ↩ to copy",
+                    category: .calculator,
+                    symbolName: "plus.forwardslash.minus",
+                    appIcon: nil,
+                    kind: .calculator(calc),
+                    score: 25_000
+                )
+            )
+        }
 
         // 1. Root commands
         for command in RootCommand.allCases {

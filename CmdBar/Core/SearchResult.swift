@@ -68,6 +68,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
 }
 
 enum ResultCategory: String, CaseIterable {
+    case calculator = "Calculator"
     case generator = "Generator"
     case app = "App"
     case openWindow = "Window"
@@ -91,6 +92,7 @@ enum SearchResultKind {
     case safariSubcommand(SafariSubcommand)
     case safariTab(SafariTab)
     case safariBookmark(SafariBookmark)
+    case calculator(CalculatorResult)
     case app(AppItem)
     case windowAction(WindowLayoutAction)
     case openWindow(OpenWindowItem)
