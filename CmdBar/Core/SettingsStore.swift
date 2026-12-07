@@ -105,7 +105,18 @@ final class SettingsStore {
     private let defaults: UserDefaults
 
     var hotkey: HotkeyCombo {
-        didSet { saveCodable(hotkey, forKey: Keys.hotkey); onHotkeyChanged?(hotkey) }
+        didSet { saveCodable(hotkey, forKey: Keys.hotkey); onHotkeysChanged?() }
+    }
+
+    var appLauncherHotkey: HotkeyCombo? {
+        didSet { saveOptionalCodable(appLauncherHotkey, forKey: Keys.appLauncherHotkey); onHotkeysChanged?() }
+    }
+
+    var appSearchPaths: [String] {
+        didSet {
+            defaults.set(appSearchPaths, forKey: Keys.appSearchPaths)
+            onAppSearchPathsChanged?(appSearchPaths)
+        }
     }
 
     var randomStringOptions: RandomStringOptions {
@@ -120,10 +131,23 @@ final class SettingsStore {
         didSet { defaults.set(autoPasteOnSelect, forKey: Keys.autoPasteOnSelect) }
     }
 
-    var onHotkeyChanged: ((HotkeyCombo) -> Void)?
+    var onHotkeysChanged: (() -> Void)?
+    var onAppSearchPathsChanged: (([String]) -> Void)?
+
+    static var defaultAppSearchPaths: [String] {
+        [
+            "/Applications",
+            "/System/Applications",
+            "/System/Applications/Utilities",
+            "/System/Library/CoreServices/Applications",
+            FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications").path,
+        ]
+    }
 
     private enum Keys {
         static let hotkey = "cmdbar.hotkey"
+        static let appLauncherHotkey = "cmdbar.appLauncherHotkey"
+        static let appSearchPaths = "cmdbar.appSearchPaths"
         static let randomStringOptions = "cmdbar.randomStringOptions"
         static let clipboardRetentionDays = "cmdbar.clipboardRetentionDays"
         static let autoPasteOnSelect = "cmdbar.autoPasteOnSelect"
@@ -132,6 +156,8 @@ final class SettingsStore {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         self.hotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.hotkey) ?? .defaultHotkey
+        self.appLauncherHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.appLauncherHotkey)
+        self.appSearchPaths = defaults.stringArray(forKey: Keys.appSearchPaths) ?? Self.defaultAppSearchPaths
         self.randomStringOptions = Self.loadCodable(RandomStringOptions.self, from: defaults, forKey: Keys.randomStringOptions) ?? RandomStringOptions()
 
         let storedRetention = defaults.integer(forKey: Keys.clipboardRetentionDays)
@@ -147,6 +173,14 @@ final class SettingsStore {
     private func saveCodable<T: Encodable>(_ value: T, forKey key: String) {
         if let data = try? JSONEncoder().encode(value) {
             defaults.set(data, forKey: key)
+        }
+    }
+
+    private func saveOptionalCodable<T: Encodable>(_ value: T?, forKey key: String) {
+        if let value, let data = try? JSONEncoder().encode(value) {
+            defaults.set(data, forKey: key)
+        } else {
+            defaults.removeObject(forKey: key)
         }
     }
 

@@ -12,27 +12,25 @@ struct AppItem: Identifiable, Hashable {
 @Observable
 final class AppLauncher {
     private(set) var apps: [AppItem] = []
+    private(set) var searchPaths: [String]
     private var iconCache: [URL: NSImage] = [:]
 
-    private static let searchDirectories: [URL] = {
-        var dirs: [URL] = [
-            URL(fileURLWithPath: "/Applications", isDirectory: true),
-            URL(fileURLWithPath: "/System/Applications", isDirectory: true),
-            URL(fileURLWithPath: "/System/Applications/Utilities", isDirectory: true),
-            URL(fileURLWithPath: "/System/Library/CoreServices/Applications", isDirectory: true),
-        ]
-        let userApps = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications", isDirectory: true)
-        dirs.append(userApps)
-        return dirs
-    }()
+    init(searchPaths: [String] = SettingsStore.defaultAppSearchPaths) {
+        self.searchPaths = searchPaths
+        refresh()
+    }
 
-    init() {
+    func updateSearchPaths(_ paths: [String]) {
+        self.searchPaths = paths
         refresh()
     }
 
     func refresh() {
-        let found = Self.discoverApps(in: Self.searchDirectories)
-        self.apps = found
+        let dirs = searchPaths.map { path in
+            let expanded = (path as NSString).expandingTildeInPath
+            return URL(fileURLWithPath: expanded, isDirectory: true)
+        }
+        self.apps = Self.discoverApps(in: dirs)
     }
 
     func icon(for app: AppItem) -> NSImage {

@@ -1,7 +1,9 @@
+import AppKit
 import SwiftUI
 
 private enum SettingsSection: String, CaseIterable, Identifiable {
     case general
+    case appLauncher
     case randomString
     case clipboard
 
@@ -10,6 +12,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .general: return "General"
+        case .appLauncher: return "Apps"
         case .randomString: return "Random String"
         case .clipboard: return "Clipboard"
         }
@@ -18,6 +21,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
     var symbolName: String {
         switch self {
         case .general: return "gearshape.fill"
+        case .appLauncher: return "square.grid.2x2.fill"
         case .randomString: return "key.fill"
         case .clipboard: return "clipboard.fill"
         }
@@ -26,6 +30,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
     var badgeColor: Color {
         switch self {
         case .general: return .gray
+        case .appLauncher: return .indigo
         case .randomString: return .orange
         case .clipboard: return .blue
         }
@@ -34,6 +39,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
     var searchKeywords: [String] {
         switch self {
         case .general: return ["general", "hotkey", "shortcut", "accessibility", "permissions", "spotlight"]
+        case .appLauncher: return ["app", "apps", "launcher", "applications", "refresh", "paths", "folders", "shortcut"]
         case .randomString: return ["random", "string", "password", "uuid", "hex", "pin", "symbols", "length"]
         case .clipboard: return ["clipboard", "history", "retention", "paste", "clear", "days"]
         }
@@ -42,6 +48,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
 
 struct SettingsView: View {
     @Bindable var settings: SettingsStore
+    let appLauncher: AppLauncher
     let clipboardStore: ClipboardStore
 
     @State private var selectedSection: SettingsSection? = .general
@@ -109,10 +116,99 @@ struct SettingsView: View {
         switch selectedSection ?? .general {
         case .general:
             generalPane
+        case .appLauncher:
+            appLauncherPane
         case .randomString:
             randomStringPane
         case .clipboard:
             clipboardPane
+        }
+    }
+
+    private var appLauncherPane: some View {
+        Form {
+            Section("Shortcut") {
+                LabeledContent {
+                    OptionalHotkeyRecorderView(hotkey: $settings.appLauncherHotkey)
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Open Apps")
+                        Text("Opens CmdBar directly in Apps.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+
+            Section("Applications") {
+                LabeledContent {
+                    HStack(spacing: 10) {
+                        Text("\(appLauncher.apps.count) indexed")
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                        Button("Refresh Applications") {
+                            appLauncher.refresh()
+                        }
+                    }
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Application Index")
+                        Text("Re-scan configured folders for newly installed or removed apps.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+
+            Section("Search Paths") {
+                ForEach(settings.appSearchPaths, id: \.self) { path in
+                    HStack {
+                        Image(systemName: "folder")
+                            .foregroundStyle(.secondary)
+                        Text(path)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Spacer()
+                        Button {
+                            settings.appSearchPaths.removeAll { $0 == path }
+                        } label: {
+                            Image(systemName: "minus.circle")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Remove folder")
+                    }
+                }
+
+                HStack {
+                    Button("Add Folder…") {
+                        addSearchFolder()
+                    }
+                    Spacer()
+                    if settings.appSearchPaths != SettingsStore.defaultAppSearchPaths {
+                        Button("Reset to Defaults") {
+                            settings.appSearchPaths = SettingsStore.defaultAppSearchPaths
+                        }
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func addSearchFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Add"
+        if panel.runModal() == .OK, let url = panel.url {
+            let path = url.standardizedFileURL.path
+            if !settings.appSearchPaths.contains(path) {
+                settings.appSearchPaths.append(path)
+            }
         }
     }
 

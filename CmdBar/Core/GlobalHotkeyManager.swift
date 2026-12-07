@@ -1,32 +1,34 @@
 import Carbon.HIToolbox
 import Foundation
 
-/// Registers a system-wide global hotkey via Carbon's RegisterEventHotKey.
+/// Registers one or more system-wide global hotkeys via Carbon's RegisterEventHotKey.
 final class GlobalHotkeyManager {
-    private var hotKeyRef: EventHotKeyRef?
+    private struct Registration {
+        let ref: EventHotKeyRef
+        let handler: () -> Void
+    }
+
+    private var registrations: [UInt32: Registration] = [:]
     private var eventHandlerRef: EventHandlerRef?
-    private let onTrigger: () -> Void
 
     private static let signature: OSType = 0x434D_4442 // 'CMDB'
-    private static let hotKeyID: UInt32 = 1
 
-    init(onTrigger: @escaping () -> Void) {
-        self.onTrigger = onTrigger
+    init() {
         installEventHandler()
     }
 
     deinit {
-        unregister()
+        unregisterAll()
         if let handler = eventHandlerRef {
             RemoveEventHandler(handler)
         }
     }
 
     @discardableResult
-    func register(hotkey: HotkeyCombo) -> Bool {
-        unregister()
+    func register(id: UInt32, hotkey: HotkeyCombo, handler: @escaping () -> Void) -> Bool {
+        unregister(id: id)
 
-        let hotKeyID = EventHotKeyID(signature: Self.signature, id: Self.hotKeyID)
+        let hotKeyID = EventHotKeyID(signature: Self.signature, id: id)
         var ref: EventHotKeyRef?
         let status = RegisterEventHotKey(
             hotkey.keyCode,
@@ -41,15 +43,25 @@ final class GlobalHotkeyManager {
             return false
         }
 
-        self.hotKeyRef = ref
+        registrations[id] = Registration(ref: ref, handler: handler)
         return true
     }
 
-    func unregister() {
-        if let ref = hotKeyRef {
-            UnregisterEventHotKey(ref)
-            hotKeyRef = nil
+    func unregister(id: UInt32) {
+        if let existing = registrations.removeValue(forKey: id) {
+            UnregisterEventHotKey(existing.ref)
         }
+    }
+
+    func unregisterAll() {
+        for (_, reg) in registrations {
+            UnregisterEventHotKey(reg.ref)
+        }
+        registrations.removeAll()
+    }
+
+    private func handleHotKey(id: UInt32) {
+        registrations[id]?.handler()
     }
 
     private func installEventHandler() {
@@ -74,15 +86,15 @@ final class GlobalHotkeyManager {
             )
 
             guard status == noErr,
-                  hotKeyID.signature == GlobalHotkeyManager.signature,
-                  hotKeyID.id == GlobalHotkeyManager.hotKeyID
+                  hotKeyID.signature == GlobalHotkeyManager.signature
             else {
                 return noErr
             }
 
+            let id = hotKeyID.id
             let manager = Unmanaged<GlobalHotkeyManager>.fromOpaque(userData).takeUnretainedValue()
             DispatchQueue.main.async {
-                manager.onTrigger()
+                manager.handleHotKey(id: id)
             }
             return noErr
         }

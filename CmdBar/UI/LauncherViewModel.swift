@@ -55,9 +55,9 @@ final class LauncherViewModel {
         activeRootCommand?.searchPlaceholder ?? "Search commands, apps, or layouts…"
     }
 
-    func prepareForShow(previousApp: NSRunningApplication?) {
+    func prepareForShow(previousApp: NSRunningApplication?, initialRootCommand: RootCommand? = nil) {
         self.previousApp = previousApp
-        self.activeRootCommand = nil
+        self.activeRootCommand = (initialRootCommand == .settings) ? nil : initialRootCommand
         self.query = ""
         self.selectedIndex = 0
         self.statusMessage = nil
@@ -191,10 +191,6 @@ final class LauncherViewModel {
 
         case .command(let command):
             switch command {
-            case .refreshApps:
-                appLauncher.refresh()
-                statusMessage = "Refreshed \(appLauncher.apps.count) apps"
-                rebuildResults()
             case .clearClipboardHistory:
                 clipboardStore.clearAll()
                 statusMessage = "Clipboard history cleared"

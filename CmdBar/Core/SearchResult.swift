@@ -12,7 +12,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .appLauncher: return "App Launcher"
+        case .appLauncher: return "Apps"
         case .randomString: return "Random String"
         case .clipboardHistory: return "Clipboard History"
         case .windowManager: return "Window Manager"
@@ -42,7 +42,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
 
     var searchPlaceholder: String {
         switch self {
-        case .appLauncher: return "Search applications…"
+        case .appLauncher: return "Search apps…"
         case .randomString: return "Type `rand 32`, `uuid`, `hex 16`, or `pin 6`…"
         case .clipboardHistory: return "Search clipboard history…"
         case .windowManager: return "Search open windows or layouts…"
@@ -71,35 +71,30 @@ enum ResultCategory: String, CaseIterable {
 }
 
 enum BuiltInCommand: String, CaseIterable, Identifiable {
-    case refreshApps
     case clearClipboardHistory
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .refreshApps: return "Refresh Applications"
         case .clearClipboardHistory: return "Clear Clipboard History"
         }
     }
 
     var subtitle: String {
         switch self {
-        case .refreshApps: return "Re-scan installed applications"
         case .clearClipboardHistory: return "Delete all saved clipboard entries"
         }
     }
 
     var symbolName: String {
         switch self {
-        case .refreshApps: return "arrow.clockwise"
         case .clearClipboardHistory: return "trash"
         }
     }
 
     var keywords: [String] {
         switch self {
-        case .refreshApps: return ["refresh", "rescan", "reload", "apps"]
         case .clearClipboardHistory: return ["clear", "delete", "clipboard", "history", "wipe"]
         }
     }

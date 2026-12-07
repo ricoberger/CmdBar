@@ -178,7 +178,7 @@ struct CmdBarTests {
         #expect(vm.activeRootCommand == nil)
         #expect(vm.results.count == 5)
         #expect(vm.results.map(\.title) == [
-            "App Launcher",
+            "Apps",
             "Random String",
             "Clipboard History",
             "Window Manager",
@@ -204,5 +204,46 @@ struct CmdBarTests {
         vm.exitToRoot()
         #expect(vm.activeRootCommand == nil)
         #expect(vm.results.count == 5)
+    }
+
+    // MARK: - App Launcher Settings & Custom Search Paths
+
+    @Test @MainActor func appLauncherUsesConfiguredSearchPathsAndDirectShortcutScope() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cmdbar-apps-\(UUID().uuidString)", isDirectory: true)
+        let dummyApp = tempDir.appendingPathComponent("TestUtility.app", isDirectory: true)
+        try FileManager.default.createDirectory(at: dummyApp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let suiteName = "cmdbar.test.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        settings.appSearchPaths = [tempDir.path]
+        settings.appLauncherHotkey = HotkeyCombo(keyCode: 0, modifiers: 2048)
+
+        // Verify persistence
+        let reloaded = SettingsStore(defaults: defaults)
+        #expect(reloaded.appSearchPaths == [tempDir.path])
+        #expect(reloaded.appLauncherHotkey == HotkeyCombo(keyCode: 0, modifiers: 2048))
+
+        let launcher = AppLauncher(searchPaths: reloaded.appSearchPaths)
+        #expect(launcher.apps.count == 1)
+        #expect(launcher.apps[0].name == "TestUtility")
+
+        let clipboardStore = ClipboardStore(databasePath: ":memory:", retentionDays: 30)
+        let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: reloaded)
+        let vm = LauncherViewModel(
+            settings: reloaded,
+            appLauncher: launcher,
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor
+        )
+
+        vm.prepareForShow(previousApp: nil, initialRootCommand: .appLauncher)
+        #expect(vm.activeRootCommand == .appLauncher)
+        #expect(vm.results.count == 1)
+        #expect(vm.results[0].title == "TestUtility")
     }
 }

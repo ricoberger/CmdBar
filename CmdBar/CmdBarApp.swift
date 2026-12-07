@@ -20,15 +20,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var keyMonitor: Any?
 
     private let settings = SettingsStore()
-    private let appLauncher = AppLauncher()
+    private var appLauncher: AppLauncher!
     private var clipboardStore: ClipboardStore!
     private var clipboardMonitor: ClipboardMonitor!
     private var viewModel: LauncherViewModel!
     private var hotkeyManager: GlobalHotkeyManager!
 
+    private enum HotkeyID {
+        static let toggleLauncher: UInt32 = 1
+        static let openAppLauncher: UInt32 = 2
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
 
+        appLauncher = AppLauncher(searchPaths: settings.appSearchPaths)
         clipboardStore = ClipboardStore(retentionDays: settings.clipboardRetentionDays)
         clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
         clipboardMonitor.start()
@@ -49,20 +55,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupStatusBar()
         setupPanel()
 
-        hotkeyManager = GlobalHotkeyManager { [weak self] in
-            self?.toggleLauncher()
-        }
-        hotkeyManager.register(hotkey: settings.hotkey)
+        hotkeyManager = GlobalHotkeyManager()
+        registerHotkeys()
 
-        settings.onHotkeyChanged = { [weak self] newHotkey in
-            self?.hotkeyManager.register(hotkey: newHotkey)
+        settings.onHotkeysChanged = { [weak self] in
+            self?.registerHotkeys()
+        }
+        settings.onAppSearchPathsChanged = { [weak self] newPaths in
+            self?.appLauncher.updateSearchPaths(newPaths)
         }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         clipboardMonitor?.stop()
-        hotkeyManager?.unregister()
+        hotkeyManager?.unregisterAll()
         removeKeyMonitor()
+    }
+
+    private func registerHotkeys() {
+        hotkeyManager.unregisterAll()
+
+        hotkeyManager.register(id: HotkeyID.toggleLauncher, hotkey: settings.hotkey) { [weak self] in
+            self?.toggleLauncher(rootCommand: nil)
+        }
+
+        if let appLauncherHotkey = settings.appLauncherHotkey {
+            hotkeyManager.register(id: HotkeyID.openAppLauncher, hotkey: appLauncherHotkey) { [weak self] in
+                self?.toggleLauncher(rootCommand: .appLauncher)
+            }
+        }
     }
 
     // MARK: - Status Bar
@@ -81,8 +102,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(NSMenuItem(title: "Open CmdBar", action: #selector(menuOpenLauncher), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "Settings…", action: #selector(menuOpenSettings), keyEquivalent: ","))
         menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "Refresh Applications", action: #selector(menuRefreshApps), keyEquivalent: ""))
-        menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit CmdBar", action: #selector(menuQuit), keyEquivalent: "q"))
 
         for menuItem in menu.items {
@@ -94,15 +113,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func menuOpenLauncher() {
-        showLauncher()
+        showLauncher(rootCommand: nil)
     }
 
     @objc private func menuOpenSettings() {
         openSettings()
-    }
-
-    @objc private func menuRefreshApps() {
-        appLauncher.refresh()
     }
 
     @objc private func menuQuit() {
@@ -120,20 +135,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.panel = panel
     }
 
-    private func toggleLauncher() {
+    private func toggleLauncher(rootCommand: RootCommand?) {
         if panel?.isVisible == true {
-            hideLauncher()
-        } else {
-            showLauncher()
+            if rootCommand == nil || viewModel.activeRootCommand == rootCommand {
+                hideLauncher()
+                return
+            }
         }
+        showLauncher(rootCommand: rootCommand)
     }
 
-    private func showLauncher() {
+    private func showLauncher(rootCommand: RootCommand?) {
         guard let panel else { return }
 
         let currentFrontmost = NSWorkspace.shared.frontmostApplication
-        let previousApp = (currentFrontmost?.bundleIdentifier == Bundle.main.bundleIdentifier) ? nil : currentFrontmost
-        viewModel.prepareForShow(previousApp: previousApp)
+        let previousApp: NSRunningApplication?
+        if currentFrontmost?.bundleIdentifier == Bundle.main.bundleIdentifier {
+            previousApp = viewModel.previousApp
+        } else {
+            previousApp = currentFrontmost
+        }
+        viewModel.prepareForShow(previousApp: previousApp, initialRootCommand: rootCommand)
 
         panel.positionOnActiveScreen()
         NSApp.activate(ignoringOtherApps: true)
@@ -237,7 +259,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.center()
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(
-            rootView: SettingsView(settings: settings, clipboardStore: clipboardStore)
+            rootView: SettingsView(settings: settings, appLauncher: appLauncher, clipboardStore: clipboardStore)
         )
         self.settingsWindow = window
 
