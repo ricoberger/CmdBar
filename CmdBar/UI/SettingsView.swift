@@ -41,7 +41,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         switch self {
         case .general: return ["general", "hotkey", "shortcut", "launch", "login", "startup", "update", "version", "accessibility", "full disk access", "permissions", "paste", "auto-paste"]
         case .apps: return ["app", "apps", "applications", "index", "refresh", "paths", "folders", "shortcut", "hotkey"]
-        case .generator: return ["generator", "generate", "random", "string", "password", "hex", "pin", "lowercase", "uppercase", "digits", "symbols", "ambiguous", "length"]
+        case .generator: return ["generator", "generate", "random", "string", "password", "hex", "pin", "lorem", "ipsum", "words", "lowercase", "uppercase", "digits", "symbols", "ambiguous", "length"]
         case .clipboard: return ["clipboard", "history", "retention", "database", "clear", "days", "shortcut", "hotkey"]
         case .windows: return ["window", "windows", "switch", "switcher", "layout", "tile", "snap", "center", "width", "height", "half", "third", "maximize", "shortcut", "hotkey"]
         case .safari: return ["safari", "tabs", "bookmarks", "reading list", "browser", "shortcut", "hotkey"]
@@ -515,6 +515,17 @@ struct SettingsView: View {
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
                         Stepper("", value: $settings.generatorOptions.hexLength, in: Generator.minLength...Generator.maxLength)
+                            .labelsHidden()
+                            .controlSize(.small)
+                    }
+                }
+
+                LabeledContent("Lorem Ipsum Words") {
+                    HStack(spacing: 6) {
+                        Text("\(settings.generatorOptions.loremWords)")
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                        Stepper("", value: $settings.generatorOptions.loremWords, in: Generator.minLength...Generator.maxLoremWords, step: 5)
                             .labelsHidden()
                             .controlSize(.small)
                     }

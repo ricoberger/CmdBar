@@ -132,7 +132,9 @@ final class LauncherViewModel {
                 } else {
                     hints.append(FooterShortcutHint(key: "↩", label: "Copy"))
                 }
-                hints.append(FooterShortcutHint(key: "⌘R", label: "Regenerate"))
+                if activeGeneratorSubcommand?.supportsRegenerate == true {
+                    hints.append(FooterShortcutHint(key: "⌘R", label: "Regenerate"))
+                }
             case .clipboard:
                 if settings.autoPasteOnSelect {
                     hints.append(FooterShortcutHint(key: "↩", label: "Paste"))
@@ -155,7 +157,11 @@ final class LauncherViewModel {
 
     var searchPlaceholder: String {
         if let sub = activeGeneratorSubcommand {
-            return sub.acceptsLength ? "Length…" : "UUID v4"
+            switch sub {
+            case .uuid: return "UUID v4"
+            case .lorem: return "Words…"
+            default: return "Length…"
+            }
         }
         if let safariSub = activeSafariSubcommand {
             return safariSub.searchPlaceholder
@@ -438,7 +444,7 @@ final class LauncherViewModel {
     }
 
     func regenerateValue() {
-        guard activeGeneratorSubcommand != nil else { return }
+        guard activeGeneratorSubcommand?.supportsRegenerate == true else { return }
         rebuildResults()
     }
 
@@ -1211,6 +1217,8 @@ final class LauncherViewModel {
             return "UUID v4"
         case .hex:
             return "Default length: \(opts.hexLength)"
+        case .lorem:
+            return "Default words: \(opts.loremWords)"
         }
     }
 
@@ -1218,14 +1226,22 @@ final class LauncherViewModel {
         let opts = settings.generatorOptions
         let requestedLength: Int?
         if sub.acceptsLength, let parsed = Int(lengthInput), parsed > 0 {
-            requestedLength = min(max(parsed, Generator.minLength), Generator.maxLength)
+            requestedLength = min(max(parsed, Generator.minLength), sub.maxLength)
         } else {
             requestedLength = nil
         }
 
         let effectiveLength = requestedLength ?? sub.defaultLength(from: opts)
         let value = sub.generate(lengthOverride: requestedLength, options: opts)
-        let label = sub == .uuid ? "UUID v4" : "\(sub.title) (\(effectiveLength))"
+        let label: String
+        switch sub {
+        case .uuid:
+            label = "UUID v4"
+        case .lorem:
+            label = "\(sub.title) (\(effectiveLength) \(effectiveLength == 1 ? "word" : "words"))"
+        default:
+            label = "\(sub.title) (\(effectiveLength))"
+        }
 
         return GeneratorPreview(
             id: "gen-\(sub.id)-\(effectiveLength)",

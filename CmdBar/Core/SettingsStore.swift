@@ -85,6 +85,7 @@ nonisolated struct GeneratorOptions: Equatable, Codable, Sendable {
     var stringLength: Int = 32
     var pinLength: Int = 6
     var hexLength: Int = 32
+    var loremWords: Int = 50
     var includeLowercase: Bool = true
     var includeUppercase: Bool = true
     var includeDigits: Bool = true
@@ -95,6 +96,7 @@ nonisolated struct GeneratorOptions: Equatable, Codable, Sendable {
         stringLength: Int = 32,
         pinLength: Int = 6,
         hexLength: Int = 32,
+        loremWords: Int = 50,
         includeLowercase: Bool = true,
         includeUppercase: Bool = true,
         includeDigits: Bool = true,
@@ -104,6 +106,7 @@ nonisolated struct GeneratorOptions: Equatable, Codable, Sendable {
         self.stringLength = stringLength
         self.pinLength = pinLength
         self.hexLength = hexLength
+        self.loremWords = loremWords
         self.includeLowercase = includeLowercase
         self.includeUppercase = includeUppercase
         self.includeDigits = includeDigits
@@ -116,6 +119,7 @@ nonisolated struct GeneratorOptions: Equatable, Codable, Sendable {
         self.stringLength = try container.decodeIfPresent(Int.self, forKey: .stringLength) ?? 32
         self.pinLength = try container.decodeIfPresent(Int.self, forKey: .pinLength) ?? 6
         self.hexLength = try container.decodeIfPresent(Int.self, forKey: .hexLength) ?? 32
+        self.loremWords = try container.decodeIfPresent(Int.self, forKey: .loremWords) ?? 50
         self.includeLowercase = try container.decodeIfPresent(Bool.self, forKey: .includeLowercase) ?? true
         self.includeUppercase = try container.decodeIfPresent(Bool.self, forKey: .includeUppercase) ?? true
         self.includeDigits = try container.decodeIfPresent(Bool.self, forKey: .includeDigits) ?? true
