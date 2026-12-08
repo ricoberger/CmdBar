@@ -173,6 +173,10 @@ final class SettingsStore {
         didSet { saveOptionalCodable(safariBookmarksHotkey, forKey: Keys.safariBookmarksHotkey); onHotkeysChanged?() }
     }
 
+    var safariReadingListHotkey: HotkeyCombo? {
+        didSet { saveOptionalCodable(safariReadingListHotkey, forKey: Keys.safariReadingListHotkey); onHotkeysChanged?() }
+    }
+
     var timerHotkey: HotkeyCombo? {
         didSet { saveOptionalCodable(timerHotkey, forKey: Keys.timerHotkey); onHotkeysChanged?() }
     }
@@ -242,6 +246,7 @@ final class SettingsStore {
         static let windowSwitcherHotkey = "cmdbar.windowSwitcherHotkey"
         static let safariTabsHotkey = "cmdbar.safariTabsHotkey"
         static let safariBookmarksHotkey = "cmdbar.safariBookmarksHotkey"
+        static let safariReadingListHotkey = "cmdbar.safariReadingListHotkey"
         static let timerHotkey = "cmdbar.timerHotkey"
         static let showTimerInMenuBar = "cmdbar.showTimerInMenuBar"
         static let timerPresets = "cmdbar.timerPresets"
@@ -262,6 +267,7 @@ final class SettingsStore {
         self.windowSwitcherHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.windowSwitcherHotkey)
         self.safariTabsHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.safariTabsHotkey)
         self.safariBookmarksHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.safariBookmarksHotkey)
+        self.safariReadingListHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.safariReadingListHotkey)
         self.timerHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.timerHotkey)
         if defaults.object(forKey: Keys.showTimerInMenuBar) != nil {
             self.showTimerInMenuBar = defaults.bool(forKey: Keys.showTimerInMenuBar)

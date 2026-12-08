@@ -44,7 +44,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .generator: return ["generator", "generate", "random", "string", "password", "hex", "pin", "lowercase", "uppercase", "digits", "symbols", "ambiguous", "length"]
         case .clipboard: return ["clipboard", "history", "retention", "database", "clear", "days", "shortcut", "hotkey"]
         case .windows: return ["window", "windows", "switch", "switcher", "layout", "tile", "snap", "center", "width", "height", "half", "third", "maximize", "shortcut", "hotkey"]
-        case .safari: return ["safari", "tabs", "bookmarks", "browser", "shortcut", "hotkey"]
+        case .safari: return ["safari", "tabs", "bookmarks", "reading list", "browser", "shortcut", "hotkey"]
         case .timer: return ["timer", "countdown", "alarm", "clock", "presets", "menu bar", "shortcut", "hotkey"]
         }
     }
@@ -210,6 +210,10 @@ struct SettingsView: View {
 
                 LabeledContent("Toggle Safari: Bookmarks") {
                     OptionalHotkeyRecorderView(hotkey: $settings.safariBookmarksHotkey)
+                }
+
+                LabeledContent("Toggle Safari: Reading List") {
+                    OptionalHotkeyRecorderView(hotkey: $settings.safariReadingListHotkey)
                 }
             }
         }
