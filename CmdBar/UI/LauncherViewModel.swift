@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 import Observation
 
-struct FooterShortcutHint: Identifiable, Equatable {
+nonisolated struct FooterShortcutHint: Identifiable, Equatable {
     let key: String
     let label: String
     var id: String { "\(key)-\(label)" }
@@ -50,6 +50,7 @@ final class LauncherViewModel {
     let apps: Apps
     let clipboardStore: ClipboardStore
     let clipboardMonitor: ClipboardMonitor
+    let updateCheckService: UpdateCheckService
 
     private(set) var previousApp: NSRunningApplication?
     private var openWindows: [OpenWindowItem] = []
@@ -63,12 +64,14 @@ final class LauncherViewModel {
         settings: SettingsStore,
         apps: Apps,
         clipboardStore: ClipboardStore,
-        clipboardMonitor: ClipboardMonitor
+        clipboardMonitor: ClipboardMonitor,
+        updateCheckService: UpdateCheckService = UpdateCheckService()
     ) {
         self.settings = settings
         self.apps = apps
         self.clipboardStore = clipboardStore
         self.clipboardMonitor = clipboardMonitor
+        self.updateCheckService = updateCheckService
         rebuildResults()
     }
 
@@ -105,7 +108,7 @@ final class LauncherViewModel {
             switch selected.kind {
             case .rootCommand, .generatorSubcommand, .windowSwitcher, .safariSubcommand:
                 hints.append(FooterShortcutHint(key: "↩", label: "Select"))
-            case .app, .safariBookmark:
+            case .app, .safariBookmark, .updateAvailable:
                 hints.append(FooterShortcutHint(key: "↩", label: "Open"))
             case .windowAction:
                 hints.append(FooterShortcutHint(key: "↩", label: "Apply"))
@@ -506,6 +509,10 @@ final class LauncherViewModel {
 
         case .generatorValue(let preview):
             copyAndPasteGeneratedValue(preview, copyOnly: copyOnly)
+
+        case .updateAvailable(let update):
+            onDismiss?()
+            NSWorkspace.shared.open(update.releaseURL)
         }
     }
 
@@ -562,7 +569,24 @@ final class LauncherViewModel {
     // MARK: - Root Overview & Global Search
 
     private func buildRootOverviewResults() -> [SearchResult] {
-        RootCommand.allCases.enumerated().map { idx, command in
+        var items: [SearchResult] = []
+
+        if let update = updateCheckService.availableUpdate {
+            items.append(
+                SearchResult(
+                    id: "update-\(update.latestVersion)",
+                    title: "Update Available: \(update.latestVersion)",
+                    subtitle: "Current version: \(update.currentVersion)",
+                    category: .update,
+                    symbolName: "arrow.down.circle",
+                    appIcon: nil,
+                    kind: .updateAvailable(update),
+                    score: 20_000
+                )
+            )
+        }
+
+        items.append(contentsOf: RootCommand.allCases.enumerated().map { idx, command in
             SearchResult(
                 id: "root-\(command.id)",
                 title: command.title,
@@ -573,7 +597,8 @@ final class LauncherViewModel {
                 kind: .rootCommand(command),
                 score: 10_000 - idx
             )
-        }
+        })
+        return items
     }
 
     /// Searches across root commands, random string subcommands, apps, window layouts, and built-in commands.
@@ -593,6 +618,27 @@ final class LauncherViewModel {
                     appIcon: nil,
                     kind: .calculator(calc),
                     score: 25_000
+                )
+            )
+        }
+
+        // 0.5. Available Update
+        if let update = updateCheckService.availableUpdate,
+           let s = FuzzyMatcher.bestScore(
+               query: trimmed,
+               primary: "Update Available: \(update.latestVersion)",
+               keywords: ["update", "upgrade", "release", "version", update.latestVersion]
+           ) {
+            scored.append(
+                SearchResult(
+                    id: "update-\(update.latestVersion)",
+                    title: "Update Available: \(update.latestVersion)",
+                    subtitle: "Current version: \(update.currentVersion)",
+                    category: .update,
+                    symbolName: "arrow.down.circle",
+                    appIcon: nil,
+                    kind: .updateAvailable(update),
+                    score: s + 600
                 )
             )
         }

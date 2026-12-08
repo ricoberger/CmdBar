@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 import SwiftUI
 
 private enum SettingsSection: String, CaseIterable, Identifiable {
@@ -35,7 +36,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
 
     var keywords: [String] {
         switch self {
-        case .general: return ["general", "hotkey", "shortcut", "accessibility", "full disk access", "permissions", "paste", "auto-paste"]
+        case .general: return ["general", "hotkey", "shortcut", "launch", "login", "startup", "update", "version", "accessibility", "full disk access", "permissions", "paste", "auto-paste"]
         case .apps: return ["app", "apps", "applications", "index", "refresh", "paths", "folders", "shortcut", "hotkey"]
         case .generator: return ["generator", "generate", "random", "string", "password", "hex", "pin", "lowercase", "uppercase", "digits", "symbols", "ambiguous", "length"]
         case .clipboard: return ["clipboard", "history", "retention", "database", "clear", "days", "shortcut", "hotkey"]
@@ -49,11 +50,13 @@ struct SettingsView: View {
     @Bindable var settings: SettingsStore
     let apps: Apps
     let clipboardStore: ClipboardStore
+    let updateCheckService: UpdateCheckService
 
     @State private var selectedSection: SettingsSection? = .general
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var searchText: String = ""
     @State private var sampleString: String = ""
+    @State private var launchAtLogin: Bool = SMAppService.mainApp.status == .enabled
     @State private var accessibilityGranted: Bool = Windows.isAccessibilityTrusted()
     @State private var fullDiskAccessGranted: Bool = Safari.hasFullDiskAccessForBookmarks()
 
@@ -78,6 +81,7 @@ struct SettingsView: View {
         .frame(minWidth: 740, minHeight: 420)
         .onAppear {
             refreshSample()
+            launchAtLogin = SMAppService.mainApp.status == .enabled
             accessibilityGranted = Windows.isAccessibilityTrusted()
             fullDiskAccessGranted = Safari.hasFullDiskAccessForBookmarks()
         }
@@ -291,7 +295,43 @@ struct SettingsView: View {
                     HotkeyRecorderView(hotkey: $settings.hotkey)
                 }
 
+                Toggle("Launch at login", isOn: Binding(
+                    get: { launchAtLogin },
+                    set: { setLaunchAtLogin($0) }
+                ))
+
                 Toggle("Auto-paste on Enter", isOn: $settings.autoPasteOnSelect)
+            }
+
+            Section("Updates") {
+                LabeledContent("Version \(updateCheckService.currentVersion)") {
+                    HStack(spacing: 8) {
+                        if let update = updateCheckService.availableUpdate {
+                            Image(systemName: "arrow.down.circle.fill")
+                                .foregroundStyle(.blue)
+                            Text(update.latestVersion)
+                                .foregroundStyle(.secondary)
+                            Button("View Release") {
+                                NSWorkspace.shared.open(update.releaseURL)
+                            }
+                        } else if updateCheckService.isChecking {
+                            ProgressView()
+                                .controlSize(.small)
+                            Text("Checking…")
+                                .foregroundStyle(.secondary)
+                        } else if updateCheckService.lastCheckedUpToDate {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(.green)
+                            Text("Up to date")
+                                .foregroundStyle(.secondary)
+                        }
+
+                        Button("Check for Updates") {
+                            updateCheckService.checkForUpdate(force: true)
+                        }
+                        .disabled(updateCheckService.isChecking)
+                    }
+                }
             }
 
             Section("Permissions") {
@@ -333,6 +373,19 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    private func setLaunchAtLogin(_ enabled: Bool) {
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+        } catch {
+            // Reflect actual system registration status if registration fails
+        }
+        launchAtLogin = SMAppService.mainApp.status == .enabled
     }
 
     private func draggableAppIcon(help: String) -> some View {

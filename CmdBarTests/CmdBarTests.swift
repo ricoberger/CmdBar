@@ -644,4 +644,53 @@ struct CmdBarTests {
         vm.query = "generator"
         #expect(vm.results.first?.title == "Generator")
     }
+
+    // MARK: - Update Check
+
+    @Test func updateCheckComparesSemanticVersions() {
+        #expect(UpdateCheckService.isNewer(latest: "v1.0.1", current: "1.0.0") == true)
+        #expect(UpdateCheckService.isNewer(latest: "v1.2.0", current: "1.1.9") == true)
+        #expect(UpdateCheckService.isNewer(latest: "2.0.0", current: "1.9.9") == true)
+        #expect(UpdateCheckService.isNewer(latest: "v1.0.0", current: "1.0.0") == false)
+        #expect(UpdateCheckService.isNewer(latest: "1.2", current: "1.2.0") == false)
+        #expect(UpdateCheckService.isNewer(latest: "v0.9.9", current: "1.0.0") == false)
+    }
+
+    @Test func availableUpdateAppearsAtTopOfRootOverviewAndSearch() throws {
+        let suiteName = "cmdbar.tests.update.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        let apps = Apps(searchPaths: [])
+        let clipboardStore = ClipboardStore(databasePath: ":memory:")
+        let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
+        let updateService = UpdateCheckService()
+        updateService.setAvailableUpdateForTesting(
+            UpdateCheckService.AvailableUpdate(
+                latestVersion: "v1.2.0",
+                currentVersion: "1.0.0",
+                releaseURL: URL(string: "https://github.com/ricoberger/CmdBar/releases/tag/v1.2.0")!
+            )
+        )
+
+        let vm = LauncherViewModel(
+            settings: settings,
+            apps: apps,
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor,
+            updateCheckService: updateService
+        )
+
+        #expect(vm.results.first?.category == .update)
+        #expect(vm.results.first?.title == "Update Available: v1.2.0")
+        #expect(vm.results.first?.subtitle == "Current version: 1.0.0")
+        #expect(vm.footerHints == [
+            FooterShortcutHint(key: "↩", label: "Open"),
+            FooterShortcutHint(key: "⎋", label: "Close"),
+        ])
+
+        vm.query = "update"
+        #expect(vm.results.first?.category == .update)
+    }
 }

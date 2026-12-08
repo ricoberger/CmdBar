@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var keyMonitor: Any?
 
     private let settings = SettingsStore()
+    private let updateCheckService = UpdateCheckService()
     private var apps: Apps!
     private var clipboardStore: ClipboardStore!
     private var clipboardMonitor: ClipboardMonitor!
@@ -48,7 +49,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             settings: settings,
             apps: apps,
             clipboardStore: clipboardStore,
-            clipboardMonitor: clipboardMonitor
+            clipboardMonitor: clipboardMonitor,
+            updateCheckService: updateCheckService
         )
         viewModel.onDismiss = { [weak self] in
             self?.hideLauncher()
@@ -69,6 +71,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settings.onAppSearchPathsChanged = { [weak self] newPaths in
             self?.apps.updateSearchPaths(newPaths)
         }
+
+        updateCheckService.checkForUpdate()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -330,7 +334,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.center()
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(
-            rootView: SettingsView(settings: settings, apps: apps, clipboardStore: clipboardStore)
+            rootView: SettingsView(
+                settings: settings,
+                apps: apps,
+                clipboardStore: clipboardStore,
+                updateCheckService: updateCheckService
+            )
         )
         self.settingsWindow = window
 

@@ -68,6 +68,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
 }
 
 enum ResultCategory: String, CaseIterable {
+    case update = "Update"
     case calculator = "Calculator"
     case generator = "Generator"
     case app = "App"
@@ -85,6 +86,7 @@ struct GeneratorPreview: Identifiable, Equatable {
 }
 
 enum SearchResultKind {
+    case updateAvailable(UpdateCheckService.AvailableUpdate)
     case rootCommand(RootCommand)
     case generatorSubcommand(GeneratorSubcommand)
     case windowSwitcher
