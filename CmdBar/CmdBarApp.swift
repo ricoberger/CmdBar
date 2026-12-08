@@ -24,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private let updateCheckService = UpdateCheckService()
     private let timerManager = TimerManager()
     private var apps: Apps!
+    private var files: Files!
     private var clipboardStore: ClipboardStore!
     private var clipboardMonitor: ClipboardMonitor!
     private var viewModel: LauncherViewModel!
@@ -38,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         static let openSafariBookmarks: UInt32 = 6
         static let openTimer: UInt32 = 7
         static let openSafariReadingList: UInt32 = 8
+        static let openFiles: UInt32 = 9
         static let windowLayoutBase: UInt32 = 100
     }
 
@@ -45,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         NSApp.setActivationPolicy(.accessory)
 
         apps = Apps(searchPaths: settings.appSearchPaths)
+        files = Files(searchPaths: settings.fileSearchPaths, exclusions: settings.fileExclusions)
         clipboardStore = ClipboardStore(retentionDays: settings.clipboardRetentionDays)
         clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
         clipboardMonitor.start()
@@ -52,6 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         viewModel = LauncherViewModel(
             settings: settings,
             apps: apps,
+            files: files,
             clipboardStore: clipboardStore,
             clipboardMonitor: clipboardMonitor,
             updateCheckService: updateCheckService,
@@ -69,6 +73,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         setupStatusBar()
         setupPanel()
 
+        files.onEntriesUpdated = { [weak self] in
+            guard let self else { return }
+            if self.panel?.isVisible == true {
+                self.viewModel.refreshFilesIfNeeded()
+            }
+        }
+
         timerManager.onTick = { [weak self] in
             guard let self else { return }
             self.updateStatusBarTimerTitle()
@@ -85,6 +96,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
         settings.onAppSearchPathsChanged = { [weak self] newPaths in
             self?.apps.updateSearchPaths(newPaths)
+        }
+        settings.onFileConfigChanged = { [weak self] newPaths, newExclusions in
+            self?.files.updateConfiguration(searchPaths: newPaths, exclusions: newExclusions)
         }
         settings.onTimerDisplayChanged = { [weak self] in
             self?.updateStatusBarTimerTitle()
@@ -154,6 +168,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         if let timerHotkey = settings.timerHotkey {
             hotkeyManager.register(id: HotkeyID.openTimer, hotkey: timerHotkey) { [weak self] in
                 self?.toggleLauncher(rootCommand: .timer)
+            }
+        }
+
+        if let filesHotkey = settings.filesHotkey {
+            hotkeyManager.register(id: HotkeyID.openFiles, hotkey: filesHotkey) { [weak self] in
+                self?.toggleLauncher(rootCommand: .files)
             }
         }
 
@@ -390,6 +410,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             rootView: SettingsView(
                 settings: settings,
                 apps: apps,
+                files: files,
                 clipboardStore: clipboardStore,
                 updateCheckService: updateCheckService
             )

@@ -14,6 +14,11 @@ dependencies.
   (`↑`/`↓`, `⌃N`/`⌃P`, `↩`, `⌘↩`, `⌘⌫`/`⌃⌫`, `⌘R`, `⌘,`, `⎋`)
 - **Apps**: Fuzzy search and launch installed applications from configurable
   search paths, with an optional direct toggle shortcut and manual index refresh
+- **Files**: fzf-style full-path fuzzy finder for files and folders (including
+  hidden files) across configurable directories (default: Documents, Downloads,
+  Desktop, iCloud Drive) with configurable exclusions (`.git`, `.DS_Store`,
+  `node_modules`, `dist`, `build`, `target`, `.dart_tool`, `.venv`, etc.), stale-while-revalidate background indexing, `↩` Open /
+  `⌘↩` Reveal in Finder, and an optional direct toggle shortcut
 - **Generator**: Cryptographically secure random string, PIN, UUID v4, hex, and
   Lorem Ipsum (by word count) generator (`SecRandomCopyBytes` with rejection
   sampling), configurable default lengths/word count and character sets, inline

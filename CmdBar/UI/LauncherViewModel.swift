@@ -48,6 +48,7 @@ final class LauncherViewModel {
 
     let settings: SettingsStore
     let apps: Apps
+    let files: Files
     let clipboardStore: ClipboardStore
     let clipboardMonitor: ClipboardMonitor
     let updateCheckService: UpdateCheckService
@@ -58,6 +59,8 @@ final class LauncherViewModel {
     private var safariTabs: [SafariTab] = []
     private var safariBookmarks: [SafariBookmark] = []
     private var safariReadingList: [SafariReadingListItem] = []
+    private var fileSearchTask: Task<Void, Never>?
+    private var fileSearchGeneration: UInt64 = 0
 
     var onDismiss: (() -> Void)?
     var onOpenSettings: (() -> Void)?
@@ -65,6 +68,7 @@ final class LauncherViewModel {
     init(
         settings: SettingsStore,
         apps: Apps,
+        files: Files = Files(searchPaths: [], exclusions: [], scanOnInit: false),
         clipboardStore: ClipboardStore,
         clipboardMonitor: ClipboardMonitor,
         updateCheckService: UpdateCheckService = UpdateCheckService(),
@@ -72,6 +76,7 @@ final class LauncherViewModel {
     ) {
         self.settings = settings
         self.apps = apps
+        self.files = files
         self.clipboardStore = clipboardStore
         self.clipboardMonitor = clipboardMonitor
         self.updateCheckService = updateCheckService
@@ -114,6 +119,9 @@ final class LauncherViewModel {
                 hints.append(FooterShortcutHint(key: "↩", label: "Select"))
             case .app, .safariBookmark, .safariReadingListItem, .updateAvailable:
                 hints.append(FooterShortcutHint(key: "↩", label: "Open"))
+            case .file:
+                hints.append(FooterShortcutHint(key: "↩", label: "Open"))
+                hints.append(FooterShortcutHint(key: "⌘↩", label: "Reveal"))
             case .windowAction:
                 hints.append(FooterShortcutHint(key: "↩", label: "Apply"))
             case .openWindow, .safariTab:
@@ -201,6 +209,8 @@ final class LauncherViewModel {
 
         if let safariSub = self.activeSafariSubcommand {
             loadSafariData(for: safariSub)
+        } else if self.activeRootCommand == .files {
+            files.refreshIfStale()
         }
         rebuildResults()
     }
@@ -228,6 +238,8 @@ final class LauncherViewModel {
         } else if command == .clipboard {
             clipboardStore.pruneExpired(retentionDays: settings.clipboardRetentionDays)
             clipboardStore.reloadEntries()
+        } else if command == .files {
+            files.refreshIfStale()
         }
 
         if query.isEmpty {
@@ -476,6 +488,15 @@ final class LauncherViewModel {
         }
     }
 
+    func refreshFilesIfNeeded() {
+        guard activeRootCommand == .files else { return }
+        let prevIndex = selectedIndex
+        rebuildResults()
+        if !results.isEmpty {
+            selectedIndex = min(prevIndex, results.count - 1)
+        }
+    }
+
     func deleteClipboardEntry(_ entry: ClipboardEntry) {
         clipboardStore.delete(id: entry.id)
         let prevIndex = selectedIndex
@@ -537,6 +558,14 @@ final class LauncherViewModel {
         case .app(let app):
             onDismiss?()
             apps.launch(app)
+
+        case .file(let entry):
+            onDismiss?()
+            if copyOnly {
+                files.revealInFinder(entry)
+            } else {
+                files.open(entry)
+            }
 
         case .windowAction(let action):
             onDismiss?()
@@ -624,6 +653,14 @@ final class LauncherViewModel {
         }
 
         activeGeneratorPreview = nil
+
+        if activeRootCommand == .files {
+            scheduleFilesSearch(query: trimmed)
+            return
+        }
+
+        fileSearchTask?.cancel()
+        fileSearchTask = nil
 
         if let activeRootCommand {
             results = buildScopedResults(for: activeRootCommand, query: trimmed)
@@ -853,6 +890,8 @@ final class LauncherViewModel {
         switch root {
         case .apps:
             return buildAppsResults(query: trimmed)
+        case .files:
+            return buildFilesResults(query: trimmed)
         case .generator:
             return buildGeneratorSubcommandResults(query: trimmed)
         case .clipboard:
@@ -1124,6 +1163,57 @@ final class LauncherViewModel {
             return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
         }
         return scored
+    }
+
+    private func scheduleFilesSearch(query trimmed: String) {
+        fileSearchTask?.cancel()
+        fileSearchGeneration &+= 1
+        let generation = fileSearchGeneration
+        let snapshot = files.entries
+
+        // Fast path for empty query or tiny indexes (e.g. unit tests): synchronous & instant
+        if trimmed.isEmpty || snapshot.count <= 2_000 {
+            let matches = Files.search(entries: snapshot, query: trimmed, limit: 50)
+            results = mapFileMatches(matches)
+            if selectedIndex >= results.count {
+                selectedIndex = 0
+            }
+            return
+        }
+
+        fileSearchTask = Task.detached(priority: .userInitiated) {
+            let matches = Files.search(entries: snapshot, query: trimmed, limit: 50)
+            guard !Task.isCancelled else { return }
+            await MainActor.run { [weak self] in
+                guard let self,
+                      self.activeRootCommand == .files,
+                      self.fileSearchGeneration == generation
+                else { return }
+                self.results = self.mapFileMatches(matches)
+                if self.selectedIndex >= self.results.count {
+                    self.selectedIndex = 0
+                }
+            }
+        }
+    }
+
+    private func mapFileMatches(_ matches: [(entry: FileEntry, score: Int)]) -> [SearchResult] {
+        matches.map { item in
+            SearchResult(
+                id: "file-\(item.entry.id)",
+                title: item.entry.name,
+                subtitle: item.entry.displayPath,
+                category: .file,
+                symbolName: nil,
+                appIcon: files.icon(for: item.entry),
+                kind: .file(item.entry),
+                score: item.score
+            )
+        }
+    }
+
+    private func buildFilesResults(query trimmed: String) -> [SearchResult] {
+        mapFileMatches(Files.search(entries: files.entries, query: trimmed, limit: 50))
     }
 
     private func buildAppsResults(query trimmed: String) -> [SearchResult] {
