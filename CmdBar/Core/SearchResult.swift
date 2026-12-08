@@ -7,6 +7,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
     case clipboard
     case windows
     case safari
+    case timer
     case settings
 
     var id: String { rawValue }
@@ -18,6 +19,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .clipboard: return "Clipboard"
         case .windows: return "Windows"
         case .safari: return "Safari"
+        case .timer: return "Timer"
         case .settings: return "Settings"
         }
     }
@@ -29,6 +31,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .clipboard: return "Search copied text and files"
         case .windows: return "Switch open windows and snap window layouts"
         case .safari: return "Search open Safari tabs and bookmarks"
+        case .timer: return "Start and manage countdown timers"
         case .settings: return "Configure shortcuts, permissions, and preferences"
         }
     }
@@ -40,6 +43,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .clipboard: return "clipboard"
         case .windows: return "macwindow.on.rectangle"
         case .safari: return "safari"
+        case .timer: return "timer"
         case .settings: return "gearshape"
         }
     }
@@ -51,6 +55,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .clipboard: return "Search clipboard…"
         case .windows: return "Search window layouts…"
         case .safari: return "Search Safari…"
+        case .timer: return "Duration (e.g. 5m, 1h 30m, 5m Tea)…"
         case .settings: return "Search settings…"
         }
     }
@@ -62,6 +67,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .clipboard: return ["clipboard", "clip", "history", "paste", "copy"]
         case .windows: return ["window", "windows", "win", "switcher", "layout", "tile", "snap", "resize"]
         case .safari: return ["safari", "browser", "tabs", "bookmarks", "web"]
+        case .timer: return ["timer", "countdown", "alarm", "clock"]
         case .settings: return ["settings", "preferences", "config", "hotkey", "options"]
         }
     }
@@ -69,6 +75,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
 
 enum ResultCategory: String, CaseIterable {
     case update = "Update"
+    case timer = "Timer"
     case calculator = "Calculator"
     case generator = "Generator"
     case app = "App"
@@ -99,6 +106,8 @@ enum SearchResultKind {
     case openWindow(OpenWindowItem)
     case clipboard(ClipboardEntry)
     case generatorValue(GeneratorPreview)
+    case startTimer(TimerDraft)
+    case activeTimer(TimerItem)
 }
 
 struct SearchResult: Identifiable {
@@ -111,8 +120,12 @@ struct SearchResult: Identifiable {
     let kind: SearchResultKind
     let score: Int
 
-    var isDeletableClipboardEntry: Bool {
-        if case .clipboard = kind { return true }
-        return false
+    var isDeletable: Bool {
+        switch kind {
+        case .clipboard, .activeTimer:
+            return true
+        default:
+            return false
+        }
     }
 }

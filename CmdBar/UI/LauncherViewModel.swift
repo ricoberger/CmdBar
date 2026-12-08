@@ -51,6 +51,7 @@ final class LauncherViewModel {
     let clipboardStore: ClipboardStore
     let clipboardMonitor: ClipboardMonitor
     let updateCheckService: UpdateCheckService
+    let timerManager: TimerManager
 
     private(set) var previousApp: NSRunningApplication?
     private var openWindows: [OpenWindowItem] = []
@@ -65,13 +66,15 @@ final class LauncherViewModel {
         apps: Apps,
         clipboardStore: ClipboardStore,
         clipboardMonitor: ClipboardMonitor,
-        updateCheckService: UpdateCheckService = UpdateCheckService()
+        updateCheckService: UpdateCheckService = UpdateCheckService(),
+        timerManager: TimerManager = TimerManager(enableNotifications: false)
     ) {
         self.settings = settings
         self.apps = apps
         self.clipboardStore = clipboardStore
         self.clipboardMonitor = clipboardMonitor
         self.updateCheckService = updateCheckService
+        self.timerManager = timerManager
         rebuildResults()
     }
 
@@ -137,6 +140,11 @@ final class LauncherViewModel {
                     hints.append(FooterShortcutHint(key: "↩", label: "Copy"))
                 }
                 hints.append(FooterShortcutHint(key: "⌘⌫", label: "Delete"))
+            case .startTimer:
+                hints.append(FooterShortcutHint(key: "↩", label: "Start"))
+            case .activeTimer(let timer):
+                hints.append(FooterShortcutHint(key: "↩", label: timer.isPaused ? "Resume" : "Pause"))
+                hints.append(FooterShortcutHint(key: "⌘⌫", label: "Cancel"))
             }
         }
 
@@ -415,11 +423,31 @@ final class LauncherViewModel {
     }
 
     func deleteSelectedClipboardEntry() {
-        guard let selected = selectedResult,
-              case .clipboard(let entry) = selected.kind
-        else { return }
+        guard let selected = selectedResult else { return }
+        switch selected.kind {
+        case .clipboard(let entry):
+            deleteClipboardEntry(entry)
+        case .activeTimer(let timer):
+            let prevIndex = selectedIndex
+            timerManager.cancelTimer(id: timer.id)
+            rebuildResults()
+            if !results.isEmpty {
+                selectedIndex = min(prevIndex, results.count - 1)
+            }
+        default:
+            break
+        }
+    }
 
-        deleteClipboardEntry(entry)
+    func refreshTimersIfNeeded() {
+        guard activeRootCommand == .timer || (activeRootCommand == nil && query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) else {
+            return
+        }
+        let prevIndex = selectedIndex
+        rebuildResults()
+        if !results.isEmpty {
+            selectedIndex = min(prevIndex, results.count - 1)
+        }
     }
 
     func deleteClipboardEntry(_ entry: ClipboardEntry) {
@@ -513,6 +541,20 @@ final class LauncherViewModel {
         case .updateAvailable(let update):
             onDismiss?()
             NSWorkspace.shared.open(update.releaseURL)
+
+        case .startTimer(let draft):
+            timerManager.startTimer(duration: draft.duration, label: draft.label)
+            let target = previousApp
+            onDismiss?()
+            target?.activate(options: [])
+
+        case .activeTimer(let timer):
+            let prevIndex = selectedIndex
+            timerManager.togglePause(id: timer.id)
+            rebuildResults()
+            if !results.isEmpty {
+                selectedIndex = min(prevIndex, results.count - 1)
+            }
         }
     }
 
@@ -582,6 +624,21 @@ final class LauncherViewModel {
                     appIcon: nil,
                     kind: .updateAvailable(update),
                     score: 20_000
+                )
+            )
+        }
+
+        for (idx, timer) in timerManager.timers.enumerated() {
+            items.append(
+                SearchResult(
+                    id: "timer-\(timer.id.uuidString)",
+                    title: timer.displayTitle,
+                    subtitle: timer.displaySubtitle,
+                    category: .timer,
+                    symbolName: timer.isPaused ? "pause.circle" : "timer",
+                    appIcon: nil,
+                    kind: .activeTimer(timer),
+                    score: 15_000 - idx
                 )
             )
         }
@@ -774,9 +831,88 @@ final class LauncherViewModel {
             return buildWindowsResults(query: trimmed)
         case .safari:
             return buildSafariResults(query: trimmed)
+        case .timer:
+            return buildTimerResults(query: trimmed)
         case .settings:
             return []
         }
+    }
+
+    private func buildTimerResults(query trimmed: String) -> [SearchResult] {
+        var items: [SearchResult] = []
+
+        if !trimmed.isEmpty {
+            if let draft = TimerDraft.parse(trimmed) {
+                items.append(
+                    SearchResult(
+                        id: "timer-start-\(Int(draft.duration))-\(draft.label ?? "")",
+                        title: draft.displayTitle,
+                        subtitle: "Countdown timer",
+                        category: .timer,
+                        symbolName: "timer",
+                        appIcon: nil,
+                        kind: .startTimer(draft),
+                        score: 20_000
+                    )
+                )
+            }
+
+            for timer in timerManager.timers {
+                if let s = FuzzyMatcher.bestScore(
+                    query: trimmed,
+                    primary: timer.displayTitle,
+                    keywords: [timer.label ?? "", timer.isPaused ? "paused" : "running"]
+                ) {
+                    items.append(
+                        SearchResult(
+                            id: "timer-\(timer.id.uuidString)",
+                            title: timer.displayTitle,
+                            subtitle: timer.displaySubtitle,
+                            category: .timer,
+                            symbolName: timer.isPaused ? "pause.circle" : "timer",
+                            appIcon: nil,
+                            kind: .activeTimer(timer),
+                            score: s + 500
+                        )
+                    )
+                }
+            }
+            return items
+        }
+
+        // Empty query: show active timers first, then quick-start presets
+        for (idx, timer) in timerManager.timers.enumerated() {
+            items.append(
+                SearchResult(
+                    id: "timer-\(timer.id.uuidString)",
+                    title: timer.displayTitle,
+                    subtitle: timer.displaySubtitle,
+                    category: .timer,
+                    symbolName: timer.isPaused ? "pause.circle" : "timer",
+                    appIcon: nil,
+                    kind: .activeTimer(timer),
+                    score: 15_000 - idx
+                )
+            )
+        }
+
+        let presets = settings.timerPresets.compactMap { TimerDraft.parse($0) }
+        for (idx, preset) in presets.enumerated() {
+            items.append(
+                SearchResult(
+                    id: "timer-preset-\(idx)-\(Int(preset.duration))-\(preset.label ?? "")",
+                    title: preset.displayTitle,
+                    subtitle: "Quick preset",
+                    category: .timer,
+                    symbolName: "timer",
+                    appIcon: nil,
+                    kind: .startTimer(preset),
+                    score: 10_000 - idx
+                )
+            )
+        }
+
+        return items
     }
 
     private func buildSafariResults(query trimmed: String) -> [SearchResult] {
