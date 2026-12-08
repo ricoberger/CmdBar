@@ -4,21 +4,30 @@ import Observation
 import UniformTypeIdentifiers
 
 nonisolated struct FileEntry: Identifiable, Hashable, Sendable {
-    let id: String
-    let name: String
-    let url: URL
     let displayPath: String
     let isDirectory: Bool
-    let pathExtension: String
-    let lowercasedPathUTF8: [UInt8]
-    let lowercasedNameUTF8: [UInt8]
 
-    static func == (lhs: FileEntry, rhs: FileEntry) -> Bool {
-        lhs.id == rhs.id
+    var id: String { displayPath }
+
+    var name: String {
+        if let idx = displayPath.lastIndex(of: "/") {
+            return String(displayPath[displayPath.index(after: idx)...])
+        }
+        return displayPath
     }
 
-    func hash(into hasher: inout Hasher) {
-        hasher.combine(id)
+    var url: URL {
+        let expanded = (displayPath as NSString).expandingTildeInPath
+        return URL(fileURLWithPath: expanded, isDirectory: isDirectory)
+    }
+
+    var pathExtension: String {
+        guard !isDirectory else { return "" }
+        let fileName = name
+        guard let dot = fileName.lastIndex(of: "."), dot != fileName.startIndex else {
+            return ""
+        }
+        return String(fileName[fileName.index(after: dot)...]).lowercased()
     }
 }
 
@@ -146,19 +155,7 @@ final class Files {
 
         for entry in entries {
             if Task.isCancelled { return [] }
-            var totalScore = 0
-            var matchedAll = true
-
-            for token in tokenBytes {
-                guard let pathScore = fuzzyScoreUTF8(query: token, candidate: entry.lowercasedPathUTF8) else {
-                    matchedAll = false
-                    break
-                }
-                let nameBonus = fuzzyScoreUTF8(query: token, candidate: entry.lowercasedNameUTF8).map { $0 / 2 + 40 } ?? 0
-                totalScore += pathScore + nameBonus
-            }
-
-            if matchedAll {
+            if let totalScore = scoreEntry(entry, tokens: tokenBytes) {
                 scored.append((entry: entry, score: totalScore))
             }
         }
@@ -171,9 +168,45 @@ final class Files {
         return Array(scored.prefix(limit))
     }
 
-    nonisolated private static func fuzzyScoreUTF8(query: [UInt8], candidate: [UInt8]) -> Int? {
+    nonisolated private static func scoreEntry(_ entry: FileEntry, tokens: [[UInt8]]) -> Int? {
+        var path = entry.displayPath
+        if let score = path.withUTF8({ buffer -> Int? in
+            scoreBuffer(buffer, tokens: tokens)
+        }) {
+            return score
+        }
+        return nil
+    }
+
+    nonisolated private static func scoreBuffer(_ buffer: UnsafeBufferPointer<UInt8>, tokens: [[UInt8]]) -> Int? {
+        let count = buffer.count
+        var nameStart = 0
+        for i in stride(from: count - 1, through: 0, by: -1) {
+            if buffer[i] == 47 { // '/'
+                nameStart = i + 1
+                break
+            }
+        }
+
+        var totalScore = 0
+        for token in tokens {
+            guard let pathScore = fuzzyScoreUTF8(query: token, buffer: buffer, start: 0, end: count) else {
+                return nil
+            }
+            let nameBonus = fuzzyScoreUTF8(query: token, buffer: buffer, start: nameStart, end: count).map { $0 / 2 + 40 } ?? 0
+            totalScore += pathScore + nameBonus
+        }
+        return totalScore
+    }
+
+    nonisolated private static func fuzzyScoreUTF8(
+        query: [UInt8],
+        buffer: UnsafeBufferPointer<UInt8>,
+        start: Int,
+        end: Int
+    ) -> Int? {
         let qCount = query.count
-        let cCount = candidate.count
+        let cCount = end - start
         guard qCount > 0, qCount <= cCount else { return nil }
 
         var qIdx = 0
@@ -182,29 +215,31 @@ final class Files {
         var lastMatchIndex = -2
         var firstMatchIndex = -1
 
-        for cIdx in 0..<cCount {
-            if candidate[cIdx] == query[qIdx] {
-                if firstMatchIndex == -1 { firstMatchIndex = cIdx }
+        for offset in 0..<cCount {
+            let raw = buffer[start + offset]
+            let lower = (raw >= 65 && raw <= 90) ? (raw | 0x20) : raw
+            if lower == query[qIdx] {
+                if firstMatchIndex == -1 { firstMatchIndex = offset }
                 score += 10
 
-                if cIdx == lastMatchIndex + 1 {
+                if offset == lastMatchIndex + 1 {
                     consecutive += 1
                     score += 8 * consecutive
                 } else {
                     consecutive = 0
                 }
 
-                if cIdx == 0 {
+                if offset == 0 {
                     score += 20
                 } else {
-                    let prev = candidate[cIdx - 1]
+                    let prev = buffer[start + offset - 1]
                     // '/', ' ', '-', '_', '.'
                     if prev == 47 || prev == 32 || prev == 45 || prev == 95 || prev == 46 {
                         score += 15
                     }
                 }
 
-                lastMatchIndex = cIdx
+                lastMatchIndex = offset
                 qIdx += 1
                 if qIdx == qCount {
                     break
@@ -246,43 +281,43 @@ final class Files {
                 continue
             }
 
-            for case let fileURL as URL in enumerator {
-                let name = fileURL.lastPathComponent
-                let resourceValues = try? fileURL.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
-                let isDir = resourceValues?.isDirectory == true
-                let isPackage = resourceValues?.isPackage == true
-
-                if matchesExclusion(name: name, exclusions: normalizedExclusions) {
-                    if isDir {
-                        enumerator.skipDescendants()
+            while true {
+                let hasMore: Bool = autoreleasepool {
+                    guard let fileURL = enumerator.nextObject() as? URL else {
+                        return false
                     }
-                    continue
+                    let name = fileURL.lastPathComponent
+                    let resourceValues = try? fileURL.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
+                    let isDir = resourceValues?.isDirectory == true
+                    let isPackage = resourceValues?.isPackage == true
+
+                    if matchesExclusion(name: name, exclusions: normalizedExclusions) {
+                        if isDir {
+                            enumerator.skipDescendants()
+                        }
+                        return true
+                    }
+
+                    let standardizedPath = fileURL.standardizedFileURL.path
+                    let displayPath: String
+                    if standardizedPath.hasPrefix(homePath) {
+                        displayPath = "~" + standardizedPath.dropFirst(homePath.count)
+                    } else {
+                        displayPath = standardizedPath
+                    }
+
+                    if !seenPaths.contains(displayPath) {
+                        seenPaths.insert(displayPath)
+                        results.append(
+                            FileEntry(
+                                displayPath: displayPath,
+                                isDirectory: isDir && !isPackage
+                            )
+                        )
+                    }
+                    return true
                 }
-
-                let standardizedPath = fileURL.standardizedFileURL.path
-                guard !seenPaths.contains(standardizedPath) else { continue }
-                seenPaths.insert(standardizedPath)
-
-                let displayPath: String
-                if standardizedPath.hasPrefix(homePath) {
-                    displayPath = "~" + standardizedPath.dropFirst(homePath.count)
-                } else {
-                    displayPath = standardizedPath
-                }
-
-                let isFolder = isDir && !isPackage
-                results.append(
-                    FileEntry(
-                        id: standardizedPath,
-                        name: name,
-                        url: fileURL.standardizedFileURL,
-                        displayPath: displayPath,
-                        isDirectory: isFolder,
-                        pathExtension: isFolder ? "" : fileURL.pathExtension.lowercased(),
-                        lowercasedPathUTF8: Array(displayPath.lowercased().utf8),
-                        lowercasedNameUTF8: Array(name.lowercased().utf8)
-                    )
-                )
+                if !hasMore { break }
             }
         }
 
