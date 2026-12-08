@@ -193,7 +193,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 || (viewModel.activeRootCommand == rootCommand
                     && viewModel.windowSwitcherOnly == windowSwitcherOnly
                     && viewModel.activeSafariSubcommand == safariSubcommand) {
-                hideLauncher()
+                hideLauncher(restorePreviousApp: true)
                 return
             }
         }
@@ -231,9 +231,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         installKeyMonitor()
     }
 
-    private func hideLauncher() {
+    private func hideLauncher(restorePreviousApp: Bool = false) {
         removeKeyMonitor()
         panel?.orderOut(nil)
+        if restorePreviousApp {
+            viewModel.previousApp?.activate(options: [])
+        }
     }
 
     // MARK: - Keyboard Navigation
@@ -252,7 +255,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 } else if !self.viewModel.query.isEmpty {
                     self.viewModel.query = ""
                 } else {
-                    self.hideLauncher()
+                    self.hideLauncher(restorePreviousApp: true)
                 }
                 return nil
 
