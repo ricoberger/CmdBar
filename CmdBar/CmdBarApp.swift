@@ -1,6 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 import SwiftUI
+import UserNotifications
 
 @main
 struct CmdBarApp: App {
@@ -13,7 +14,7 @@ struct CmdBarApp: App {
     }
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     private var statusItem: NSStatusItem?
     private var panel: FloatingPanel?
     private var settingsWindow: NSWindow?
@@ -21,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private let settings = SettingsStore()
     private let updateCheckService = UpdateCheckService()
+    private let timerManager = TimerManager()
     private var apps: Apps!
     private var clipboardStore: ClipboardStore!
     private var clipboardMonitor: ClipboardMonitor!
@@ -34,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         static let openWindowSwitcher: UInt32 = 4
         static let openSafariTabs: UInt32 = 5
         static let openSafariBookmarks: UInt32 = 6
+        static let openTimer: UInt32 = 7
         static let windowLayoutBase: UInt32 = 100
     }
 
@@ -50,7 +53,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             apps: apps,
             clipboardStore: clipboardStore,
             clipboardMonitor: clipboardMonitor,
-            updateCheckService: updateCheckService
+            updateCheckService: updateCheckService,
+            timerManager: timerManager
         )
         viewModel.onDismiss = { [weak self] in
             self?.hideLauncher()
@@ -59,8 +63,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.openSettings()
         }
 
+        UNUserNotificationCenter.current().delegate = self
+
         setupStatusBar()
         setupPanel()
+
+        timerManager.onTick = { [weak self] in
+            guard let self else { return }
+            self.updateStatusBarTimerTitle()
+            if self.panel?.isVisible == true {
+                self.viewModel.refreshTimersIfNeeded()
+            }
+        }
 
         hotkeyManager = GlobalHotkeyManager()
         registerHotkeys()
@@ -71,14 +85,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settings.onAppSearchPathsChanged = { [weak self] newPaths in
             self?.apps.updateSearchPaths(newPaths)
         }
+        settings.onTimerDisplayChanged = { [weak self] in
+            self?.updateStatusBarTimerTitle()
+        }
 
         updateCheckService.checkForUpdate()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        timerManager.stop()
         clipboardMonitor?.stop()
         hotkeyManager?.unregisterAll()
         removeKeyMonitor()
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        completionHandler([.banner, .sound])
     }
 
     private func registerHotkeys() {
@@ -115,6 +141,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let safariBookmarksHotkey = settings.safariBookmarksHotkey {
             hotkeyManager.register(id: HotkeyID.openSafariBookmarks, hotkey: safariBookmarksHotkey) { [weak self] in
                 self?.toggleLauncher(rootCommand: .safari, safariSubcommand: .bookmarks)
+            }
+        }
+
+        if let timerHotkey = settings.timerHotkey {
+            hotkeyManager.register(id: HotkeyID.openTimer, hotkey: timerHotkey) { [weak self] in
+                self?.toggleLauncher(rootCommand: .timer)
             }
         }
 
@@ -162,6 +194,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         item.menu = menu
         self.statusItem = item
+        updateStatusBarTimerTitle()
+    }
+
+    private func updateStatusBarTimerTitle() {
+        guard let button = statusItem?.button else { return }
+        if settings.showTimerInMenuBar, let active = timerManager.shortestActiveTimer {
+            let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+            button.attributedTitle = NSAttributedString(
+                string: " \(active.formattedRemaining)",
+                attributes: [.font: font]
+            )
+        } else {
+            button.title = ""
+        }
     }
 
     @objc private func menuOpenLauncher() {
@@ -285,7 +331,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return nil
 
             case kVK_Delete where mods.contains(.command) || mods.contains(.control):
-                if self.viewModel.selectedResult?.isDeletableClipboardEntry == true {
+                if self.viewModel.selectedResult?.isDeletable == true {
                     self.viewModel.deleteSelectedClipboardEntry()
                     return nil
                 }

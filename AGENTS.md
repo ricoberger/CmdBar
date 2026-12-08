@@ -5,12 +5,13 @@
 **CmdBar** is a lightweight, native macOS Spotlight / Raycast / Alfred replacement built with Swift, SwiftUI, and AppKit (zero third-party dependencies).
 
 Core features:
-- **Root Navigation & Unified Search**: Floating `NSPanel` toggled via a global hotkey (default `⌘Space`). Opening with an empty query shows only the root commands (**Apps**, **Generator**, **Clipboard**, **Windows**, **Safari**, **Settings**). Searching from root searches root commands, subcommands, apps, window layouts, and inline calculator expressions while excluding individual clipboard entries, open windows, and Safari tabs/bookmarks. Pressing `⎋` inside a sub-view navigates back one level; `⌫` only deletes text.
+- **Root Navigation & Unified Search**: Floating `NSPanel` toggled via a global hotkey (default `⌘Space`). Opening with an empty query shows only the root commands (**Apps**, **Generator**, **Clipboard**, **Windows**, **Safari**, **Timer**, **Settings**), plus any active timers or available update at the top. Searching from root searches root commands, subcommands, apps, window layouts, and inline calculator expressions while excluding individual clipboard entries, open windows, and Safari tabs/bookmarks. Pressing `⎋` inside a sub-view navigates back one level; `⌫` only deletes text.
 - **Apps**: Scans configurable application directories (defaulting to `/Applications`, `/System/Applications`, `/System/Applications/Utilities`, `/System/Library/CoreServices/Applications`, and `~/Applications`), with optional direct global shortcut and index refresh in **Settings → Apps**.
 - **Generator**: Cryptographically secure (`SecRandomCopyBytes` with rejection sampling) subcommands (**Generator: String**, **Generator: PIN**, **Generator: UUID**, **Generator: Hex**). Selecting a subcommand shows the generated value as a standard search result; numeric-only input adjusts length live for String, PIN, and Hex (`1–256`), while UUID disables input. Default lengths (String `32`, PIN `6`, Hex `32`) and character sets are configurable in **Settings → Generator**.
 - **Clipboard**: SQLite-backed (`~/Library/Application Support/CmdBar/clipboard.sqlite`), text and copied file URLs, 30-day default retention, deduplication, manual deletion (`⌘⌫` / `⌃⌫`), auto-paste, and optional direct global shortcut in **Settings → Clipboard**.
 - **Windows**: Positioning/sizing layouts (halves, horizontal/vertical thirds, two-thirds, maximize, center with configurable width/height % defaulting to `65% × 75%`), per-layout global shortcuts, and **Window: Switch** (open window search/focus via Accessibility `AXUIElement`, with its own optional global shortcut).
 - **Safari**: **Safari: Tabs** (lists and focuses open Safari tabs via AppleScript / Automation) and **Safari: Bookmarks** (reads `~/Library/Safari/Bookmarks.plist` via Full Disk Access and opens in Safari), both with optional direct global shortcuts in **Settings → Safari**.
+- **Timer**: Built-in countdown timers (`5m`, `1h 30m`, `90s`, `1:30`, `5m Tea`, or quick presets) with live remaining time in the menu bar next to `⌘`, active timer controls in both the **Timer** view and root overview (`↩` Pause/Resume, `⌘⌫` Cancel), optional direct global shortcut in **Settings → Timer**, and macOS notification + sound on completion.
 - **Calculator**: Inline pure-Swift recursive-descent math parser in root search (`+`, `-`, `*`/`×`, `/`/`÷`, `^`, parentheses, implicit multiplication, percentages like `15% of 200` and `200 * 15%`, constants `pi`/`e`, and functions `sqrt`, `abs`, `round`, `floor`, `ceil`, `sin`, `cos`, `tan`, `log`, `ln`). Pressing `↩` copies and auto-pastes into the previous app when **Auto-paste on Enter** is enabled (`⌘↩` copies only).
 
 ## Repository Layout
@@ -31,6 +32,7 @@ CmdBar/
 │   ├── Clipboard.swift             # SQLite store + NSPasteboard monitor + Cmd+V auto-paste
 │   ├── Generator.swift             # Secure Generator & GeneratorSubcommand (String, PIN, UUID, Hex)
 │   ├── Safari.swift                # AppleScript Safari tab listing/focus + Bookmarks.plist parser
+│   ├── Timer.swift                 # Countdown TimerManager, duration parser, notifications & sound
 │   └── Windows.swift               # AXUIElement layouts, geometry helpers, open window search
 └── UI/
     ├── FloatingPanel.swift         # Borderless non-activating NSPanel over full-screen spaces

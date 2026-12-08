@@ -9,6 +9,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
     case clipboard
     case windows
     case safari
+    case timer
 
     var id: String { rawValue }
 
@@ -20,6 +21,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .clipboard: return "Clipboard"
         case .windows: return "Windows"
         case .safari: return "Safari"
+        case .timer: return "Timer"
         }
     }
 
@@ -31,6 +33,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .clipboard: return "clipboard"
         case .windows: return "macwindow.on.rectangle"
         case .safari: return "safari"
+        case .timer: return "timer"
         }
     }
 
@@ -42,6 +45,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .clipboard: return ["clipboard", "history", "retention", "database", "clear", "days", "shortcut", "hotkey"]
         case .windows: return ["window", "windows", "switch", "switcher", "layout", "tile", "snap", "center", "width", "height", "half", "third", "maximize", "shortcut", "hotkey"]
         case .safari: return ["safari", "tabs", "bookmarks", "browser", "shortcut", "hotkey"]
+        case .timer: return ["timer", "countdown", "alarm", "clock", "presets", "menu bar", "shortcut", "hotkey"]
         }
     }
 }
@@ -55,6 +59,7 @@ struct SettingsView: View {
     @State private var selectedSection: SettingsSection? = .general
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var searchText: String = ""
+    @State private var newTimerPreset: String = ""
     @State private var sampleString: String = ""
     @State private var launchAtLogin: Bool = SMAppService.mainApp.status == .enabled
     @State private var accessibilityGranted: Bool = Windows.isAccessibilityTrusted()
@@ -120,7 +125,80 @@ struct SettingsView: View {
             windowsPane
         case .safari:
             safariPane
+        case .timer:
+            timerPane
         }
+    }
+
+    private var timerPane: some View {
+        Form {
+            Section {
+                LabeledContent("Toggle Timer") {
+                    OptionalHotkeyRecorderView(hotkey: $settings.timerHotkey)
+                }
+
+                Toggle("Show countdown in menu bar", isOn: $settings.showTimerInMenuBar)
+            }
+
+            Section("Quick Presets") {
+                ForEach(settings.timerPresets, id: \.self) { preset in
+                    HStack {
+                        Image(systemName: "timer")
+                            .foregroundStyle(.secondary)
+                        Text(preset)
+                        Spacer()
+                        Button {
+                            settings.timerPresets.removeAll { $0 == preset }
+                        } label: {
+                            Image(systemName: "minus.circle")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Remove preset")
+                    }
+                }
+
+                HStack(alignment: .center, spacing: 8) {
+                    TextField(
+                        "",
+                        text: $newTimerPreset,
+                        prompt: Text("e.g. 5m, 1h 30m, 25m Focus")
+                    )
+                    .labelsHidden()
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit {
+                        addTimerPreset()
+                    }
+
+                    Button("Add") {
+                        addTimerPreset()
+                    }
+                    .disabled(canAddTimerPreset == false)
+
+                    if settings.timerPresets != SettingsStore.defaultTimerPresets {
+                        Button("Reset") {
+                            settings.timerPresets = SettingsStore.defaultTimerPresets
+                        }
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private var canAddTimerPreset: Bool {
+        let trimmed = newTimerPreset.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, TimerDraft.parse(trimmed) != nil else { return false }
+        return !settings.timerPresets.contains(trimmed)
+    }
+
+    private func addTimerPreset() {
+        let trimmed = newTimerPreset.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, TimerDraft.parse(trimmed) != nil else { return }
+        if !settings.timerPresets.contains(trimmed) {
+            settings.timerPresets.append(trimmed)
+        }
+        newTimerPreset = ""
     }
 
     private var safariPane: some View {

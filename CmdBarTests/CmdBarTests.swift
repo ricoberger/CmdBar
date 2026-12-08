@@ -238,15 +238,16 @@ struct CmdBarTests {
             clipboardMonitor: clipboardMonitor
         )
 
-        // Root overview shows exactly the 6 root commands
+        // Root overview shows exactly the 7 root commands
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 6)
+        #expect(vm.results.count == 7)
         #expect(vm.results.map(\.title) == [
             "Apps",
             "Generator",
             "Clipboard",
             "Windows",
             "Safari",
+            "Timer",
             "Settings",
         ])
 
@@ -265,10 +266,10 @@ struct CmdBarTests {
         #expect(vm.results.count == 1)
         #expect(vm.results[0].category == .clipboard)
 
-        // Exiting returns to the 6 root commands
+        // Exiting returns to the 7 root commands
         vm.exitToRoot()
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 6)
+        #expect(vm.results.count == 7)
     }
 
     // MARK: - Apps Settings & Custom Search Paths
@@ -692,5 +693,88 @@ struct CmdBarTests {
 
         vm.query = "update"
         #expect(vm.results.first?.category == .update)
+    }
+
+    // MARK: - Timer
+
+    @Test func timerDraftParsesDurationsAndLabels() {
+        #expect(TimerDraft.parse("5m") == TimerDraft(duration: 300, label: nil))
+        #expect(TimerDraft.parse("90s") == TimerDraft(duration: 90, label: nil))
+        #expect(TimerDraft.parse("1h 30m") == TimerDraft(duration: 5400, label: nil))
+        #expect(TimerDraft.parse("1h30m15s") == TimerDraft(duration: 5415, label: nil))
+        #expect(TimerDraft.parse("5m Tea") == TimerDraft(duration: 300, label: "Tea"))
+        #expect(TimerDraft.parse("1:30") == TimerDraft(duration: 90, label: nil))
+        #expect(TimerDraft.parse("1:05:30 Deploy") == TimerDraft(duration: 3930, label: "Deploy"))
+        #expect(TimerDraft.parse("10") == TimerDraft(duration: 600, label: nil))
+        #expect(TimerDraft.parse("10 Standup") == TimerDraft(duration: 600, label: "Standup"))
+        #expect(TimerDraft.parse("hello") == nil)
+        #expect(TimerDraft.parse("0m") == nil)
+    }
+
+    @Test func timerViewStartsPausesCancelsAndShowsInRootOverview() throws {
+        let suiteName = "cmdbar.tests.timer.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        let apps = Apps(searchPaths: [])
+        let clipboardStore = ClipboardStore(databasePath: ":memory:")
+        let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
+        let timerManager = TimerManager(enableNotifications: false)
+        defer { timerManager.stop() }
+
+        let vm = LauncherViewModel(
+            settings: settings,
+            apps: apps,
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor,
+            timerManager: timerManager
+        )
+
+        // Enter Timer view: configured presets shown when empty
+        vm.enterRootCommand(.timer)
+        #expect(vm.results.count == SettingsStore.defaultTimerPresets.count)
+        #expect(vm.footerHints == [
+            FooterShortcutHint(key: "↩", label: "Start"),
+            FooterShortcutHint(key: "⎋", label: "Back"),
+        ])
+
+        // Custom presets & menu bar toggle persist
+        settings.showTimerInMenuBar = false
+        settings.timerPresets = ["2m Tea", "45m Focus"]
+        let reloaded = SettingsStore(defaults: defaults)
+        #expect(reloaded.showTimerInMenuBar == false)
+        #expect(reloaded.timerPresets == ["2m Tea", "45m Focus"])
+        vm.rebuildResults()
+        #expect(vm.results.map(\.title) == [
+            "Start Timer: 02:00 — Tea",
+            "Start Timer: 45:00 — Focus",
+        ])
+
+        // Type custom duration + label and start it
+        vm.query = "5m Tea"
+        #expect(vm.results.first?.title == "Start Timer: 05:00 — Tea")
+        vm.executeSelected()
+        #expect(timerManager.timers.count == 1)
+        #expect(timerManager.timers.first?.label == "Tea")
+
+        // Active timer appears at top of root overview with Pause / Cancel hints
+        vm.exitToRoot()
+        #expect(vm.results.first?.category == .timer)
+        #expect(vm.footerHints == [
+            FooterShortcutHint(key: "↩", label: "Pause"),
+            FooterShortcutHint(key: "⌘⌫", label: "Cancel"),
+            FooterShortcutHint(key: "⎋", label: "Close"),
+        ])
+
+        // Pause via Enter toggles to Resume
+        vm.executeSelected()
+        #expect(timerManager.timers.first?.isPaused == true)
+        #expect(vm.footerHints.first == FooterShortcutHint(key: "↩", label: "Resume"))
+
+        // Cancel via Cmd+Backspace removes timer
+        vm.deleteSelectedClipboardEntry()
+        #expect(timerManager.timers.isEmpty)
+        #expect(vm.results.first?.category == .command)
     }
 }

@@ -29,6 +29,10 @@ dependencies.
 - **Safari**: Search and focus open Safari tabs (**Safari: Tabs**) and search
   and open bookmarks from `~/Library/Safari/Bookmarks.plist` (**Safari:
   Bookmarks**), each with an optional direct toggle shortcut
+- **Timer**: Built-in countdown timers (`5m`, `1h 30m`, `90s`, `5m Tea`, or
+  quick presets) with a live countdown in the menu bar, pause/resume/cancel
+  controls in CmdBar, an optional direct toggle shortcut, and a macOS
+  notification + sound when finished
 - **Calculator**: Inline math evaluator in root search supporting arithmetic
   (`+`, `-`, `*`/`×`, `/`/`÷`, `^`), parentheses, implicit multiplication,
   percentages (`15% of 200`, `200 * 15%`), constants (`pi`/`π`, `e`), and

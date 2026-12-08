@@ -173,6 +173,21 @@ final class SettingsStore {
         didSet { saveOptionalCodable(safariBookmarksHotkey, forKey: Keys.safariBookmarksHotkey); onHotkeysChanged?() }
     }
 
+    var timerHotkey: HotkeyCombo? {
+        didSet { saveOptionalCodable(timerHotkey, forKey: Keys.timerHotkey); onHotkeysChanged?() }
+    }
+
+    var showTimerInMenuBar: Bool {
+        didSet {
+            defaults.set(showTimerInMenuBar, forKey: Keys.showTimerInMenuBar)
+            onTimerDisplayChanged?()
+        }
+    }
+
+    var timerPresets: [String] {
+        didSet { defaults.set(timerPresets, forKey: Keys.timerPresets) }
+    }
+
     var windowLayoutHotkeys: [String: HotkeyCombo] {
         didSet { saveCodable(windowLayoutHotkeys, forKey: Keys.windowLayoutHotkeys); onHotkeysChanged?() }
     }
@@ -206,6 +221,9 @@ final class SettingsStore {
 
     var onHotkeysChanged: (() -> Void)?
     var onAppSearchPathsChanged: (([String]) -> Void)?
+    var onTimerDisplayChanged: (() -> Void)?
+
+    static let defaultTimerPresets: [String] = ["30m", "1h", "1h 30m"]
 
     static var defaultAppSearchPaths: [String] {
         [
@@ -224,6 +242,9 @@ final class SettingsStore {
         static let windowSwitcherHotkey = "cmdbar.windowSwitcherHotkey"
         static let safariTabsHotkey = "cmdbar.safariTabsHotkey"
         static let safariBookmarksHotkey = "cmdbar.safariBookmarksHotkey"
+        static let timerHotkey = "cmdbar.timerHotkey"
+        static let showTimerInMenuBar = "cmdbar.showTimerInMenuBar"
+        static let timerPresets = "cmdbar.timerPresets"
         static let windowLayoutHotkeys = "cmdbar.windowLayoutHotkeys"
         static let windowCenterWidthPercent = "cmdbar.windowCenterWidthPercent"
         static let windowCenterHeightPercent = "cmdbar.windowCenterHeightPercent"
@@ -241,6 +262,13 @@ final class SettingsStore {
         self.windowSwitcherHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.windowSwitcherHotkey)
         self.safariTabsHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.safariTabsHotkey)
         self.safariBookmarksHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.safariBookmarksHotkey)
+        self.timerHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.timerHotkey)
+        if defaults.object(forKey: Keys.showTimerInMenuBar) != nil {
+            self.showTimerInMenuBar = defaults.bool(forKey: Keys.showTimerInMenuBar)
+        } else {
+            self.showTimerInMenuBar = true
+        }
+        self.timerPresets = defaults.stringArray(forKey: Keys.timerPresets) ?? Self.defaultTimerPresets
         self.windowLayoutHotkeys = Self.loadCodable([String: HotkeyCombo].self, from: defaults, forKey: Keys.windowLayoutHotkeys) ?? [:]
 
         let storedCenterW = defaults.integer(forKey: Keys.windowCenterWidthPercent)
