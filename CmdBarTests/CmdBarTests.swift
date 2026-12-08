@@ -108,9 +108,9 @@ struct CmdBarTests {
             return true
         })
 
-        // Entering Generator shows the 4 subcommands
+        // Entering Generator shows the 5 subcommands
         vm.enterRootCommand(.generator)
-        #expect(vm.results.map(\.title) == ["Generator: String", "Generator: PIN", "Generator: UUID", "Generator: Hex"])
+        #expect(vm.results.map(\.title) == ["Generator: String", "Generator: PIN", "Generator: UUID", "Generator: Hex", "Generator: Lorem Ipsum"])
 
         // Selecting Hex shows preview with default length 32 and strips non-numeric input
         vm.enterGeneratorSubcommand(.hex)
@@ -810,5 +810,60 @@ struct CmdBarTests {
         vm.deleteSelectedClipboardEntry()
         #expect(timerManager.timers.isEmpty)
         #expect(vm.results.first?.category == .command)
+    }
+
+    // MARK: - Lorem Ipsum Generator
+
+    @Test func loremIpsumGeneratesExactWordCountAndClampsBounds() {
+        let single = Generator.generateLoremIpsum(words: 1)
+        #expect(single == "Lorem.")
+
+        let eight = Generator.generateLoremIpsum(words: 8)
+        #expect(eight == "Lorem ipsum dolor sit amet, consetetur sadipscing elitr.")
+
+        let fifty = Generator.generateLoremIpsum(words: 50)
+        #expect(fifty.split(separator: " ").count == 50)
+        #expect(fifty == Generator.generateLoremIpsum(words: 50))
+        #expect(fifty.hasPrefix("Lorem ipsum dolor sit amet, consetetur sadipscing elitr,"))
+        #expect(fifty.hasSuffix("."))
+
+        let clampedMin = Generator.generateLoremIpsum(words: 0)
+        #expect(clampedMin.split(separator: " ").count == 1)
+
+        let clampedMax = Generator.generateLoremIpsum(words: 5000)
+        #expect(clampedMax.split(separator: " ").count == Generator.maxLoremWords)
+    }
+
+    @Test @MainActor func loremIpsumSubcommandUsesWordCountAndPersistsSetting() throws {
+        let suiteName = "cmdbar.tests.lorem.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        settings.generatorOptions.loremWords = 25
+        let reloaded = SettingsStore(defaults: defaults)
+        #expect(reloaded.generatorOptions.loremWords == 25)
+
+        let clipboardStore = ClipboardStore(databasePath: ":memory:")
+        let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: reloaded)
+        let vm = LauncherViewModel(
+            settings: reloaded,
+            apps: Apps(searchPaths: []),
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor
+        )
+
+        vm.enterGeneratorSubcommand(.lorem)
+        #expect(vm.searchPlaceholder == "Words…")
+        #expect(vm.activeGeneratorPreview?.value.split(separator: " ").count == 25)
+        #expect(vm.activeGeneratorPreview?.label == "Generator: Lorem Ipsum (25 words)")
+        #expect(vm.footerHints == [
+            FooterShortcutHint(key: "↩", label: "Copy"),
+            FooterShortcutHint(key: "⎋", label: "Back"),
+        ])
+
+        vm.query = "12"
+        #expect(vm.activeGeneratorPreview?.value.split(separator: " ").count == 12)
+        #expect(vm.activeGeneratorPreview?.label == "Generator: Lorem Ipsum (12 words)")
     }
 }

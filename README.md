@@ -14,9 +14,10 @@ dependencies.
   (`↑`/`↓`, `⌃N`/`⌃P`, `↩`, `⌘↩`, `⌘⌫`/`⌃⌫`, `⌘R`, `⌘,`, `⎋`)
 - **Apps**: Fuzzy search and launch installed applications from configurable
   search paths, with an optional direct toggle shortcut and manual index refresh
-- **Generator**: Cryptographically secure random string, PIN, UUID v4, and hex
-  generator (`SecRandomCopyBytes` with rejection sampling), configurable default
-  lengths and character sets, inline numeric length override, and `⌘R`
+- **Generator**: Cryptographically secure random string, PIN, UUID v4, hex, and
+  Lorem Ipsum (by word count) generator (`SecRandomCopyBytes` with rejection
+  sampling), configurable default lengths/word count and character sets, inline
+  numeric length/word-count override, and `⌘R`
   regeneration
 - **Clipboard**: SQLite-backed history of copied text and file URLs with
   configurable retention (default 30 days), deduplication, privacy filtering for

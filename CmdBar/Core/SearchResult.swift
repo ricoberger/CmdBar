@@ -27,7 +27,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
     var subtitle: String {
         switch self {
         case .apps: return "Browse and launch installed applications"
-        case .generator: return "Generate random strings, PINs, UUIDs, and hex"
+        case .generator: return "Generate random strings, PINs, UUIDs, hex, and Lorem Ipsum"
         case .clipboard: return "Search copied text and files"
         case .windows: return "Switch open windows and snap window layouts"
         case .safari: return "Search open Safari tabs, bookmarks, and Reading List"
@@ -63,7 +63,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
     var keywords: [String] {
         switch self {
         case .apps: return ["apps", "applications", "launcher"]
-        case .generator: return ["generator", "generate", "random", "string", "password", "pw", "uuid", "hex", "pin"]
+        case .generator: return ["generator", "generate", "random", "string", "password", "pw", "uuid", "hex", "pin", "lorem", "ipsum"]
         case .clipboard: return ["clipboard", "clip", "history", "paste", "copy"]
         case .windows: return ["window", "windows", "win", "switcher", "layout", "tile", "snap", "resize"]
         case .safari: return ["safari", "browser", "tabs", "bookmarks", "reading", "web"]
