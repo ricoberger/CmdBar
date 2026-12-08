@@ -86,3 +86,26 @@ rm -rf .bundle
 xcodebuild build -project CmdBar.xcodeproj -scheme CmdBar -configuration Debug -resultBundlePath .bundle
 xcode-build-server config -project CmdBar.xcodeproj -scheme CmdBar
 ```
+
+### Permissions not recognized after switching between Xcode and release builds
+
+Xcode debug builds (`Apple Development`) and release builds
+(`Developer ID Application`) share the same bundle identifier
+(`de.ricoberger.CmdBar`) but use different signing identities. macOS binds
+Accessibility, Full Disk Access, and Automation grants to the app's code
+signature, so System Settings may show **CmdBar** enabled while the newly
+installed build is still denied access.
+
+Toggling the switches off and on is not enough — either remove **CmdBar** with
+the `−` button in **System Settings → Privacy & Security** and re-add
+`/Applications/CmdBar.app`, or reset all TCC entries and relaunch:
+
+```bash
+tccutil reset All de.ricoberger.CmdBar
+```
+
+Note that macOS never prompts or auto-adds apps for **Full Disk Access** —
+after resetting, drag the CmdBar app icon shown next to **Full Disk Access** in
+**Settings → General → Permissions** directly into **System Settings → Privacy &
+Security → Full Disk Access** (or click `+` and select the running `CmdBar.app`
+bundle).

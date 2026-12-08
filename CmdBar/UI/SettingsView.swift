@@ -75,7 +75,7 @@ struct SettingsView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .navigationTitle((selectedSection ?? .general).title)
         }
-        .frame(minWidth: 640, minHeight: 420)
+        .frame(minWidth: 740, minHeight: 420)
         .onAppear {
             refreshSample()
             accessibilityGranted = Windows.isAccessibilityTrusted()
@@ -297,6 +297,9 @@ struct SettingsView: View {
             Section("Permissions") {
                 LabeledContent("Accessibility") {
                     HStack(spacing: 8) {
+                        if !accessibilityGranted {
+                            draggableAppIcon(help: "Drag CmdBar into System Settings → Accessibility")
+                        }
                         Image(systemName: accessibilityGranted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                             .foregroundStyle(accessibilityGranted ? .green : .orange)
                         Text(accessibilityGranted ? "Granted" : "Not Granted")
@@ -312,6 +315,9 @@ struct SettingsView: View {
 
                 LabeledContent("Full Disk Access") {
                     HStack(spacing: 8) {
+                        if !fullDiskAccessGranted {
+                            draggableAppIcon(help: "Drag CmdBar into System Settings → Full Disk Access")
+                        }
                         Image(systemName: fullDiskAccessGranted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                             .foregroundStyle(fullDiskAccessGranted ? .green : .orange)
                         Text(fullDiskAccessGranted ? "Granted" : "Not Granted")
@@ -327,6 +333,17 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    private func draggableAppIcon(help: String) -> some View {
+        Image(nsImage: NSApp.applicationIconImage)
+            .resizable()
+            .aspectRatio(contentMode: .fit)
+            .frame(width: 22, height: 22)
+            .onDrag {
+                NSItemProvider(object: Bundle.main.bundleURL as NSURL)
+            }
+            .help(help)
     }
 
     private var generatorPane: some View {
