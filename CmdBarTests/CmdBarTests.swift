@@ -110,7 +110,7 @@ struct CmdBarTests {
 
         // Entering Generator shows the 4 subcommands
         vm.enterRootCommand(.generator)
-        #expect(vm.results.map(\.title) == ["Generate String", "Generate PIN", "Generate UUID", "Generate Hex"])
+        #expect(vm.results.map(\.title) == ["Generator: String", "Generator: PIN", "Generator: UUID", "Generator: Hex"])
 
         // Selecting Hex shows preview with default length 32 and strips non-numeric input
         vm.enterGeneratorSubcommand(.hex)
@@ -627,7 +627,7 @@ struct CmdBarTests {
         )
 
         vm.query = "uuid"
-        #expect(vm.results.first?.title == "Generate UUID")
+        #expect(vm.results.first?.title == "Generator: UUID")
 
         vm.query = "tabs"
         #expect(vm.results.first?.title == "Safari: Tabs")

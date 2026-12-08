@@ -11,10 +11,10 @@ nonisolated enum GeneratorSubcommand: String, CaseIterable, Identifiable, Sendab
 
     var title: String {
         switch self {
-        case .string: return "Generate String"
-        case .pin: return "Generate PIN"
-        case .uuid: return "Generate UUID"
-        case .hex: return "Generate Hex"
+        case .string: return "Generator: String"
+        case .pin: return "Generator: PIN"
+        case .uuid: return "Generator: UUID"
+        case .hex: return "Generator: Hex"
         }
     }
 
