@@ -446,6 +446,30 @@ struct CmdBarTests {
                         ],
                     ],
                 ],
+                [
+                    "Title": "com.apple.ReadingList",
+                    "WebBookmarkType": "WebBookmarkTypeList",
+                    "Children": [
+                        [
+                            "WebBookmarkType": "WebBookmarkTypeLeaf",
+                            "URLString": "https://older.example/article",
+                            "URIDictionary": ["title": "Older Article"],
+                            "ReadingList": [
+                                "DateAdded": Date(timeIntervalSince1970: 1_700_000_000),
+                                "PreviewText": "First saved article",
+                            ],
+                        ],
+                        [
+                            "WebBookmarkType": "WebBookmarkTypeLeaf",
+                            "URLString": "https://newer.example/post",
+                            "URIDictionary": ["title": "Newer Post"],
+                            "ReadingList": [
+                                "DateAdded": Date(timeIntervalSince1970: 1_710_000_000),
+                                "PreviewText": "Most recent article",
+                            ],
+                        ],
+                    ],
+                ],
             ],
         ]
 
@@ -456,6 +480,13 @@ struct CmdBarTests {
         #expect(bookmarks[0].folderPath == "Favorites")
         #expect(bookmarks[1].title == "Apple Developer")
         #expect(bookmarks[1].folderPath == "Favorites › Dev")
+
+        let readingList = Safari.parseReadingListPlist(data: data)
+        #expect(readingList.count == 2)
+        #expect(readingList[0].title == "Newer Post")
+        #expect(readingList[0].url == "https://newer.example/post")
+        #expect(readingList[0].previewText == "Most recent article")
+        #expect(readingList[1].title == "Older Article")
     }
 
     @Test @MainActor func safariSettingsPersistAndSubcommandNavigationWorks() {
@@ -466,12 +497,15 @@ struct CmdBarTests {
         let settings = SettingsStore(defaults: defaults)
         let tabsCombo = HotkeyCombo(keyCode: 17, modifiers: 2048)
         let bmCombo = HotkeyCombo(keyCode: 11, modifiers: 2048)
+        let rlCombo = HotkeyCombo(keyCode: 15, modifiers: 2048)
         settings.safariTabsHotkey = tabsCombo
         settings.safariBookmarksHotkey = bmCombo
+        settings.safariReadingListHotkey = rlCombo
 
         let reloaded = SettingsStore(defaults: defaults)
         #expect(reloaded.safariTabsHotkey == tabsCombo)
         #expect(reloaded.safariBookmarksHotkey == bmCombo)
+        #expect(reloaded.safariReadingListHotkey == rlCombo)
 
         let clipboardStore = ClipboardStore(databasePath: ":memory:", retentionDays: 30)
         let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: reloaded)
@@ -484,11 +518,11 @@ struct CmdBarTests {
 
         vm.enterRootCommand(.safari)
         #expect(vm.activeRootCommand == .safari)
-        #expect(vm.results.map(\.title) == ["Safari: Tabs", "Safari: Bookmarks"])
+        #expect(vm.results.map(\.title) == ["Safari: Tabs", "Safari: Bookmarks", "Safari: Reading List"])
 
-        vm.enterSafariSubcommand(.bookmarks)
-        #expect(vm.activeSafariSubcommand == .bookmarks)
-        #expect(vm.breadcrumbTitle == "Safari: Bookmarks")
+        vm.enterSafariSubcommand(.readingList)
+        #expect(vm.activeSafariSubcommand == .readingList)
+        #expect(vm.breadcrumbTitle == "Safari: Reading List")
 
         vm.navigateBack()
         #expect(vm.activeSafariSubcommand == nil)

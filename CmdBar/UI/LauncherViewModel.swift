@@ -57,6 +57,7 @@ final class LauncherViewModel {
     private var openWindows: [OpenWindowItem] = []
     private var safariTabs: [SafariTab] = []
     private var safariBookmarks: [SafariBookmark] = []
+    private var safariReadingList: [SafariReadingListItem] = []
 
     var onDismiss: (() -> Void)?
     var onOpenSettings: (() -> Void)?
@@ -111,7 +112,7 @@ final class LauncherViewModel {
             switch selected.kind {
             case .rootCommand, .generatorSubcommand, .windowSwitcher, .safariSubcommand:
                 hints.append(FooterShortcutHint(key: "↩", label: "Select"))
-            case .app, .safariBookmark, .updateAvailable:
+            case .app, .safariBookmark, .safariReadingListItem, .updateAvailable:
                 hints.append(FooterShortcutHint(key: "↩", label: "Open"))
             case .windowAction:
                 hints.append(FooterShortcutHint(key: "↩", label: "Apply"))
@@ -325,6 +326,25 @@ final class LauncherViewModel {
                 safariBookmarks = []
                 emptyStateMessage = msg
             }
+
+        case .readingList:
+            switch Safari.listReadingList() {
+            case .success(let items):
+                safariReadingList = items
+                if items.isEmpty {
+                    emptyStateMessage = "No Safari Reading List items found."
+                }
+            case .safariNotRunning:
+                safariReadingList = []
+            case .permissionDenied:
+                safariReadingList = []
+                emptyStateMessage = "CmdBar needs Full Disk Access to read Safari Reading List."
+                emptyStateActionTitle = "Open Full Disk Access Settings"
+                emptyStateAction = { Safari.openFullDiskAccessSettings() }
+            case .failure(let msg):
+                safariReadingList = []
+                emptyStateMessage = msg
+            }
         }
     }
 
@@ -491,6 +511,10 @@ final class LauncherViewModel {
         case .safariBookmark(let bookmark):
             onDismiss?()
             Safari.openBookmark(bookmark)
+
+        case .safariReadingListItem(let item):
+            onDismiss?()
+            Safari.openReadingListItem(item)
 
         case .calculator(let calc):
             clipboardMonitor.copyToPasteboard(calc.formattedValue, trackInHistory: true)
@@ -922,6 +946,8 @@ final class LauncherViewModel {
                 return buildSafariTabResults(query: trimmed)
             case .bookmarks:
                 return buildSafariBookmarkResults(query: trimmed)
+            case .readingList:
+                return buildSafariReadingListResults(query: trimmed)
             }
         }
 
@@ -1038,6 +1064,50 @@ final class LauncherViewModel {
                         symbolName: "bookmark",
                         appIcon: nil,
                         kind: .safariBookmark(bookmark),
+                        score: s
+                    )
+                )
+            }
+        }
+        scored.sort { lhs, rhs in
+            if lhs.score != rhs.score { return lhs.score > rhs.score }
+            return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+        }
+        return scored
+    }
+
+    private func buildSafariReadingListResults(query trimmed: String) -> [SearchResult] {
+        if trimmed.isEmpty {
+            return safariReadingList.enumerated().map { idx, item in
+                SearchResult(
+                    id: item.id,
+                    title: item.title,
+                    subtitle: item.url,
+                    category: .safari,
+                    symbolName: "eyeglasses",
+                    appIcon: nil,
+                    kind: .safariReadingListItem(item),
+                    score: 10_000 - idx
+                )
+            }
+        }
+
+        var scored: [SearchResult] = []
+        for item in safariReadingList {
+            if let s = FuzzyMatcher.bestScore(
+                query: trimmed,
+                primary: item.title,
+                keywords: [item.url, item.previewText ?? ""]
+            ) {
+                scored.append(
+                    SearchResult(
+                        id: item.id,
+                        title: item.title,
+                        subtitle: item.url,
+                        category: .safari,
+                        symbolName: "eyeglasses",
+                        appIcon: nil,
+                        kind: .safariReadingListItem(item),
                         score: s
                     )
                 )

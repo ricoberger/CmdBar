@@ -30,7 +30,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .generator: return "Generate random strings, PINs, UUIDs, and hex"
         case .clipboard: return "Search copied text and files"
         case .windows: return "Switch open windows and snap window layouts"
-        case .safari: return "Search open Safari tabs and bookmarks"
+        case .safari: return "Search open Safari tabs, bookmarks, and Reading List"
         case .timer: return "Start and manage countdown timers"
         case .settings: return "Configure shortcuts, permissions, and preferences"
         }
@@ -66,7 +66,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .generator: return ["generator", "generate", "random", "string", "password", "pw", "uuid", "hex", "pin"]
         case .clipboard: return ["clipboard", "clip", "history", "paste", "copy"]
         case .windows: return ["window", "windows", "win", "switcher", "layout", "tile", "snap", "resize"]
-        case .safari: return ["safari", "browser", "tabs", "bookmarks", "web"]
+        case .safari: return ["safari", "browser", "tabs", "bookmarks", "reading", "web"]
         case .timer: return ["timer", "countdown", "alarm", "clock"]
         case .settings: return ["settings", "preferences", "config", "hotkey", "options"]
         }
@@ -100,6 +100,7 @@ enum SearchResultKind {
     case safariSubcommand(SafariSubcommand)
     case safariTab(SafariTab)
     case safariBookmark(SafariBookmark)
+    case safariReadingListItem(SafariReadingListItem)
     case calculator(CalculatorResult)
     case app(AppItem)
     case windowAction(WindowLayoutAction)

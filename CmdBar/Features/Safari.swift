@@ -4,6 +4,7 @@ import Foundation
 nonisolated enum SafariSubcommand: String, CaseIterable, Identifiable, Sendable {
     case tabs
     case bookmarks
+    case readingList
 
     var id: String { rawValue }
 
@@ -11,6 +12,7 @@ nonisolated enum SafariSubcommand: String, CaseIterable, Identifiable, Sendable 
         switch self {
         case .tabs: return "Safari: Tabs"
         case .bookmarks: return "Safari: Bookmarks"
+        case .readingList: return "Safari: Reading List"
         }
     }
 
@@ -18,6 +20,7 @@ nonisolated enum SafariSubcommand: String, CaseIterable, Identifiable, Sendable 
         switch self {
         case .tabs: return "Search and focus an open Safari tab"
         case .bookmarks: return "Search and open a Safari bookmark"
+        case .readingList: return "Search and open a Safari Reading List item"
         }
     }
 
@@ -25,6 +28,7 @@ nonisolated enum SafariSubcommand: String, CaseIterable, Identifiable, Sendable 
         switch self {
         case .tabs: return "globe"
         case .bookmarks: return "bookmark"
+        case .readingList: return "eyeglasses"
         }
     }
 
@@ -32,13 +36,15 @@ nonisolated enum SafariSubcommand: String, CaseIterable, Identifiable, Sendable 
         switch self {
         case .tabs: return "Search Safari tabs…"
         case .bookmarks: return "Search Safari bookmarks…"
+        case .readingList: return "Search Safari Reading List…"
         }
     }
 
     var keywords: [String] {
         switch self {
         case .tabs: return ["safari", "tab", "tabs", "browser"]
-        case .bookmarks: return ["safari", "bookmark", "bookmarks", "favorites", "reading"]
+        case .bookmarks: return ["safari", "bookmark", "bookmarks", "favorites"]
+        case .readingList: return ["safari", "reading", "list", "read", "later", "articles"]
         }
     }
 }
@@ -56,6 +62,14 @@ nonisolated struct SafariBookmark: Identifiable, Equatable, Sendable {
     let title: String
     let url: String
     let folderPath: String?
+}
+
+nonisolated struct SafariReadingListItem: Identifiable, Equatable, Sendable {
+    let id: String
+    let title: String
+    let url: String
+    let previewText: String?
+    let dateAdded: Date?
 }
 
 enum SafariLoadResult<T> {
@@ -217,7 +231,15 @@ struct Safari {
     }
 
     static func openBookmark(_ bookmark: SafariBookmark) {
-        guard let targetURL = URL(string: bookmark.url) else { return }
+        openInSafari(urlString: bookmark.url)
+    }
+
+    static func openReadingListItem(_ item: SafariReadingListItem) {
+        openInSafari(urlString: item.url)
+    }
+
+    private static func openInSafari(urlString: String) {
+        guard let targetURL = URL(string: urlString) else { return }
         if let safariURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: safariBundleID) {
             let config = NSWorkspace.OpenConfiguration()
             config.activates = true
@@ -225,6 +247,94 @@ struct Safari {
         } else {
             NSWorkspace.shared.open(targetURL)
         }
+    }
+
+    // MARK: - Reading List
+
+    static func listReadingList(plistPath: String? = nil) -> SafariLoadResult<SafariReadingListItem> {
+        let path = plistPath ?? defaultBookmarksPath
+        let url = URL(fileURLWithPath: path)
+
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch let error as NSError {
+            if error.domain == NSCocoaErrorDomain && error.code == NSFileReadNoPermissionError {
+                return .permissionDenied
+            }
+            if error.domain == NSPOSIXErrorDomain && error.code == Int(EPERM) {
+                return .permissionDenied
+            }
+            return .failure(error.localizedDescription)
+        }
+
+        return .success(parseReadingListPlist(data: data))
+    }
+
+    nonisolated static func parseReadingListPlist(data: Data) -> [SafariReadingListItem] {
+        guard let root = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any],
+              let topChildren = root["Children"] as? [[String: Any]]
+        else {
+            return []
+        }
+
+        guard let readingListNode = topChildren.first(where: {
+            ($0["Title"] as? String) == "com.apple.ReadingList"
+        }),
+              let children = readingListNode["Children"] as? [[String: Any]]
+        else {
+            return []
+        }
+
+        var items: [(index: Int, item: SafariReadingListItem)] = []
+        var seenURLs = Set<String>()
+
+        for (index, node) in children.enumerated() {
+            guard (node["WebBookmarkType"] as? String) == "WebBookmarkTypeLeaf",
+                  let urlString = node["URLString"] as? String,
+                  !urlString.isEmpty,
+                  !seenURLs.contains(urlString)
+            else { continue }
+
+            seenURLs.insert(urlString)
+
+            let uriDict = node["URIDictionary"] as? [String: Any]
+            let rawTitle = (uriDict?["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let title = rawTitle.isEmpty ? urlString : rawTitle
+
+            let readingListMeta = node["ReadingList"] as? [String: Any]
+            let rawPreview = (readingListMeta?["PreviewText"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let previewText = (rawPreview?.isEmpty == false) ? rawPreview : nil
+            let dateAdded = readingListMeta?["DateAdded"] as? Date
+
+            items.append(
+                (
+                    index: index,
+                    item: SafariReadingListItem(
+                        id: "safari-rl-\(index)-\(urlString)",
+                        title: title,
+                        url: urlString,
+                        previewText: previewText,
+                        dateAdded: dateAdded
+                    )
+                )
+            )
+        }
+
+        items.sort { lhs, rhs in
+            switch (lhs.item.dateAdded, rhs.item.dateAdded) {
+            case let (lDate?, rDate?) where lDate != rDate:
+                return lDate > rDate
+            case (.some, .none):
+                return true
+            case (.none, .some):
+                return false
+            default:
+                return lhs.index < rhs.index
+            }
+        }
+
+        return items.map(\.item)
     }
 
     nonisolated static func parseBookmarksPlist(data: Data) -> [SafariBookmark] {
@@ -261,8 +371,8 @@ struct Safari {
 
             if let children = node["Children"] as? [[String: Any]] {
                 let rawTitle = (node["Title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                // Skip internal History container
-                if rawTitle == "History" {
+                // Skip internal History and Reading List containers
+                if rawTitle == "History" || rawTitle == "com.apple.ReadingList" {
                     return
                 }
 

@@ -37,6 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         static let openSafariTabs: UInt32 = 5
         static let openSafariBookmarks: UInt32 = 6
         static let openTimer: UInt32 = 7
+        static let openSafariReadingList: UInt32 = 8
         static let windowLayoutBase: UInt32 = 100
     }
 
@@ -141,6 +142,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         if let safariBookmarksHotkey = settings.safariBookmarksHotkey {
             hotkeyManager.register(id: HotkeyID.openSafariBookmarks, hotkey: safariBookmarksHotkey) { [weak self] in
                 self?.toggleLauncher(rootCommand: .safari, safariSubcommand: .bookmarks)
+            }
+        }
+
+        if let safariReadingListHotkey = settings.safariReadingListHotkey {
+            hotkeyManager.register(id: HotkeyID.openSafariReadingList, hotkey: safariReadingListHotkey) { [weak self] in
+                self?.toggleLauncher(rootCommand: .safari, safariSubcommand: .readingList)
             }
         }
 
