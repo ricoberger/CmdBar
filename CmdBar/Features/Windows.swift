@@ -277,6 +277,13 @@ struct Windows {
                 let icon = app.icon
 
                 for (idx, win) in windows.enumerated() {
+                    // Require an actual AXWindow with standard window subrole
+                    // (skips Finder's AXScrollArea Desktop element and floating sheets/popovers)
+                    var roleRef: CFTypeRef?
+                    guard AXUIElementCopyAttributeValue(win, kAXRoleAttribute as CFString, &roleRef) == .success,
+                          (roleRef as? String) == (kAXWindowRole as String)
+                    else { continue }
+
                     var subroleRef: CFTypeRef?
                     if AXUIElementCopyAttributeValue(win, kAXSubroleAttribute as CFString, &subroleRef) == .success,
                        let subrole = subroleRef as? String,
