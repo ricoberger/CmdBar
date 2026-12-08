@@ -17,13 +17,13 @@ dependencies.
 - **Files**: fzf-style full-path fuzzy finder for files and folders (including
   hidden files) across configurable directories (default: Documents, Downloads,
   Desktop, iCloud Drive) with configurable exclusions (`.git`, `.DS_Store`,
-  `node_modules`, `dist`, `build`, `target`, `.dart_tool`, `.venv`, etc.), stale-while-revalidate background indexing, `↩` Open /
-  `⌘↩` Reveal in Finder, and an optional direct toggle shortcut
+  `node_modules`, `dist`, `build`, `target`, `.dart_tool`, `.venv`, etc.),
+  stale-while-revalidate background indexing, `↩` Open / `⌘↩` Reveal in Finder,
+  and an optional direct toggle shortcut
 - **Generator**: Cryptographically secure random string, PIN, UUID v4, hex, and
   Lorem Ipsum (by word count) generator (`SecRandomCopyBytes` with rejection
   sampling), configurable default lengths/word count and character sets, inline
-  numeric length/word-count override, and `⌘R`
-  regeneration
+  numeric length/word-count override, and `⌘R` regeneration
 - **Clipboard**: SQLite-backed history of copied text and file URLs with
   configurable retention (default 30 days), deduplication, privacy filtering for
   concealed/transient pasteboard entries, `⌘⌫` deletion, and an optional direct
@@ -115,8 +115,8 @@ the `−` button in **System Settings → Privacy & Security** and re-add
 tccutil reset All de.ricoberger.CmdBar
 ```
 
-Note that macOS never prompts or auto-adds apps for **Full Disk Access** —
-after resetting, drag the CmdBar app icon shown next to **Full Disk Access** in
+Note that macOS never prompts or auto-adds apps for **Full Disk Access** — after
+resetting, drag the CmdBar app icon shown next to **Full Disk Access** in
 **Settings → General → Permissions** directly into **System Settings → Privacy &
 Security → Full Disk Access** (or click `+` and select the running `CmdBar.app`
 bundle).
