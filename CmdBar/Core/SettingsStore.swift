@@ -185,6 +185,24 @@ final class SettingsStore {
         didSet { saveOptionalCodable(timerHotkey, forKey: Keys.timerHotkey); onHotkeysChanged?() }
     }
 
+    var filesHotkey: HotkeyCombo? {
+        didSet { saveOptionalCodable(filesHotkey, forKey: Keys.filesHotkey); onHotkeysChanged?() }
+    }
+
+    var fileSearchPaths: [String] {
+        didSet {
+            defaults.set(fileSearchPaths, forKey: Keys.fileSearchPaths)
+            onFileConfigChanged?(fileSearchPaths, fileExclusions)
+        }
+    }
+
+    var fileExclusions: [String] {
+        didSet {
+            defaults.set(fileExclusions, forKey: Keys.fileExclusions)
+            onFileConfigChanged?(fileSearchPaths, fileExclusions)
+        }
+    }
+
     var showTimerInMenuBar: Bool {
         didSet {
             defaults.set(showTimerInMenuBar, forKey: Keys.showTimerInMenuBar)
@@ -229,9 +247,61 @@ final class SettingsStore {
 
     var onHotkeysChanged: (() -> Void)?
     var onAppSearchPathsChanged: (([String]) -> Void)?
+    var onFileConfigChanged: (([String], [String]) -> Void)?
     var onTimerDisplayChanged: (() -> Void)?
 
     static let defaultTimerPresets: [String] = ["30m", "1h", "1h 30m"]
+    static let defaultFileExclusions: [String] = [
+        // VCS & macOS
+        ".git",
+        ".DS_Store",
+        ".Spotlight-V100",
+        ".Trashes",
+        "._*",
+        // IDEs & Editors
+        ".idea",
+        ".vscode",
+        "*.swp",
+        "*.swo",
+        // Build, Cache & Logs
+        "build",
+        "dist",
+        "bin",
+        "target",
+        "coverage",
+        "tmp",
+        ".cache",
+        "*.log",
+        // JS / TS / Testing
+        "node_modules",
+        ".next",
+        ".nuxt",
+        ".eslintcache",
+        "playwright-report",
+        "test-results",
+        // Swift / Apple / Flutter / Dart
+        ".build",
+        "DerivedData",
+        "Pods",
+        ".dart_tool",
+        // Python / Go / Terraform
+        ".venv",
+        "venv",
+        "__pycache__",
+        ".pytest_cache",
+        "vendor",
+        ".terraform",
+    ]
+
+    static var defaultFileSearchPaths: [String] {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        return [
+            home.appendingPathComponent("Documents").path,
+            home.appendingPathComponent("Downloads").path,
+            home.appendingPathComponent("Desktop").path,
+            home.appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs").path,
+        ]
+    }
 
     static var defaultAppSearchPaths: [String] {
         [
@@ -252,6 +322,9 @@ final class SettingsStore {
         static let safariBookmarksHotkey = "cmdbar.safariBookmarksHotkey"
         static let safariReadingListHotkey = "cmdbar.safariReadingListHotkey"
         static let timerHotkey = "cmdbar.timerHotkey"
+        static let filesHotkey = "cmdbar.filesHotkey"
+        static let fileSearchPaths = "cmdbar.fileSearchPaths"
+        static let fileExclusions = "cmdbar.fileExclusions"
         static let showTimerInMenuBar = "cmdbar.showTimerInMenuBar"
         static let timerPresets = "cmdbar.timerPresets"
         static let windowLayoutHotkeys = "cmdbar.windowLayoutHotkeys"
@@ -273,6 +346,9 @@ final class SettingsStore {
         self.safariBookmarksHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.safariBookmarksHotkey)
         self.safariReadingListHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.safariReadingListHotkey)
         self.timerHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.timerHotkey)
+        self.filesHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.filesHotkey)
+        self.fileSearchPaths = defaults.stringArray(forKey: Keys.fileSearchPaths) ?? Self.defaultFileSearchPaths
+        self.fileExclusions = defaults.stringArray(forKey: Keys.fileExclusions) ?? Self.defaultFileExclusions
         if defaults.object(forKey: Keys.showTimerInMenuBar) != nil {
             self.showTimerInMenuBar = defaults.bool(forKey: Keys.showTimerInMenuBar)
         } else {

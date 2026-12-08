@@ -3,6 +3,7 @@ import Foundation
 
 enum RootCommand: String, CaseIterable, Identifiable {
     case apps
+    case files
     case generator
     case clipboard
     case windows
@@ -15,6 +16,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .apps: return "Apps"
+        case .files: return "Files"
         case .generator: return "Generator"
         case .clipboard: return "Clipboard"
         case .windows: return "Windows"
@@ -27,6 +29,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
     var subtitle: String {
         switch self {
         case .apps: return "Browse and launch installed applications"
+        case .files: return "Fuzzy search files and folders"
         case .generator: return "Generate random strings, PINs, UUIDs, hex, and Lorem Ipsum"
         case .clipboard: return "Search copied text and files"
         case .windows: return "Switch open windows and snap window layouts"
@@ -39,6 +42,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
     var symbolName: String {
         switch self {
         case .apps: return "square.grid.2x2"
+        case .files: return "folder"
         case .generator: return "key"
         case .clipboard: return "clipboard"
         case .windows: return "macwindow.on.rectangle"
@@ -51,6 +55,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
     var searchPlaceholder: String {
         switch self {
         case .apps: return "Search apps…"
+        case .files: return "Search files and folders…"
         case .generator: return "Search generators…"
         case .clipboard: return "Search clipboard…"
         case .windows: return "Search window layouts…"
@@ -63,6 +68,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
     var keywords: [String] {
         switch self {
         case .apps: return ["apps", "applications", "launcher"]
+        case .files: return ["files", "file", "folder", "folders", "find", "fzf", "fd", "finder", "documents", "downloads"]
         case .generator: return ["generator", "generate", "random", "string", "password", "pw", "uuid", "hex", "pin", "lorem", "ipsum"]
         case .clipboard: return ["clipboard", "clip", "history", "paste", "copy"]
         case .windows: return ["window", "windows", "win", "switcher", "layout", "tile", "snap", "resize"]
@@ -79,6 +85,7 @@ enum ResultCategory: String, CaseIterable {
     case calculator = "Calculator"
     case generator = "Generator"
     case app = "App"
+    case file = "File"
     case openWindow = "Window"
     case windowAction = "Layout"
     case clipboard = "Clipboard"
@@ -103,6 +110,7 @@ enum SearchResultKind {
     case safariReadingListItem(SafariReadingListItem)
     case calculator(CalculatorResult)
     case app(AppItem)
+    case file(FileEntry)
     case windowAction(WindowLayoutAction)
     case openWindow(OpenWindowItem)
     case clipboard(ClipboardEntry)

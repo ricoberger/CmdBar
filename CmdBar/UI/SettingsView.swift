@@ -5,6 +5,7 @@ import SwiftUI
 private enum SettingsSection: String, CaseIterable, Identifiable {
     case general
     case apps
+    case files
     case generator
     case clipboard
     case windows
@@ -17,6 +18,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         switch self {
         case .general: return "General"
         case .apps: return "Apps"
+        case .files: return "Files"
         case .generator: return "Generator"
         case .clipboard: return "Clipboard"
         case .windows: return "Windows"
@@ -29,6 +31,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         switch self {
         case .general: return "gearshape"
         case .apps: return "square.grid.2x2"
+        case .files: return "folder"
         case .generator: return "key"
         case .clipboard: return "clipboard"
         case .windows: return "macwindow.on.rectangle"
@@ -41,6 +44,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         switch self {
         case .general: return ["general", "hotkey", "shortcut", "launch", "login", "startup", "update", "version", "accessibility", "full disk access", "permissions", "paste", "auto-paste"]
         case .apps: return ["app", "apps", "applications", "index", "refresh", "paths", "folders", "shortcut", "hotkey"]
+        case .files: return ["files", "file", "folder", "folders", "find", "fzf", "fd", "paths", "exclude", "exclusions", "index", "refresh", "shortcut", "hotkey"]
         case .generator: return ["generator", "generate", "random", "string", "password", "hex", "pin", "lorem", "ipsum", "words", "lowercase", "uppercase", "digits", "symbols", "ambiguous", "length"]
         case .clipboard: return ["clipboard", "history", "retention", "database", "clear", "days", "shortcut", "hotkey"]
         case .windows: return ["window", "windows", "switch", "switcher", "layout", "tile", "snap", "center", "width", "height", "half", "third", "maximize", "shortcut", "hotkey"]
@@ -53,6 +57,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
 struct SettingsView: View {
     @Bindable var settings: SettingsStore
     let apps: Apps
+    let files: Files
     let clipboardStore: ClipboardStore
     let updateCheckService: UpdateCheckService
 
@@ -60,6 +65,7 @@ struct SettingsView: View {
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var searchText: String = ""
     @State private var newTimerPreset: String = ""
+    @State private var newFileExclusion: String = ""
     @State private var sampleString: String = ""
     @State private var launchAtLogin: Bool = SMAppService.mainApp.status == .enabled
     @State private var accessibilityGranted: Bool = Windows.isAccessibilityTrusted()
@@ -117,6 +123,8 @@ struct SettingsView: View {
             generalPane
         case .apps:
             appsPane
+        case .files:
+            filesPane
         case .generator:
             generatorPane
         case .clipboard:
@@ -128,6 +136,150 @@ struct SettingsView: View {
         case .timer:
             timerPane
         }
+    }
+
+    private var filesPane: some View {
+        Form {
+            Section {
+                LabeledContent("Toggle Files") {
+                    OptionalHotkeyRecorderView(hotkey: $settings.filesHotkey)
+                }
+
+                LabeledContent("Index") {
+                    HStack(spacing: 8) {
+                        if files.isScanning {
+                            ProgressView()
+                                .controlSize(.small)
+                            Text("Scanning…")
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Text("\(files.entries.count) items")
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        }
+                        Button("Refresh Index") {
+                            files.refreshAsync()
+                        }
+                        .disabled(files.isScanning)
+                    }
+                }
+            }
+
+            Section("Search Paths") {
+                ForEach(settings.fileSearchPaths, id: \.self) { path in
+                    HStack {
+                        Image(systemName: "folder")
+                            .foregroundStyle(.secondary)
+                        Text(abbreviateHomePath(path))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Spacer()
+                        Button {
+                            settings.fileSearchPaths.removeAll { $0 == path }
+                        } label: {
+                            Image(systemName: "minus.circle")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Remove folder")
+                    }
+                }
+
+                HStack {
+                    Button("Add Folder…") {
+                        addFileSearchFolder()
+                    }
+                    Spacer()
+                    if settings.fileSearchPaths != SettingsStore.defaultFileSearchPaths {
+                        Button("Reset to Defaults") {
+                            settings.fileSearchPaths = SettingsStore.defaultFileSearchPaths
+                        }
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(.secondary)
+                    }
+                }
+            }
+
+            Section("Exclusions") {
+                ForEach(settings.fileExclusions, id: \.self) { pattern in
+                    HStack {
+                        Image(systemName: "eye.slash")
+                            .foregroundStyle(.secondary)
+                        Text(pattern)
+                        Spacer()
+                        Button {
+                            settings.fileExclusions.removeAll { $0 == pattern }
+                        } label: {
+                            Image(systemName: "minus.circle")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Remove exclusion")
+                    }
+                }
+
+                HStack(alignment: .center, spacing: 8) {
+                    TextField(
+                        "",
+                        text: $newFileExclusion,
+                        prompt: Text("e.g. .git, node_modules, *.log")
+                    )
+                    .labelsHidden()
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit {
+                        addFileExclusion()
+                    }
+
+                    Button("Add") {
+                        addFileExclusion()
+                    }
+                    .disabled(canAddFileExclusion == false)
+
+                    if settings.fileExclusions != SettingsStore.defaultFileExclusions {
+                        Button("Reset") {
+                            settings.fileExclusions = SettingsStore.defaultFileExclusions
+                        }
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private var canAddFileExclusion: Bool {
+        let trimmed = newFileExclusion.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !trimmed.isEmpty && !settings.fileExclusions.contains(trimmed)
+    }
+
+    private func addFileExclusion() {
+        let trimmed = newFileExclusion.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if !settings.fileExclusions.contains(trimmed) {
+            settings.fileExclusions.append(trimmed)
+        }
+        newFileExclusion = ""
+    }
+
+    private func addFileSearchFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Add"
+        if panel.runModal() == .OK, let url = panel.url {
+            let path = url.standardizedFileURL.path
+            if !settings.fileSearchPaths.contains(path) {
+                settings.fileSearchPaths.append(path)
+            }
+        }
+    }
+
+    private func abbreviateHomePath(_ path: String) -> String {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        if path.hasPrefix(home) {
+            return "~" + path.dropFirst(home.count)
+        }
+        return path
     }
 
     private var timerPane: some View {

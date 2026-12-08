@@ -238,11 +238,12 @@ struct CmdBarTests {
             clipboardMonitor: clipboardMonitor
         )
 
-        // Root overview shows exactly the 7 root commands
+        // Root overview shows exactly the 8 root commands
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 7)
+        #expect(vm.results.count == 8)
         #expect(vm.results.map(\.title) == [
             "Apps",
+            "Files",
             "Generator",
             "Clipboard",
             "Windows",
@@ -266,10 +267,10 @@ struct CmdBarTests {
         #expect(vm.results.count == 1)
         #expect(vm.results[0].category == .clipboard)
 
-        // Exiting returns to the 7 root commands
+        // Exiting returns to the 8 root commands
         vm.exitToRoot()
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 7)
+        #expect(vm.results.count == 8)
     }
 
     // MARK: - Apps Settings & Custom Search Paths
@@ -865,5 +866,101 @@ struct CmdBarTests {
         vm.query = "12"
         #expect(vm.activeGeneratorPreview?.value.split(separator: " ").count == 12)
         #expect(vm.activeGeneratorPreview?.label == "Generator: Lorem Ipsum (12 words)")
+    }
+
+    // MARK: - Files
+
+    @Test func filesScanIncludesFilesFoldersAndHiddenWhileSkippingExclusions() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cmdbar-files-\(UUID().uuidString)", isDirectory: true)
+        let fm = FileManager.default
+        try fm.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tempDir) }
+
+        let projectDir = tempDir.appendingPathComponent("Projects/CmdBar", isDirectory: true)
+        let gitDir = projectDir.appendingPathComponent(".git", isDirectory: true)
+        let nodeDir = projectDir.appendingPathComponent("node_modules/pkg", isDirectory: true)
+        try fm.createDirectory(at: gitDir, withIntermediateDirectories: true)
+        try fm.createDirectory(at: nodeDir, withIntermediateDirectories: true)
+
+        try "readme".write(to: projectDir.appendingPathComponent("README.md"), atomically: true, encoding: .utf8)
+        try "env".write(to: projectDir.appendingPathComponent(".env"), atomically: true, encoding: .utf8)
+        try "ds".write(to: projectDir.appendingPathComponent(".DS_Store"), atomically: true, encoding: .utf8)
+        try "log".write(to: projectDir.appendingPathComponent("debug.log"), atomically: true, encoding: .utf8)
+        try "head".write(to: gitDir.appendingPathComponent("HEAD"), atomically: true, encoding: .utf8)
+        try "mod".write(to: nodeDir.appendingPathComponent("index.js"), atomically: true, encoding: .utf8)
+
+        let entries = Files.scan(
+            searchPaths: [tempDir.path],
+            exclusions: [".git", "node_modules", ".DS_Store", "*.log"]
+        )
+        let names = Set(entries.map(\.name))
+
+        #expect(names.contains("Projects"))
+        #expect(names.contains("CmdBar"))
+        #expect(names.contains("README.md"))
+        #expect(names.contains(".env"))
+        #expect(!names.contains(".git"))
+        #expect(!names.contains("HEAD"))
+        #expect(!names.contains("node_modules"))
+        #expect(!names.contains("index.js"))
+        #expect(!names.contains(".DS_Store"))
+        #expect(!names.contains("debug.log"))
+    }
+
+    @Test @MainActor func filesSearchSupportsFzfMultiTokenIsExcludedFromRootAndPersistsSettings() throws {
+        let suiteName = "cmdbar.tests.files.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cmdbar-files-vm-\(UUID().uuidString)", isDirectory: true)
+        let fm = FileManager.default
+        let notesDir = tempDir.appendingPathComponent("Notes", isDirectory: true)
+        try fm.createDirectory(at: notesDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tempDir) }
+
+        try "hello".write(to: notesDir.appendingPathComponent("meeting-notes.md"), atomically: true, encoding: .utf8)
+
+        let settings = SettingsStore(defaults: defaults)
+        let filesCombo = HotkeyCombo(keyCode: 3, modifiers: 2048)
+        settings.filesHotkey = filesCombo
+        settings.fileSearchPaths = [tempDir.path]
+        settings.fileExclusions = [".git", "dist"]
+
+        let reloaded = SettingsStore(defaults: defaults)
+        #expect(reloaded.filesHotkey == filesCombo)
+        #expect(reloaded.fileSearchPaths == [tempDir.path])
+        #expect(reloaded.fileExclusions == [".git", "dist"])
+
+        let files = Files(searchPaths: reloaded.fileSearchPaths, exclusions: reloaded.fileExclusions, scanOnInit: false)
+        files.refreshSync()
+
+        let clipboardStore = ClipboardStore(databasePath: ":memory:")
+        let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: reloaded)
+        let vm = LauncherViewModel(
+            settings: reloaded,
+            apps: Apps(searchPaths: []),
+            files: files,
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor
+        )
+
+        // Files must NOT appear in root search
+        vm.query = "meeting-notes"
+        #expect(vm.results.allSatisfy {
+            if case .file = $0.kind { return false }
+            return true
+        })
+
+        // Inside Files, multi-token full-path fzf query matches and shows Open / Reveal hints
+        vm.enterRootCommand(.files)
+        vm.query = "notes meet"
+        #expect(vm.results.first?.title == "meeting-notes.md")
+        #expect(vm.footerHints == [
+            FooterShortcutHint(key: "↩", label: "Open"),
+            FooterShortcutHint(key: "⌘↩", label: "Reveal"),
+            FooterShortcutHint(key: "⎋", label: "Back"),
+        ])
     }
 }
