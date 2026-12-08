@@ -253,15 +253,19 @@ struct Windows {
         return true
     }
 
-    /// Lists currently open standard windows across running apps.
+    /// Lists currently open standard windows across running apps (including windows on other Spaces).
     static func listOpenWindows() -> [OpenWindowItem] {
         let myPID = ProcessInfo.processInfo.processIdentifier
         let runningApps = NSWorkspace.shared.runningApplications.filter {
             $0.activationPolicy == .regular && $0.processIdentifier != myPID && !$0.isTerminated
         }
 
+        var items: [OpenWindowItem] = []
+        var seenPIDs: Set<pid_t> = []
+        var seenKeys: Set<String> = []
+
+        // 1. Collect AX windows on the current Space (gives exact per-window AXUIElement handles)
         if isAccessibilityTrusted() {
-            var items: [OpenWindowItem] = []
             for app in runningApps {
                 let axApp = AXUIElementCreateApplication(app.processIdentifier)
                 var value: CFTypeRef?
@@ -285,6 +289,8 @@ struct Windows {
                     let rawTitle = (titleRef as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                     let title = rawTitle.isEmpty ? appName : rawTitle
 
+                    seenPIDs.insert(app.processIdentifier)
+                    seenKeys.insert("\(app.processIdentifier)|\(title)")
                     items.append(
                         OpenWindowItem(
                             id: "win-\(app.processIdentifier)-\(idx)-\(title)",
@@ -298,11 +304,16 @@ struct Windows {
                     )
                 }
             }
-            return items
         }
 
-        // Fallback without Accessibility: list windows via CGWindowListCopyWindowInfo
-        return listWindowsViaCGWindowList(runningApps: runningApps)
+        // 2. Supplement with windows on other Spaces (and fallback when Accessibility isn't granted)
+        let cgItems = listWindowsViaCGWindowList(
+            runningApps: runningApps,
+            existingPIDs: seenPIDs,
+            existingKeys: seenKeys
+        )
+        items.append(contentsOf: cgItems)
+        return items
     }
 
     static func focusWindow(_ item: OpenWindowItem) {
@@ -318,37 +329,79 @@ struct Windows {
 
     // MARK: - Private AX Helpers
 
-    private static func listWindowsViaCGWindowList(runningApps: [NSRunningApplication]) -> [OpenWindowItem] {
+    private static func listWindowsViaCGWindowList(
+        runningApps: [NSRunningApplication],
+        existingPIDs: Set<pid_t>,
+        existingKeys: Set<String>
+    ) -> [OpenWindowItem] {
         let appByPID = Dictionary(uniqueKeysWithValues: runningApps.map { ($0.processIdentifier, $0) })
-        let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+        let options: CGWindowListOption = [.optionAll, .excludeDesktopElements]
         guard let infoList = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
             return []
         }
 
         var items: [OpenWindowItem] = []
+        var seenPIDs = existingPIDs
+        var seenKeys = existingKeys
+        var fallbackPIDs: [pid_t] = []
+        var fallbackPIDSet: Set<pid_t> = []
+
         for (idx, info) in infoList.enumerated() {
             guard let pid = info[kCGWindowOwnerPID as String] as? pid_t,
                   let app = appByPID[pid],
                   let layer = info[kCGWindowLayer as String] as? Int,
-                  layer == 0
+                  layer == 0,
+                  let bounds = info[kCGWindowBounds as String] as? [String: CGFloat]
             else { continue }
 
-            let title = (info[kCGWindowName as String] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let appName = app.localizedName ?? "App"
-            let displayTitle = (title?.isEmpty == false) ? title! : appName
+            let width = bounds["Width"] ?? 0
+            let height = bounds["Height"] ?? 0
+            guard width >= 100, height >= 100 else { continue }
 
+            let rawTitle = (info[kCGWindowName as String] as? String)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let appName = app.localizedName ?? "App"
+
+            if !rawTitle.isEmpty {
+                let key = "\(pid)|\(rawTitle)"
+                guard !seenKeys.contains(key) else { continue }
+                seenKeys.insert(key)
+                seenPIDs.insert(pid)
+                items.append(
+                    OpenWindowItem(
+                        id: "cgwin-\(pid)-\(idx)-\(rawTitle)",
+                        title: rawTitle,
+                        appName: appName,
+                        pid: pid,
+                        windowIndex: idx,
+                        appIcon: app.icon,
+                        axWindow: nil
+                    )
+                )
+            } else if width >= 200, height >= 200, !(width == 500 && height == 500), !fallbackPIDSet.contains(pid) {
+                // Without Screen Recording permission, macOS omits kCGWindowName for other apps;
+                // record the app so off-Space windows still appear once per app.
+                fallbackPIDSet.insert(pid)
+                fallbackPIDs.append(pid)
+            }
+        }
+
+        for pid in fallbackPIDs where !seenPIDs.contains(pid) {
+            guard let app = appByPID[pid] else { continue }
+            let appName = app.localizedName ?? "App"
             items.append(
                 OpenWindowItem(
-                    id: "cgwin-\(pid)-\(idx)-\(displayTitle)",
-                    title: displayTitle,
+                    id: "cgapp-\(pid)-\(appName)",
+                    title: appName,
                     appName: appName,
                     pid: pid,
-                    windowIndex: idx,
+                    windowIndex: 0,
                     appIcon: app.icon,
                     axWindow: nil
                 )
             )
         }
+
         return items
     }
 
