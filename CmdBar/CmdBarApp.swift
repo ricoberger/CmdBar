@@ -25,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private let timerManager = TimerManager()
     private var apps: Apps!
     private var files: Files!
+    private var scripts: Scripts!
     private var clipboardStore: ClipboardStore!
     private var clipboardMonitor: ClipboardMonitor!
     private var viewModel: LauncherViewModel!
@@ -40,7 +41,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         static let openTimer: UInt32 = 7
         static let openSafariReadingList: UInt32 = 8
         static let openFiles: UInt32 = 9
+        static let openScripts: UInt32 = 10
         static let windowLayoutBase: UInt32 = 100
+        static let scriptSourceBase: UInt32 = 200
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -48,6 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
         apps = Apps(searchPaths: settings.appSearchPaths)
         files = Files(searchPaths: settings.fileSearchPaths, exclusions: settings.fileExclusions)
+        scripts = Scripts(directoryPath: settings.scriptsDirectoryPath)
         clipboardStore = ClipboardStore(retentionDays: settings.clipboardRetentionDays)
         clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
         clipboardMonitor.start()
@@ -56,6 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             settings: settings,
             apps: apps,
             files: files,
+            scripts: scripts,
             clipboardStore: clipboardStore,
             clipboardMonitor: clipboardMonitor,
             updateCheckService: updateCheckService,
@@ -99,6 +104,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
         settings.onFileConfigChanged = { [weak self] newPaths, newExclusions in
             self?.files.updateConfiguration(searchPaths: newPaths, exclusions: newExclusions)
+        }
+        settings.onScriptsDirectoryChanged = { [weak self] newPath in
+            self?.scripts.updateDirectoryPath(newPath)
+        }
+        scripts.onSourcesUpdated = { [weak self] in
+            self?.registerHotkeys()
         }
         settings.onTimerDisplayChanged = { [weak self] in
             self?.updateStatusBarTimerTitle()
@@ -174,6 +185,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         if let filesHotkey = settings.filesHotkey {
             hotkeyManager.register(id: HotkeyID.openFiles, hotkey: filesHotkey) { [weak self] in
                 self?.toggleLauncher(rootCommand: .files)
+            }
+        }
+
+        if let scriptsHotkey = settings.scriptsHotkey {
+            hotkeyManager.register(id: HotkeyID.openScripts, hotkey: scriptsHotkey) { [weak self] in
+                self?.toggleLauncher(rootCommand: .scripts)
+            }
+        }
+
+        for (index, source) in scripts.sources.enumerated() {
+            guard let combo = settings.scriptSourceHotkeys[source.id] else { continue }
+            let scriptID = source.id
+            hotkeyManager.register(id: HotkeyID.scriptSourceBase + UInt32(index), hotkey: combo) { [weak self] in
+                self?.toggleLauncher(rootCommand: .scripts, scriptSourceID: scriptID)
             }
         }
 
@@ -263,13 +288,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private func toggleLauncher(
         rootCommand: RootCommand?,
         windowSwitcherOnly: Bool = false,
-        safariSubcommand: SafariSubcommand? = nil
+        safariSubcommand: SafariSubcommand? = nil,
+        scriptSourceID: String? = nil
     ) {
         if panel?.isVisible == true {
             if rootCommand == nil
                 || (viewModel.activeRootCommand == rootCommand
                     && viewModel.windowSwitcherOnly == windowSwitcherOnly
-                    && viewModel.activeSafariSubcommand == safariSubcommand) {
+                    && viewModel.activeSafariSubcommand == safariSubcommand
+                    && viewModel.activeScriptSource?.id == scriptSourceID) {
                 hideLauncher(restorePreviousApp: true)
                 return
             }
@@ -277,14 +304,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         showLauncher(
             rootCommand: rootCommand,
             windowSwitcherOnly: windowSwitcherOnly,
-            safariSubcommand: safariSubcommand
+            safariSubcommand: safariSubcommand,
+            scriptSourceID: scriptSourceID
         )
     }
 
     private func showLauncher(
         rootCommand: RootCommand?,
         windowSwitcherOnly: Bool = false,
-        safariSubcommand: SafariSubcommand? = nil
+        safariSubcommand: SafariSubcommand? = nil,
+        scriptSourceID: String? = nil
     ) {
         guard let panel else { return }
 
@@ -299,7 +328,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             previousApp: previousApp,
             initialRootCommand: rootCommand,
             windowSwitcherOnly: windowSwitcherOnly,
-            initialSafariSubcommand: safariSubcommand
+            initialSafariSubcommand: safariSubcommand,
+            initialScriptSourceID: scriptSourceID
         )
 
         panel.positionOnActiveScreen()
@@ -310,6 +340,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     private func hideLauncher(restorePreviousApp: Bool = false) {
         removeKeyMonitor()
+        viewModel.cancelActiveScriptRun()
         panel?.orderOut(nil)
         if restorePreviousApp {
             viewModel.previousApp?.activate(options: [])
@@ -411,6 +442,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 settings: settings,
                 apps: apps,
                 files: files,
+                scripts: scripts,
                 clipboardStore: clipboardStore,
                 updateCheckService: updateCheckService
             )

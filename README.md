@@ -40,6 +40,11 @@ dependencies.
   quick presets) with a live countdown in the menu bar, pause/resume/cancel
   controls in CmdBar, an optional direct toggle shortcut, and a macOS
   notification + sound when finished
+- **Scripts**: Run custom executable scripts from `~/.config/cmdbar/scripts/`
+  (configurable in **Settings → Scripts**) that return JSON items for instant
+  local fuzzy search, with `↩` primary and `⌘↩` secondary actions (`open`,
+  `copy`, `run`), `⌘R` refresh (`CMDBAR_REFRESH=1`), root search discovery, and
+  optional per-script global shortcuts
 - **Calculator**: Inline math evaluator in root search supporting arithmetic
   (`+`, `-`, `*`/`×`, `/`/`÷`, `^`), parentheses, implicit multiplication,
   percentages (`15% of 200`, `200 * 15%`), constants (`pi`/`π`, `e`), and
@@ -51,6 +56,90 @@ dependencies.
 - **Native macOS Settings**: System Settings-style sidebar window (`⌘,`) for
   configuring shortcuts, permissions, app paths, generator defaults, clipboard
   retention, and window layouts
+
+## Custom Scripts
+
+CmdBar automatically discovers any executable file (`chmod +x`) in your scripts
+folder (default `~/.config/cmdbar/scripts/`, configurable under **Settings →
+Scripts**). Discovered scripts appear under **Scripts**, are directly searchable
+from root search, and can each be assigned an optional global shortcut.
+
+### Header Metadata
+
+Add optional `@cmdbar.*` comments near the top of a script (`#` or `//` comments
+within the first 40 lines):
+
+```bash
+#!/usr/bin/env bash
+# @cmdbar.title Pull Requests
+# @cmdbar.subtitle Open GitHub pull requests
+# @cmdbar.icon arrow.triangle.pull
+# @cmdbar.keywords prs, github, reviews
+```
+
+| Header             | Default     | Description                                                |
+| ------------------ | ----------- | ---------------------------------------------------------- |
+| `@cmdbar.title`    | File name   | Display name in CmdBar and Settings                        |
+| `@cmdbar.subtitle` | Script path | Subtitle shown under **Scripts** and in root search        |
+| `@cmdbar.icon`     | `terminal`  | SF Symbol name                                             |
+| `@cmdbar.keywords` | _(none)_    | Comma-separated hidden search terms matched in root search |
+
+### JSON Output Format
+
+When selected, CmdBar runs the script using your login+interactive shell
+environment (so `PATH` and exported variables from your shell profile are
+available) and expects a JSON array on `stdout`. Pressing `⌘R` re-runs the
+script with `CMDBAR_REFRESH=1` set in the environment.
+
+```json
+[
+  {
+    "id": "pr:owner/repo#42",
+    "title": "#42 Add custom script support",
+    "subtitle": "owner/repo · octocat · 2h",
+    "icon": "arrow.triangle.pull",
+    "iconColor": "green",
+    "badge": "Open",
+    "keywords": ["pr", "github", "owner/repo"],
+    "action": {
+      "type": "open",
+      "label": "Open in Browser",
+      "target": "https://github.com/owner/repo/pull/42"
+    },
+    "secondaryAction": {
+      "type": "copy",
+      "label": "Copy URL",
+      "text": "https://github.com/owner/repo/pull/42"
+    }
+  }
+]
+```
+
+#### Item Fields
+
+| Field             | Required | Description                                                                     |
+| ----------------- | -------- | ------------------------------------------------------------------------------- |
+| `title`           | Yes      | Primary row text                                                                |
+| `id`              | No       | Stable unique identifier (defaults to index + title)                            |
+| `subtitle`        | No       | Secondary row text                                                              |
+| `icon`            | No       | SF Symbol name (defaults to the script's `@cmdbar.icon`)                        |
+| `iconColor`       | No       | Icon tint: `red`, `orange`, `yellow`, `green`, `blue`, `purple`, or `gray`      |
+| `badge`           | No       | Right-hand pill label (defaults to `Script`)                                    |
+| `keywords`        | No       | Array of hidden search terms matched alongside `title`, `subtitle`, and `badge` |
+| `action`          | No       | Primary action triggered on `↩`                                                 |
+| `secondaryAction` | No       | Secondary action triggered on `⌘↩`                                              |
+
+#### Action Types
+
+Each `action` / `secondaryAction` object has a `type`, an optional `label` shown
+in the footer bar, and a type-specific payload:
+
+- **`open`**: Opens a URL or local file path via macOS
+  (`{ "type": "open", "target": "https://...", "label": "Open" }`)
+- **`copy`**: Copies text to the clipboard (respects **Auto-paste on Enter**;
+  `{ "type": "copy", "text": "...", "label": "Copy" }`)
+- **`run`**: Runs an argv array asynchronously in the background
+  (`{ "type": "run", "command": ["cmd", "arg1"], "label": "Run" }`)
 
 ## Permissions
 

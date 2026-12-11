@@ -238,9 +238,9 @@ struct CmdBarTests {
             clipboardMonitor: clipboardMonitor
         )
 
-        // Root overview shows exactly the 8 root commands
+        // Root overview shows exactly the 9 root commands
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 8)
+        #expect(vm.results.count == 9)
         #expect(vm.results.map(\.title) == [
             "Apps",
             "Files",
@@ -249,6 +249,7 @@ struct CmdBarTests {
             "Windows",
             "Safari",
             "Timer",
+            "Scripts",
             "Settings",
         ])
 
@@ -267,10 +268,10 @@ struct CmdBarTests {
         #expect(vm.results.count == 1)
         #expect(vm.results[0].category == .clipboard)
 
-        // Exiting returns to the 8 root commands
+        // Exiting returns to the 9 root commands
         vm.exitToRoot()
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 8)
+        #expect(vm.results.count == 9)
     }
 
     // MARK: - Apps Settings & Custom Search Paths
@@ -962,5 +963,185 @@ struct CmdBarTests {
             FooterShortcutHint(key: "⌘↩", label: "Reveal"),
             FooterShortcutHint(key: "⎋", label: "Back"),
         ])
+    }
+
+    // MARK: - Scripts
+
+    @Test func scriptsParsesHeaderMetadataAndFallbacks() {
+        let url = URL(fileURLWithPath: "/tmp/inbox")
+        let header = """
+        #!/usr/bin/env bash
+        # @cmdbar.title Inbox
+        # @cmdbar.subtitle Alerts, Slack, GitHub, Jira, and Agents
+        # @cmdbar.icon tray
+        # @cmdbar.keywords inbox, alerts, prs, jira
+        echo '[]'
+        """
+
+        let parsed = Scripts.parseMetadata(from: header, filename: "inbox", url: url)
+        #expect(parsed.id == "inbox")
+        #expect(parsed.title == "Inbox")
+        #expect(parsed.subtitle == "Alerts, Slack, GitHub, Jira, and Agents")
+        #expect(parsed.symbolName == "tray")
+        #expect(parsed.keywords == ["inbox", "alerts", "prs", "jira"])
+
+        let fallback = Scripts.parseMetadata(from: "#!/bin/sh\necho '[]'\n", filename: "my-tool", url: URL(fileURLWithPath: "/tmp/my-tool"))
+        #expect(fallback.title == "my-tool")
+        #expect(fallback.symbolName == "terminal")
+        #expect(fallback.keywords.isEmpty)
+    }
+
+    @Test func scriptsDecodesJsonItemsAndDelimitedShellEnv() throws {
+        let json = """
+        [
+          {
+            "id": "alert:1",
+            "title": "KubePodCrashLooping",
+            "subtitle": "prod · 5m ago",
+            "icon": "exclamationmark.triangle",
+            "iconColor": "red",
+            "badge": "Critical",
+            "keywords": ["alert", "prod"],
+            "action": { "type": "run", "label": "Open in Rex", "command": ["echo", "hi"] },
+            "secondaryAction": { "type": "open", "label": "Open in Browser", "target": "https://example.com" }
+          },
+          {
+            "title": "Minimal Item"
+          }
+        ]
+        """
+
+        let items = try Scripts.decodeItems(from: Data(json.utf8))
+        #expect(items.count == 2)
+        #expect(items[0].id == "alert:1")
+        #expect(items[0].iconColor == .red)
+        #expect(items[0].badge == "Critical")
+        #expect(items[0].keywords == ["alert", "prod"])
+        #expect(items[0].action?.type == .run)
+        #expect(items[0].action?.displayLabel == "Open in Rex")
+        #expect(items[0].secondaryAction?.type == .open)
+        #expect(items[0].secondaryAction?.displayLabel == "Open in Browser")
+
+        #expect(items[1].id == "1-Minimal Item")
+        #expect(items[1].subtitle == "")
+        #expect(items[1].keywords.isEmpty)
+
+        // Delimited null-separated env parsing ignores MOTD noise before/after markers
+        var envBytes = Data("welcome motd\n".utf8)
+        envBytes.append(Data("__START__\0PATH=/opt/homebrew/bin:/usr/bin\0FOO=bar=baz\0__END__\0".utf8))
+        envBytes.append(Data("trailing\n".utf8))
+        let env = ShellEnvironmentCache.parseDelimitedNullEnv(envBytes, startMarker: "__START__", endMarker: "__END__")
+        #expect(env?["PATH"] == "/opt/homebrew/bin:/usr/bin")
+        #expect(env?["FOO"] == "bar=baz")
+    }
+
+    @Test @MainActor func scriptsDiscoveryExecutionAndViewModelIntegration() async throws {
+        let suiteName = "cmdbar.tests.scripts.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cmdbar-scripts-\(UUID().uuidString)", isDirectory: true)
+        let fm = FileManager.default
+        try fm.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tempDir) }
+
+        // Executable script
+        let okScript = tempDir.appendingPathComponent("demo")
+        let okContent = """
+        #!/bin/sh
+        # @cmdbar.title Demo Inbox
+        # @cmdbar.subtitle Test items
+        # @cmdbar.icon tray
+        # @cmdbar.keywords inbox, demo
+        if [ "$CMDBAR_REFRESH" = "1" ]; then
+          printf '[{"id":"1","title":"Refreshed Item","subtitle":"fresh","badge":"Alert","keywords":["alert"],"action":{"type":"copy","text":"refreshed"}}]'
+        else
+          printf '[{"id":"1","title":"Initial Item","subtitle":"cached","badge":"PR","keywords":["github"],"action":{"type":"run","label":"Open in Rex","command":["true"]},"secondaryAction":{"type":"open","label":"Browser","target":"https://example.com"}}]'
+        fi
+        """
+        try okContent.write(to: okScript, atomically: true, encoding: .utf8)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: okScript.path)
+
+        // Failing script
+        let failScript = tempDir.appendingPathComponent("broken")
+        try "#!/bin/sh\n# @cmdbar.title Broken\necho 'boom' >&2\nexit 1\n".write(to: failScript, atomically: true, encoding: .utf8)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: failScript.path)
+
+        // Non-executable file (must be ignored)
+        let nonExec = tempDir.appendingPathComponent("README.md")
+        try "# ignored".write(to: nonExec, atomically: true, encoding: .utf8)
+
+        let settings = SettingsStore(defaults: defaults)
+        let scriptsCombo = HotkeyCombo(keyCode: 1, modifiers: 2048)
+        let demoCombo = HotkeyCombo(keyCode: 2, modifiers: 2048)
+        settings.scriptsDirectoryPath = tempDir.path
+        settings.scriptsHotkey = scriptsCombo
+        settings.scriptSourceHotkeys["demo"] = demoCombo
+
+        let reloaded = SettingsStore(defaults: defaults)
+        #expect(reloaded.scriptsDirectoryPath == tempDir.path)
+        #expect(reloaded.scriptsHotkey == scriptsCombo)
+        #expect(reloaded.scriptSourceHotkeys["demo"] == demoCombo)
+
+        let scripts = Scripts(directoryPath: reloaded.scriptsDirectoryPath)
+        #expect(scripts.sources.map(\.id) == ["broken", "demo"])
+
+        let demoSource = try #require(scripts.sources.first { $0.id == "demo" })
+        let initialRun = await scripts.run(demoSource, refresh: false)
+        if case .success(let items) = initialRun {
+            #expect(items.first?.title == "Initial Item")
+        } else {
+            Issue.record("Expected initial script run to succeed")
+        }
+
+        let refreshedRun = await scripts.run(demoSource, refresh: true)
+        if case .success(let items) = refreshedRun {
+            #expect(items.first?.title == "Refreshed Item")
+        } else {
+            Issue.record("Expected refreshed script run to succeed")
+        }
+
+        let brokenSource = try #require(scripts.sources.first { $0.id == "broken" })
+        let failedRun = await scripts.run(brokenSource, refresh: false)
+        if case .failure(let msg) = failedRun {
+            #expect(msg.contains("boom"))
+        } else {
+            Issue.record("Expected broken script to fail")
+        }
+
+        // ViewModel root search discovers script by keyword and enters it
+        let clipboardStore = ClipboardStore(databasePath: ":memory:")
+        let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: reloaded)
+        let vm = LauncherViewModel(
+            settings: reloaded,
+            apps: Apps(searchPaths: []),
+            scripts: scripts,
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor
+        )
+
+        vm.query = "inbox"
+        #expect(vm.results.first?.title == "Demo Inbox")
+
+        vm.enterScriptSource(demoSource)
+        for _ in 0..<50 where vm.isLoadingScript {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(vm.isLoadingScript == false)
+        #expect(vm.results.first?.title == "Initial Item")
+        #expect(vm.results.first?.badge == "PR")
+        #expect(vm.footerHints == [
+            FooterShortcutHint(key: "↩", label: "Open in Rex"),
+            FooterShortcutHint(key: "⌘↩", label: "Browser"),
+            FooterShortcutHint(key: "⌘R", label: "Refresh"),
+            FooterShortcutHint(key: "⎋", label: "Back"),
+        ])
+
+        // Keyword filtering inside active script
+        vm.query = "github"
+        #expect(vm.results.count == 1)
+        vm.query = "nonexistent"
+        #expect(vm.results.isEmpty)
     }
 }
