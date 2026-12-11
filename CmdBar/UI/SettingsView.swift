@@ -11,6 +11,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
     case windows
     case safari
     case timer
+    case scripts
 
     var id: String { rawValue }
 
@@ -24,6 +25,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .windows: return "Windows"
         case .safari: return "Safari"
         case .timer: return "Timer"
+        case .scripts: return "Scripts"
         }
     }
 
@@ -37,6 +39,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .windows: return "macwindow.on.rectangle"
         case .safari: return "safari"
         case .timer: return "timer"
+        case .scripts: return "terminal"
         }
     }
 
@@ -50,6 +53,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .windows: return ["window", "windows", "switch", "switcher", "layout", "tile", "snap", "center", "width", "height", "half", "third", "maximize", "shortcut", "hotkey"]
         case .safari: return ["safari", "tabs", "bookmarks", "reading list", "browser", "shortcut", "hotkey"]
         case .timer: return ["timer", "countdown", "alarm", "clock", "presets", "menu bar", "shortcut", "hotkey"]
+        case .scripts: return ["scripts", "script", "commands", "custom", "extensions", "folder", "directory", "shortcut", "hotkey"]
         }
     }
 }
@@ -58,6 +62,7 @@ struct SettingsView: View {
     @Bindable var settings: SettingsStore
     let apps: Apps
     let files: Files
+    let scripts: Scripts
     let clipboardStore: ClipboardStore
     let updateCheckService: UpdateCheckService
 
@@ -135,7 +140,82 @@ struct SettingsView: View {
             safariPane
         case .timer:
             timerPane
+        case .scripts:
+            scriptsPane
         }
+    }
+
+    private var scriptsPane: some View {
+        Form {
+            Section {
+                LabeledContent("Toggle Scripts") {
+                    OptionalHotkeyRecorderView(hotkey: $settings.scriptsHotkey)
+                }
+
+                LabeledContent("Scripts Folder") {
+                    HStack(spacing: 8) {
+                        Text(abbreviateHomePath(settings.scriptsDirectoryPath))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Button("Choose…") {
+                            chooseScriptsFolder()
+                        }
+                        if settings.scriptsDirectoryPath != Scripts.defaultDirectoryPath {
+                            Button("Reset") {
+                                settings.scriptsDirectoryPath = Scripts.defaultDirectoryPath
+                            }
+                        }
+                    }
+                }
+
+                LabeledContent("Discovered Scripts") {
+                    HStack(spacing: 10) {
+                        Text("\(scripts.sources.count) found")
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                        Button("Refresh Scripts") {
+                            scripts.refresh()
+                        }
+                    }
+                }
+            }
+
+            if !scripts.sources.isEmpty {
+                Section("Script Shortcuts") {
+                    ForEach(scripts.sources) { source in
+                        LabeledContent("Toggle \(source.title)") {
+                            OptionalHotkeyRecorderView(hotkey: scriptHotkeyBinding(for: source))
+                        }
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func chooseScriptsFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Select"
+        if panel.runModal() == .OK, let url = panel.url {
+            settings.scriptsDirectoryPath = url.standardizedFileURL.path
+        }
+    }
+
+    private func scriptHotkeyBinding(for source: ScriptSource) -> Binding<HotkeyCombo?> {
+        Binding(
+            get: { settings.scriptSourceHotkeys[source.id] },
+            set: { newValue in
+                if let newValue {
+                    settings.scriptSourceHotkeys[source.id] = newValue
+                } else {
+                    settings.scriptSourceHotkeys.removeValue(forKey: source.id)
+                }
+            }
+        )
     }
 
     private var filesPane: some View {

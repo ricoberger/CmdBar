@@ -36,7 +36,10 @@ final class LauncherViewModel {
     private(set) var windowSwitcherOnly: Bool = false
     private(set) var activeGeneratorSubcommand: GeneratorSubcommand?
     private(set) var activeSafariSubcommand: SafariSubcommand?
+    private(set) var activeScriptSource: ScriptSource?
+    private(set) var isLoadingScript: Bool = false
     private var enteredGeneratorSubcommandFromRootSearch: Bool = false
+    private var enteredScriptSourceFromRootSearch: Bool = false
 
     private(set) var results: [SearchResult] = []
     private(set) var activeGeneratorPreview: GeneratorPreview?
@@ -49,6 +52,7 @@ final class LauncherViewModel {
     let settings: SettingsStore
     let apps: Apps
     let files: Files
+    let scripts: Scripts
     let clipboardStore: ClipboardStore
     let clipboardMonitor: ClipboardMonitor
     let updateCheckService: UpdateCheckService
@@ -59,6 +63,8 @@ final class LauncherViewModel {
     private var safariTabs: [SafariTab] = []
     private var safariBookmarks: [SafariBookmark] = []
     private var safariReadingList: [SafariReadingListItem] = []
+    private var scriptItems: [ScriptItem] = []
+    private var scriptRunTask: Task<Void, Never>?
     private var fileSearchTask: Task<Void, Never>?
     private var fileSearchGeneration: UInt64 = 0
 
@@ -69,6 +75,7 @@ final class LauncherViewModel {
         settings: SettingsStore,
         apps: Apps,
         files: Files = Files(searchPaths: [], exclusions: [], scanOnInit: false),
+        scripts: Scripts = Scripts(directoryPath: Scripts.defaultDirectoryPath, scanOnInit: false),
         clipboardStore: ClipboardStore,
         clipboardMonitor: ClipboardMonitor,
         updateCheckService: UpdateCheckService = UpdateCheckService(),
@@ -77,6 +84,7 @@ final class LauncherViewModel {
         self.settings = settings
         self.apps = apps
         self.files = files
+        self.scripts = scripts
         self.clipboardStore = clipboardStore
         self.clipboardMonitor = clipboardMonitor
         self.updateCheckService = updateCheckService
@@ -85,7 +93,7 @@ final class LauncherViewModel {
     }
 
     var isInSubView: Bool {
-        activeRootCommand != nil || activeGeneratorSubcommand != nil || activeSafariSubcommand != nil
+        activeRootCommand != nil || activeGeneratorSubcommand != nil || activeSafariSubcommand != nil || activeScriptSource != nil
     }
 
     var isSearchInputDisabled: Bool {
@@ -98,6 +106,9 @@ final class LauncherViewModel {
         }
         if let safariSub = activeSafariSubcommand {
             return safariSub.title
+        }
+        if let script = activeScriptSource {
+            return script.title
         }
         if activeRootCommand == .windows && windowSwitcherOnly {
             return "Window: Switch"
@@ -115,8 +126,23 @@ final class LauncherViewModel {
 
         if let selected = selectedResult {
             switch selected.kind {
-            case .rootCommand, .generatorSubcommand, .windowSwitcher, .safariSubcommand:
+            case .rootCommand, .generatorSubcommand, .windowSwitcher, .safariSubcommand, .scriptSource:
                 hints.append(FooterShortcutHint(key: "↩", label: "Select"))
+            case .scriptItem(let item):
+                if let action = item.action {
+                    let primaryLabel: String
+                    if action.type == .copy, action.label == nil, settings.autoPasteOnSelect {
+                        primaryLabel = "Paste"
+                    } else {
+                        primaryLabel = action.displayLabel
+                    }
+                    hints.append(FooterShortcutHint(key: "↩", label: primaryLabel))
+                }
+                if let secondary = item.secondaryAction {
+                    hints.append(FooterShortcutHint(key: "⌘↩", label: secondary.displayLabel))
+                } else if item.action?.type == .copy, settings.autoPasteOnSelect {
+                    hints.append(FooterShortcutHint(key: "⌘↩", label: "Copy"))
+                }
             case .app, .safariBookmark, .safariReadingListItem, .updateAvailable:
                 hints.append(FooterShortcutHint(key: "↩", label: "Open"))
             case .file:
@@ -159,6 +185,10 @@ final class LauncherViewModel {
             }
         }
 
+        if activeScriptSource != nil {
+            hints.append(FooterShortcutHint(key: "⌘R", label: "Refresh"))
+        }
+
         hints.append(FooterShortcutHint(key: "⎋", label: isInSubView ? "Back" : "Close"))
         return hints
     }
@@ -174,6 +204,9 @@ final class LauncherViewModel {
         if let safariSub = activeSafariSubcommand {
             return safariSub.searchPlaceholder
         }
+        if let script = activeScriptSource {
+            return script.searchPlaceholder
+        }
         if activeRootCommand == .windows && windowSwitcherOnly {
             return "Search open windows…"
         }
@@ -188,14 +221,20 @@ final class LauncherViewModel {
         previousApp: NSRunningApplication?,
         initialRootCommand: RootCommand? = nil,
         windowSwitcherOnly: Bool = false,
-        initialSafariSubcommand: SafariSubcommand? = nil
+        initialSafariSubcommand: SafariSubcommand? = nil,
+        initialScriptSourceID: String? = nil
     ) {
+        cancelActiveScriptRun()
         self.previousApp = previousApp
         self.activeRootCommand = (initialRootCommand == .settings) ? nil : initialRootCommand
         self.windowSwitcherOnly = (initialRootCommand == .windows) && windowSwitcherOnly
         self.activeGeneratorSubcommand = nil
         self.activeSafariSubcommand = (initialRootCommand == .safari) ? initialSafariSubcommand : nil
+        self.activeScriptSource = nil
+        self.scriptItems = []
+        self.isLoadingScript = false
         self.enteredGeneratorSubcommandFromRootSearch = false
+        self.enteredScriptSourceFromRootSearch = false
         self.activeGeneratorPreview = nil
         self.emptyStateMessage = nil
         self.emptyStateActionTitle = nil
@@ -207,10 +246,18 @@ final class LauncherViewModel {
         self.clipboardStore.pruneExpired(retentionDays: settings.clipboardRetentionDays)
         self.clipboardStore.reloadEntries()
 
+        if let scriptID = initialScriptSourceID,
+           let source = scripts.sources.first(where: { $0.id == scriptID }) {
+            enterScriptSource(source, fromRootSearch: true)
+            return
+        }
+
         if let safariSub = self.activeSafariSubcommand {
             loadSafariData(for: safariSub)
         } else if self.activeRootCommand == .files {
             files.refreshIfStale()
+        } else if self.activeRootCommand == .scripts {
+            scripts.refresh()
         }
         rebuildResults()
     }
@@ -222,11 +269,16 @@ final class LauncherViewModel {
             return
         }
 
+        cancelActiveScriptRun()
         activeRootCommand = command
         windowSwitcherOnly = false
         activeGeneratorSubcommand = nil
         activeSafariSubcommand = nil
+        activeScriptSource = nil
+        scriptItems = []
+        isLoadingScript = false
         enteredGeneratorSubcommandFromRootSearch = false
+        enteredScriptSourceFromRootSearch = false
         activeGeneratorPreview = nil
         emptyStateMessage = nil
         emptyStateActionTitle = nil
@@ -240,6 +292,8 @@ final class LauncherViewModel {
             clipboardStore.reloadEntries()
         } else if command == .files {
             files.refreshIfStale()
+        } else if command == .scripts {
+            scripts.refresh()
         }
 
         if query.isEmpty {
@@ -366,11 +420,108 @@ final class LauncherViewModel {
         }
     }
 
+    func enterScriptSource(_ source: ScriptSource, fromRootSearch: Bool? = nil) {
+        enteredScriptSourceFromRootSearch = fromRootSearch ?? (activeRootCommand == nil)
+        activeRootCommand = .scripts
+        activeScriptSource = source
+        windowSwitcherOnly = false
+        activeGeneratorSubcommand = nil
+        activeSafariSubcommand = nil
+        enteredGeneratorSubcommandFromRootSearch = false
+        activeGeneratorPreview = nil
+        statusMessage = nil
+
+        if query.isEmpty {
+            selectedIndex = 0
+        } else {
+            query = ""
+            selectedIndex = 0
+        }
+        runActiveScript(refresh: false)
+    }
+
+    func refreshActiveScript() {
+        guard activeScriptSource != nil else { return }
+        runActiveScript(refresh: true)
+    }
+
+    func cancelActiveScriptRun() {
+        scriptRunTask?.cancel()
+        scriptRunTask = nil
+        isLoadingScript = false
+    }
+
+    private func runActiveScript(refresh: Bool) {
+        guard let source = activeScriptSource else { return }
+        scriptRunTask?.cancel()
+        isLoadingScript = true
+        scriptItems = []
+        emptyStateMessage = "Loading \(source.title)…"
+        emptyStateActionTitle = nil
+        emptyStateAction = nil
+        results = []
+        selectedIndex = 0
+
+        let sourceID = source.id
+        scriptRunTask = Task { [weak self] in
+            guard let self else { return }
+            let runResult = await self.scripts.run(source, refresh: refresh)
+            guard !Task.isCancelled, self.activeScriptSource?.id == sourceID else { return }
+
+            self.isLoadingScript = false
+            switch runResult {
+            case .success(let items):
+                self.scriptItems = items
+                if items.isEmpty {
+                    self.emptyStateMessage = "No items returned by \(source.title)."
+                    self.emptyStateActionTitle = "Refresh"
+                    self.emptyStateAction = { [weak self] in
+                        self?.refreshActiveScript()
+                    }
+                } else {
+                    self.emptyStateMessage = nil
+                    self.emptyStateActionTitle = nil
+                    self.emptyStateAction = nil
+                }
+                self.rebuildResults()
+
+            case .failure(let message):
+                self.scriptItems = []
+                self.emptyStateMessage = message
+                self.emptyStateActionTitle = "Retry"
+                self.emptyStateAction = { [weak self] in
+                    self?.refreshActiveScript()
+                }
+                self.rebuildResults()
+            }
+        }
+    }
+
     func navigateBack() {
         statusMessage = nil
         emptyStateMessage = nil
         emptyStateActionTitle = nil
         emptyStateAction = nil
+
+        if activeScriptSource != nil {
+            cancelActiveScriptRun()
+            activeScriptSource = nil
+            scriptItems = []
+            if enteredScriptSourceFromRootSearch {
+                activeRootCommand = nil
+                enteredScriptSourceFromRootSearch = false
+            } else {
+                activeRootCommand = .scripts
+            }
+            if query.isEmpty {
+                selectedIndex = 0
+                rebuildResults()
+            } else {
+                query = ""
+                selectedIndex = 0
+            }
+            return
+        }
 
         if activeGeneratorSubcommand != nil {
             activeGeneratorSubcommand = nil
@@ -428,9 +579,13 @@ final class LauncherViewModel {
     }
 
     func exitToRoot() {
+        cancelActiveScriptRun()
         activeGeneratorSubcommand = nil
         activeSafariSubcommand = nil
+        activeScriptSource = nil
+        scriptItems = []
         enteredGeneratorSubcommandFromRootSearch = false
+        enteredScriptSourceFromRootSearch = false
         activeGeneratorPreview = nil
         activeRootCommand = nil
         windowSwitcherOnly = false
@@ -456,6 +611,10 @@ final class LauncherViewModel {
     }
 
     func regenerateValue() {
+        if activeScriptSource != nil {
+            refreshActiveScript()
+            return
+        }
         guard activeGeneratorSubcommand?.supportsRegenerate == true else { return }
         rebuildResults()
     }
@@ -614,6 +773,47 @@ final class LauncherViewModel {
             if !results.isEmpty {
                 selectedIndex = min(prevIndex, results.count - 1)
             }
+
+        case .scriptSource(let source):
+            enterScriptSource(source)
+
+        case .scriptItem(let item):
+            if copyOnly {
+                if let secondary = item.secondaryAction {
+                    executeScriptAction(secondary, copyOnly: true)
+                } else if let primary = item.action, primary.type == .copy {
+                    executeScriptAction(primary, copyOnly: true)
+                }
+            } else if let primary = item.action {
+                executeScriptAction(primary, copyOnly: false)
+            }
+        }
+    }
+
+    private func executeScriptAction(_ action: ScriptAction, copyOnly: Bool) {
+        switch action.type {
+        case .open:
+            guard let target = action.target, !target.isEmpty else { return }
+            onDismiss?()
+            scripts.openTarget(target)
+
+        case .copy:
+            guard let text = action.text else { return }
+            clipboardMonitor.copyToPasteboard(text, trackInHistory: true)
+            clipboardStore.addText(
+                text,
+                sourceApp: "CmdBar",
+                retentionDays: settings.clipboardRetentionDays
+            )
+            let shouldPaste = !copyOnly && settings.autoPasteOnSelect
+            let target = previousApp
+            onDismiss?()
+            clipboardMonitor.pasteIntoPreviousApp(previousApp: target, autoPaste: shouldPaste)
+
+        case .run:
+            guard let command = action.command, !command.isEmpty else { return }
+            onDismiss?()
+            scripts.runCommand(command)
         }
     }
 
@@ -876,6 +1076,24 @@ final class LauncherViewModel {
             }
         }
 
+        // 6. Custom Scripts
+        for source in scripts.sources {
+            if let s = FuzzyMatcher.bestScore(query: trimmed, primary: source.title, keywords: source.keywords + [source.id]) {
+                scored.append(
+                    SearchResult(
+                        id: "script-source-\(source.id)",
+                        title: source.title,
+                        subtitle: source.subtitle,
+                        category: .script,
+                        symbolName: source.symbolName,
+                        appIcon: nil,
+                        kind: .scriptSource(source),
+                        score: s + 480
+                    )
+                )
+            }
+        }
+
         scored.sort { lhs, rhs in
             if lhs.score != rhs.score { return lhs.score > rhs.score }
             return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
@@ -902,8 +1120,113 @@ final class LauncherViewModel {
             return buildSafariResults(query: trimmed)
         case .timer:
             return buildTimerResults(query: trimmed)
+        case .scripts:
+            return buildScriptsResults(query: trimmed)
         case .settings:
             return []
+        }
+    }
+
+    private func buildScriptsResults(query trimmed: String) -> [SearchResult] {
+        if let activeScriptSource {
+            if isLoadingScript {
+                return []
+            }
+            if trimmed.isEmpty {
+                return scriptItems.enumerated().map { idx, item in
+                    SearchResult(
+                        id: "script-item-\(activeScriptSource.id)-\(item.id)-\(idx)",
+                        title: item.title,
+                        subtitle: item.subtitle,
+                        category: .script,
+                        symbolName: item.icon ?? activeScriptSource.symbolName,
+                        symbolColor: item.iconColor,
+                        badge: item.badge,
+                        appIcon: nil,
+                        kind: .scriptItem(item),
+                        score: 10_000 - idx
+                    )
+                }
+            }
+
+            var scored: [SearchResult] = []
+            for (idx, item) in scriptItems.enumerated() {
+                var extraKeywords = item.keywords
+                if !item.subtitle.isEmpty {
+                    extraKeywords.append(item.subtitle)
+                }
+                if let badge = item.badge, !badge.isEmpty {
+                    extraKeywords.append(badge)
+                }
+                if let s = FuzzyMatcher.bestScore(query: trimmed, primary: item.title, keywords: extraKeywords) {
+                    scored.append(
+                        SearchResult(
+                            id: "script-item-\(activeScriptSource.id)-\(item.id)-\(idx)",
+                            title: item.title,
+                            subtitle: item.subtitle,
+                            category: .script,
+                            symbolName: item.icon ?? activeScriptSource.symbolName,
+                            symbolColor: item.iconColor,
+                            badge: item.badge,
+                            appIcon: nil,
+                            kind: .scriptItem(item),
+                            score: s
+                        )
+                    )
+                }
+            }
+            return scored.sorted { lhs, rhs in
+                if lhs.score != rhs.score { return lhs.score > rhs.score }
+                return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+            }
+        }
+
+        if scripts.sources.isEmpty {
+            emptyStateMessage = "No executable scripts found in \(scripts.directoryPath)."
+            emptyStateActionTitle = "Open Scripts Settings"
+            emptyStateAction = { [weak self] in
+                self?.onDismiss?()
+                self?.onOpenSettings?()
+            }
+            return []
+        }
+
+        emptyStateMessage = nil
+        emptyStateActionTitle = nil
+        emptyStateAction = nil
+
+        if trimmed.isEmpty {
+            return scripts.sources.enumerated().map { idx, source in
+                SearchResult(
+                    id: "script-source-\(source.id)",
+                    title: source.title,
+                    subtitle: source.subtitle,
+                    category: .script,
+                    symbolName: source.symbolName,
+                    appIcon: nil,
+                    kind: .scriptSource(source),
+                    score: 10_000 - idx
+                )
+            }
+        }
+
+        return scripts.sources.compactMap { source in
+            guard let s = FuzzyMatcher.bestScore(query: trimmed, primary: source.title, keywords: source.keywords + [source.id]) else {
+                return nil
+            }
+            return SearchResult(
+                id: "script-source-\(source.id)",
+                title: source.title,
+                subtitle: source.subtitle,
+                category: .script,
+                symbolName: source.symbolName,
+                appIcon: nil,
+                kind: .scriptSource(source),
+                score: s
+            )
+        }.sorted { lhs, rhs in
+            if lhs.score != rhs.score { return lhs.score > rhs.score }
+            return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
         }
     }
 

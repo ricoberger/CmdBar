@@ -125,9 +125,14 @@ struct LauncherView: View {
     private var emptyState: some View {
         VStack(spacing: 10) {
             Spacer()
-            Image(systemName: viewModel.emptyStateActionTitle != nil ? "lock.shield" : "magnifyingglass")
-                .font(.system(size: 28))
-                .foregroundStyle(.tertiary)
+            if viewModel.isLoadingScript {
+                ProgressView()
+                    .controlSize(.regular)
+            } else {
+                Image(systemName: viewModel.emptyStateActionTitle != nil ? "exclamationmark.triangle" : "magnifyingglass")
+                    .font(.system(size: 28))
+                    .foregroundStyle(.tertiary)
+            }
             Text(viewModel.emptyStateMessage ?? "No matching results")
                 .font(.headline)
                 .foregroundStyle(.secondary)
@@ -221,7 +226,7 @@ private struct ResultRowView: View {
 
             Spacer(minLength: 8)
 
-            Text(result.category.rawValue)
+            Text(result.badge ?? result.category.rawValue)
                 .font(.caption2.weight(.medium))
                 .foregroundStyle(isSelected ? .primary : .secondary)
                 .padding(.horizontal, 7)
@@ -254,9 +259,24 @@ private struct ResultRowView: View {
         } else {
             Image(systemName: result.symbolName ?? "sparkles")
                 .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(isSelected ? Color.accentColor : .secondary)
+                .foregroundStyle(symbolForegroundColor)
                 .frame(width: 26, height: 26)
                 .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
+    }
+
+    private var symbolForegroundColor: Color {
+        if let color = result.symbolColor {
+            switch color {
+            case .red: return .red
+            case .orange: return .orange
+            case .yellow: return .yellow
+            case .green: return .green
+            case .blue: return .blue
+            case .purple: return .purple
+            case .gray: return .secondary
+            }
+        }
+        return isSelected ? Color.accentColor : .secondary
     }
 }

@@ -1,0 +1,581 @@
+import AppKit
+import Foundation
+import Observation
+
+nonisolated enum ScriptIconColor: String, Codable, Equatable, Sendable {
+    case red
+    case orange
+    case yellow
+    case green
+    case blue
+    case purple
+    case gray
+}
+
+nonisolated struct ScriptAction: Codable, Equatable, Sendable {
+    enum Kind: String, Codable, Equatable, Sendable {
+        case open
+        case copy
+        case run
+    }
+
+    let type: Kind
+    let label: String?
+    let target: String?
+    let text: String?
+    let command: [String]?
+
+    init(
+        type: Kind,
+        label: String? = nil,
+        target: String? = nil,
+        text: String? = nil,
+        command: [String]? = nil
+    ) {
+        self.type = type
+        self.label = label
+        self.target = target
+        self.text = text
+        self.command = command
+    }
+
+    var displayLabel: String {
+        if let label = label?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty {
+            return label
+        }
+        switch type {
+        case .open: return "Open"
+        case .copy: return "Copy"
+        case .run: return "Run"
+        }
+    }
+}
+
+nonisolated struct ScriptItem: Identifiable, Equatable, Sendable {
+    let id: String
+    let title: String
+    let subtitle: String
+    let icon: String?
+    let iconColor: ScriptIconColor?
+    let badge: String?
+    let keywords: [String]
+    let action: ScriptAction?
+    let secondaryAction: ScriptAction?
+}
+
+nonisolated struct ScriptSource: Identifiable, Equatable, Sendable {
+    let id: String
+    let url: URL
+    let title: String
+    let subtitle: String
+    let symbolName: String
+    let keywords: [String]
+
+    var searchPlaceholder: String {
+        "Search \(title)…"
+    }
+}
+
+nonisolated enum ScriptRunResult: Equatable, Sendable {
+    case success([ScriptItem])
+    case failure(String)
+}
+
+private nonisolated struct RawScriptItem: Decodable {
+    let id: String?
+    let title: String
+    let subtitle: String?
+    let icon: String?
+    let iconColor: String?
+    let badge: String?
+    let keywords: [String]?
+    let action: ScriptAction?
+    let secondaryAction: ScriptAction?
+}
+
+@Observable
+final class Scripts {
+    private(set) var directoryPath: String
+    private(set) var sources: [ScriptSource] = []
+
+    var onSourcesUpdated: (() -> Void)?
+
+    private let envCache = ShellEnvironmentCache()
+
+    static var defaultDirectoryPath: String {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".config/cmdbar/scripts")
+            .path
+    }
+
+    init(directoryPath: String = Scripts.defaultDirectoryPath, scanOnInit: Bool = true) {
+        self.directoryPath = Self.expandPath(directoryPath)
+        if scanOnInit {
+            refresh()
+        }
+    }
+
+    func updateDirectoryPath(_ newPath: String) {
+        directoryPath = Self.expandPath(newPath)
+        refresh()
+    }
+
+    func refresh() {
+        envCache.invalidate()
+        sources = Self.discoverScripts(in: directoryPath)
+        onSourcesUpdated?()
+    }
+
+    func run(
+        _ source: ScriptSource,
+        refresh: Bool = false,
+        timeout: TimeInterval = 30
+    ) async -> ScriptRunResult {
+        let envCache = self.envCache
+        return await Self.executeScript(
+            source: source,
+            refresh: refresh,
+            timeout: timeout,
+            envCache: envCache
+        )
+    }
+
+    func runCommand(_ command: [String]) {
+        guard !command.isEmpty else { return }
+        let envCache = self.envCache
+        DispatchQueue.global(qos: .userInitiated).async {
+            let env = envCache.resolve()
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+            process.arguments = command
+            process.environment = env
+            process.standardInput = FileHandle.nullDevice
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            try? process.run()
+        }
+    }
+
+    func openTarget(_ target: String) {
+        let trimmed = target.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if let url = URL(string: trimmed), let scheme = url.scheme, !scheme.isEmpty {
+            NSWorkspace.shared.open(url)
+        } else {
+            let expanded = Self.expandPath(trimmed)
+            NSWorkspace.shared.open(URL(fileURLWithPath: expanded))
+        }
+    }
+
+    // MARK: - Discovery & Metadata Parsing
+
+    nonisolated static func expandPath(_ path: String) -> String {
+        let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return defaultDirectoryPath }
+        return (trimmed as NSString).expandingTildeInPath
+    }
+
+    nonisolated static func discoverScripts(in directoryPath: String) -> [ScriptSource] {
+        let expanded = expandPath(directoryPath)
+        let dirURL = URL(fileURLWithPath: expanded, isDirectory: true)
+        let fm = FileManager.default
+
+        guard let contents = try? fm.contentsOfDirectory(
+            at: dirURL,
+            includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            return []
+        }
+
+        var found: [ScriptSource] = []
+        for url in contents {
+            let resolvedPath = url.resolvingSymlinksInPath().path
+            var isDir: ObjCBool = false
+            guard fm.fileExists(atPath: resolvedPath, isDirectory: &isDir), !isDir.boolValue else {
+                continue
+            }
+            guard fm.isExecutableFile(atPath: url.path) else {
+                continue
+            }
+
+            let filename = url.lastPathComponent
+            let header = readHeaderPrefix(of: url)
+            let source = parseMetadata(from: header, filename: filename, url: url)
+            found.append(source)
+        }
+
+        found.sort {
+            $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
+        }
+        return found
+    }
+
+    nonisolated static func parseMetadata(from content: String, filename: String, url: URL) -> ScriptSource {
+        var title: String?
+        var subtitle: String?
+        var icon: String?
+        var keywords: [String] = []
+
+        let lines = content.components(separatedBy: .newlines).prefix(40)
+        for rawLine in lines {
+            let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty else { continue }
+
+            let commentBody: String
+            if trimmed.hasPrefix("#") {
+                commentBody = String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces)
+            } else if trimmed.hasPrefix("//") {
+                commentBody = String(trimmed.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+            } else {
+                continue
+            }
+
+            guard commentBody.hasPrefix("@cmdbar.") else { continue }
+            let rest = String(commentBody.dropFirst("@cmdbar.".count))
+
+            let keyEnd = rest.firstIndex(where: { $0.isWhitespace || $0 == ":" }) ?? rest.endIndex
+            let key = String(rest[..<keyEnd]).lowercased()
+            var value = String(rest[keyEnd...]).trimmingCharacters(in: .whitespaces)
+            if value.hasPrefix(":") {
+                value = String(value.dropFirst()).trimmingCharacters(in: .whitespaces)
+            }
+            guard !value.isEmpty else { continue }
+
+            switch key {
+            case "title":
+                title = value
+            case "subtitle":
+                subtitle = value
+            case "icon":
+                icon = value
+            case "keywords":
+                keywords = value
+                    .split(separator: ",")
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { !$0.isEmpty }
+            default:
+                break
+            }
+        }
+
+        let resolvedTitle = title ?? filename
+        let resolvedSubtitle = subtitle ?? abbreviateHome(url.path)
+        let resolvedIcon = icon ?? "terminal"
+
+        return ScriptSource(
+            id: filename,
+            url: url,
+            title: resolvedTitle,
+            subtitle: resolvedSubtitle,
+            symbolName: resolvedIcon,
+            keywords: keywords
+        )
+    }
+
+    nonisolated static func decodeItems(from data: Data) throws -> [ScriptItem] {
+        let rawItems = try JSONDecoder().decode([RawScriptItem].self, from: data)
+        return rawItems.enumerated().map { idx, raw in
+            let itemID: String
+            if let explicitID = raw.id?.trimmingCharacters(in: .whitespacesAndNewlines), !explicitID.isEmpty {
+                itemID = explicitID
+            } else {
+                itemID = "\(idx)-\(raw.title)"
+            }
+            let color = raw.iconColor
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+                .flatMap(ScriptIconColor.init(rawValue:))
+
+            return ScriptItem(
+                id: itemID,
+                title: raw.title,
+                subtitle: raw.subtitle ?? "",
+                icon: raw.icon?.trimmingCharacters(in: .whitespacesAndNewlines),
+                iconColor: color,
+                badge: raw.badge?.trimmingCharacters(in: .whitespacesAndNewlines),
+                keywords: raw.keywords ?? [],
+                action: raw.action,
+                secondaryAction: raw.secondaryAction
+            )
+        }
+    }
+
+    // MARK: - Process Execution
+
+    private nonisolated static func executeScript(
+        source: ScriptSource,
+        refresh: Bool,
+        timeout: TimeInterval,
+        envCache: ShellEnvironmentCache
+    ) async -> ScriptRunResult {
+        let state = ProcessHolder()
+
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    var env = envCache.resolve()
+                    if refresh {
+                        env["CMDBAR_REFRESH"] = "1"
+                    }
+
+                    let process = Process()
+                    process.executableURL = source.url
+                    process.arguments = []
+                    process.environment = env
+                    process.standardInput = FileHandle.nullDevice
+
+                    let stdoutPipe = Pipe()
+                    let stderrPipe = Pipe()
+                    process.standardOutput = stdoutPipe
+                    process.standardError = stderrPipe
+
+                    guard state.setProcessIfNotCancelled(process) else {
+                        continuation.resume(returning: .failure("Cancelled"))
+                        return
+                    }
+
+                    do {
+                        try process.run()
+                    } catch {
+                        continuation.resume(returning: .failure("Failed to run \(source.id): \(error.localizedDescription)"))
+                        return
+                    }
+
+                    let timeoutWork = DispatchWorkItem {
+                        if process.isRunning {
+                            state.markTimedOut()
+                            process.terminate()
+                        }
+                    }
+                    DispatchQueue.global(qos: .utility).asyncAfter(
+                        deadline: .now() + timeout,
+                        execute: timeoutWork
+                    )
+
+                    let ioGroup = DispatchGroup()
+                    var stdoutData = Data()
+                    var stderrData = Data()
+
+                    ioGroup.enter()
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        stdoutData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
+                        ioGroup.leave()
+                    }
+
+                    ioGroup.enter()
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        stderrData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
+                        ioGroup.leave()
+                    }
+
+                    process.waitUntilExit()
+                    timeoutWork.cancel()
+                    ioGroup.wait()
+
+                    if state.isCancelled {
+                        continuation.resume(returning: .failure("Cancelled"))
+                        return
+                    }
+
+                    if state.didTimeOut {
+                        continuation.resume(returning: .failure("Script timed out after \(Int(timeout))s."))
+                        return
+                    }
+
+                    let status = process.terminationStatus
+                    if status != 0 {
+                        let errText = String(data: stderrData, encoding: .utf8)?
+                            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                        let msg = errText.isEmpty ? "Script exited with status \(status)." : errText
+                        continuation.resume(returning: .failure(msg))
+                        return
+                    }
+
+                    if stdoutData.isEmpty {
+                        continuation.resume(returning: .success([]))
+                        return
+                    }
+
+                    do {
+                        let items = try decodeItems(from: stdoutData)
+                        continuation.resume(returning: .success(items))
+                    } catch {
+                        continuation.resume(returning: .failure("Invalid JSON output: \(error.localizedDescription)"))
+                    }
+                }
+            }
+        } onCancel: {
+            state.cancel()
+        }
+    }
+
+    private nonisolated static func readHeaderPrefix(of url: URL) -> String {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return "" }
+        defer { try? handle.close() }
+        let data = (try? handle.read(upToCount: 4096)) ?? Data()
+        return String(data: data, encoding: .utf8) ?? ""
+    }
+
+    private nonisolated static func abbreviateHome(_ path: String) -> String {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        if path.hasPrefix(home) {
+            return "~" + path.dropFirst(home.count)
+        }
+        return path
+    }
+}
+
+private nonisolated final class ProcessHolder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var process: Process?
+    private var cancelled = false
+    private var timedOut = false
+
+    var isCancelled: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return cancelled
+    }
+
+    var didTimeOut: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return timedOut
+    }
+
+    func setProcessIfNotCancelled(_ process: Process) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        if cancelled { return false }
+        self.process = process
+        return true
+    }
+
+    func markTimedOut() {
+        lock.lock()
+        defer { lock.unlock() }
+        timedOut = true
+    }
+
+    func cancel() {
+        lock.lock()
+        cancelled = true
+        let proc = process
+        lock.unlock()
+        if let proc, proc.isRunning {
+            proc.terminate()
+        }
+    }
+}
+
+nonisolated final class ShellEnvironmentCache: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cached: [String: String]?
+
+    func invalidate() {
+        lock.lock()
+        cached = nil
+        lock.unlock()
+    }
+
+    func resolve() -> [String: String] {
+        lock.lock()
+        if let cached {
+            lock.unlock()
+            return cached
+        }
+        lock.unlock()
+
+        let resolved = Self.captureShellEnvironment()
+
+        lock.lock()
+        cached = resolved
+        lock.unlock()
+        return resolved
+    }
+
+    static func parseDelimitedNullEnv(_ data: Data, startMarker: String, endMarker: String) -> [String: String]? {
+        let startBytes = Array(startMarker.utf8) + [0]
+        let endBytes = Array(endMarker.utf8) + [0]
+        let bytes = Array(data)
+
+        guard let startRange = bytes.firstRange(of: startBytes),
+              let endRange = bytes[startRange.upperBound...].firstRange(of: endBytes)
+        else {
+            return nil
+        }
+
+        let payload = bytes[startRange.upperBound..<endRange.lowerBound]
+        var result: [String: String] = [:]
+        var entryStart = payload.startIndex
+
+        for idx in payload.indices where payload[idx] == 0 {
+            if idx > entryStart, let entry = String(bytes: payload[entryStart..<idx], encoding: .utf8),
+               let eq = entry.firstIndex(of: "=") {
+                let key = String(entry[..<eq])
+                let val = String(entry[entry.index(after: eq)...])
+                if !key.isEmpty {
+                    result[key] = val
+                }
+            }
+            entryStart = payload.index(after: idx)
+        }
+
+        return result.isEmpty ? nil : result
+    }
+
+    private static func captureShellEnvironment() -> [String: String] {
+        let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
+
+        // Try login + interactive first so both .zprofile/.zshenv and .zshrc exports are captured,
+        // then fall back to login-only if interactive takes too long or fails.
+        if let env = runEnvCapture(shell: shell, flags: ["-l", "-i", "-c"], timeout: 5) {
+            return env
+        }
+        if let env = runEnvCapture(shell: shell, flags: ["-l", "-c"], timeout: 5) {
+            return env
+        }
+
+        var fallback = ProcessInfo.processInfo.environment
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let extraPaths = ["\(home)/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"]
+        let currentPath = fallback["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin"
+        fallback["PATH"] = (extraPaths + [currentPath]).joined(separator: ":")
+        return fallback
+    }
+
+    private static func runEnvCapture(shell: String, flags: [String], timeout: TimeInterval) -> [String: String]? {
+        let startMarker = "__CMDBAR_ENV_START__"
+        let endMarker = "__CMDBAR_ENV_END__"
+        let command = "printf '\(startMarker)\\0'; env -0; printf '\(endMarker)\\0'"
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: shell)
+        process.arguments = flags + [command]
+        process.standardInput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+
+        let stdoutPipe = Pipe()
+        process.standardOutput = stdoutPipe
+
+        do {
+            try process.run()
+        } catch {
+            return nil
+        }
+
+        let timeoutWork = DispatchWorkItem {
+            if process.isRunning {
+                process.terminate()
+            }
+        }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout, execute: timeoutWork)
+
+        let data = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        timeoutWork.cancel()
+
+        guard process.terminationStatus == 0 else { return nil }
+        return parseDelimitedNullEnv(data, startMarker: startMarker, endMarker: endMarker)
+    }
+}

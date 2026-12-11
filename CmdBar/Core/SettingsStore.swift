@@ -189,6 +189,21 @@ final class SettingsStore {
         didSet { saveOptionalCodable(filesHotkey, forKey: Keys.filesHotkey); onHotkeysChanged?() }
     }
 
+    var scriptsHotkey: HotkeyCombo? {
+        didSet { saveOptionalCodable(scriptsHotkey, forKey: Keys.scriptsHotkey); onHotkeysChanged?() }
+    }
+
+    var scriptsDirectoryPath: String {
+        didSet {
+            defaults.set(scriptsDirectoryPath, forKey: Keys.scriptsDirectoryPath)
+            onScriptsDirectoryChanged?(scriptsDirectoryPath)
+        }
+    }
+
+    var scriptSourceHotkeys: [String: HotkeyCombo] {
+        didSet { saveCodable(scriptSourceHotkeys, forKey: Keys.scriptSourceHotkeys); onHotkeysChanged?() }
+    }
+
     var fileSearchPaths: [String] {
         didSet {
             defaults.set(fileSearchPaths, forKey: Keys.fileSearchPaths)
@@ -248,6 +263,7 @@ final class SettingsStore {
     var onHotkeysChanged: (() -> Void)?
     var onAppSearchPathsChanged: (([String]) -> Void)?
     var onFileConfigChanged: (([String], [String]) -> Void)?
+    var onScriptsDirectoryChanged: ((String) -> Void)?
     var onTimerDisplayChanged: (() -> Void)?
 
     static let defaultTimerPresets: [String] = ["30m", "1h", "1h 30m"]
@@ -323,6 +339,9 @@ final class SettingsStore {
         static let safariReadingListHotkey = "cmdbar.safariReadingListHotkey"
         static let timerHotkey = "cmdbar.timerHotkey"
         static let filesHotkey = "cmdbar.filesHotkey"
+        static let scriptsHotkey = "cmdbar.scriptsHotkey"
+        static let scriptsDirectoryPath = "cmdbar.scriptsDirectoryPath"
+        static let scriptSourceHotkeys = "cmdbar.scriptSourceHotkeys"
         static let fileSearchPaths = "cmdbar.fileSearchPaths"
         static let fileExclusions = "cmdbar.fileExclusions"
         static let showTimerInMenuBar = "cmdbar.showTimerInMenuBar"
@@ -347,6 +366,9 @@ final class SettingsStore {
         self.safariReadingListHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.safariReadingListHotkey)
         self.timerHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.timerHotkey)
         self.filesHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.filesHotkey)
+        self.scriptsHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.scriptsHotkey)
+        self.scriptsDirectoryPath = defaults.string(forKey: Keys.scriptsDirectoryPath) ?? Scripts.defaultDirectoryPath
+        self.scriptSourceHotkeys = Self.loadCodable([String: HotkeyCombo].self, from: defaults, forKey: Keys.scriptSourceHotkeys) ?? [:]
         self.fileSearchPaths = defaults.stringArray(forKey: Keys.fileSearchPaths) ?? Self.defaultFileSearchPaths
         self.fileExclusions = defaults.stringArray(forKey: Keys.fileExclusions) ?? Self.defaultFileExclusions
         if defaults.object(forKey: Keys.showTimerInMenuBar) != nil {
