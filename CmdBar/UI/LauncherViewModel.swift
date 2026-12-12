@@ -1991,11 +1991,12 @@ final class LauncherViewModel {
         fileSearchTask?.cancel()
         fileSearchGeneration &+= 1
         let generation = fileSearchGeneration
-        let snapshot = files.entries
+        let snapshot = files.indexData
+        let count = files.entryCount
 
         // Fast path for empty query or tiny indexes (e.g. unit tests): synchronous & instant
-        if trimmed.isEmpty || snapshot.count <= 2_000 {
-            let matches = Files.search(entries: snapshot, query: trimmed, limit: 50)
+        if trimmed.isEmpty || count <= 2_000 {
+            let matches = Files.search(indexData: snapshot, query: trimmed, limit: 50)
             results = mapFileMatches(matches)
             if selectedIndex >= results.count {
                 selectedIndex = 0
@@ -2004,7 +2005,7 @@ final class LauncherViewModel {
         }
 
         fileSearchTask = Task.detached(priority: .userInitiated) {
-            let matches = Files.search(entries: snapshot, query: trimmed, limit: 50)
+            let matches = Files.search(indexData: snapshot, query: trimmed, limit: 50)
             guard !Task.isCancelled else { return }
             await MainActor.run { [weak self] in
                 guard let self,
@@ -2035,7 +2036,7 @@ final class LauncherViewModel {
     }
 
     private func buildFilesResults(query trimmed: String) -> [SearchResult] {
-        mapFileMatches(Files.search(entries: files.entries, query: trimmed, limit: 50))
+        mapFileMatches(Files.search(indexData: files.indexData, query: trimmed, limit: 50))
     }
 
     private func buildAppsResults(query trimmed: String) -> [SearchResult] {

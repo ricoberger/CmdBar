@@ -33,7 +33,8 @@ nonisolated struct FileEntry: Identifiable, Hashable, Sendable {
 
 @Observable
 final class Files {
-    private(set) var entries: [FileEntry] = []
+    private(set) var entryCount: Int = 0
+    private(set) var indexData: Data = Data()
     private(set) var isScanning: Bool = false
     private(set) var lastScannedAt: Date?
     private(set) var searchPaths: [String]
@@ -41,16 +42,28 @@ final class Files {
 
     var onEntriesUpdated: (() -> Void)?
 
+    private let indexURL: URL
     private var iconCache: [String: NSImage] = [:]
     private var scanGeneration: UInt64 = 0
+
+    static var defaultIndexURL: URL {
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support", isDirectory: true)
+        return appSupport
+            .appendingPathComponent("CmdBar", isDirectory: true)
+            .appendingPathComponent("files.index")
+    }
 
     init(
         searchPaths: [String] = SettingsStore.defaultFileSearchPaths,
         exclusions: [String] = SettingsStore.defaultFileExclusions,
-        scanOnInit: Bool = true
+        scanOnInit: Bool = true,
+        indexURL: URL? = nil
     ) {
         self.searchPaths = searchPaths
         self.exclusions = exclusions
+        self.indexURL = indexURL ?? Self.defaultIndexURL
+        loadMappedIndexFromDisk()
         if scanOnInit {
             refreshAsync()
         }
@@ -73,20 +86,27 @@ final class Files {
         refreshAsync()
     }
 
-    /// Stale-while-revalidate background scan: existing cached `entries` remain
-    /// immediately searchable while the fresh scan runs off the main actor.
+    /// Stale-while-revalidate background scan: existing cached `indexData` remains
+    /// immediately searchable while the fresh scan runs off the main actor and
+    /// atomically replaces the mmap-backed index file on disk.
     func refreshAsync() {
         scanGeneration &+= 1
         let generation = scanGeneration
         let paths = searchPaths
         let excluded = exclusions
+        let destinationURL = indexURL
         isScanning = true
 
         Task.detached(priority: .userInitiated) {
-            let discovered = Self.scan(searchPaths: paths, exclusions: excluded)
+            let result = Self.scanAndWriteIndex(
+                searchPaths: paths,
+                exclusions: excluded,
+                to: destinationURL
+            )
             await MainActor.run { [weak self] in
                 guard let self, self.scanGeneration == generation else { return }
-                self.entries = discovered
+                self.indexData = result.mappedData
+                self.entryCount = result.count
                 self.lastScannedAt = Date()
                 self.isScanning = false
                 self.onEntriesUpdated?()
@@ -96,19 +116,39 @@ final class Files {
 
     func clear() {
         scanGeneration &+= 1
-        entries = []
+        indexData = Data()
+        entryCount = 0
         iconCache.removeAll()
         lastScannedAt = nil
         isScanning = false
+        try? FileManager.default.removeItem(at: indexURL)
         onEntriesUpdated?()
     }
 
     func refreshSync() {
         scanGeneration &+= 1
-        entries = Self.scan(searchPaths: searchPaths, exclusions: exclusions)
+        let result = Self.scanAndWriteIndex(
+            searchPaths: searchPaths,
+            exclusions: exclusions,
+            to: indexURL
+        )
+        indexData = result.mappedData
+        entryCount = result.count
         lastScannedAt = Date()
         isScanning = false
         onEntriesUpdated?()
+    }
+
+    private func loadMappedIndexFromDisk() {
+        guard let mapped = try? Data(contentsOf: indexURL, options: .mappedIfSafe),
+              !mapped.isEmpty
+        else {
+            indexData = Data()
+            entryCount = 0
+            return
+        }
+        indexData = mapped
+        entryCount = Self.countLines(in: mapped)
     }
 
     func icon(for entry: FileEntry) -> NSImage {
@@ -137,10 +177,104 @@ final class Files {
         NSWorkspace.shared.activateFileViewerSelecting([entry.url])
     }
 
-    // MARK: - Fast UTF-8 Multi-Token Fuzzy Search
+    // MARK: - Fast UTF-8 Multi-Token Fuzzy Search (mmap-backed)
 
-    /// Runs fzf-style multi-token fuzzy matching over precomputed lowercase UTF-8 byte arrays.
-    /// Designed to run off the main actor with zero per-entry String/Character allocations.
+    /// Runs fzf-style multi-token fuzzy matching directly over a memory-mapped
+    /// UTF-8 index buffer (`D\t<path>\n` / `F\t<path>\n`). Zero `String`
+    /// allocations occur while scanning; only the top `limit` matches materialize
+    /// `FileEntry` values.
+    nonisolated static func search(
+        indexData: Data,
+        query: String,
+        limit: Int = 50
+    ) -> [(entry: FileEntry, score: Int)] {
+        guard !indexData.isEmpty, limit > 0 else { return [] }
+
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        return indexData.withUnsafeBytes { rawBuffer -> [(entry: FileEntry, score: Int)] in
+            let bytes = rawBuffer.bindMemory(to: UInt8.self)
+            guard let baseAddress = bytes.baseAddress, bytes.count > 0 else { return [] }
+            let total = bytes.count
+
+            if trimmed.isEmpty {
+                var results: [(entry: FileEntry, score: Int)] = []
+                results.reserveCapacity(limit)
+                var pos = 0
+                var idx = 0
+                while pos < total, idx < limit {
+                    var lineEnd = pos
+                    while lineEnd < total && bytes[lineEnd] != 10 { // '\n'
+                        lineEnd += 1
+                    }
+                    if lineEnd - pos > 2, bytes[pos + 1] == 9 { // '\t'
+                        let isDir = bytes[pos] == 68 // 'D'
+                        let pathStart = pos + 2
+                        let slice = UnsafeBufferPointer(start: baseAddress + pathStart, count: lineEnd - pathStart)
+                        let path = String(decoding: slice, as: UTF8.self)
+                        results.append((entry: FileEntry(displayPath: path, isDirectory: isDir), score: 10_000 - idx))
+                        idx += 1
+                    }
+                    pos = lineEnd + 1
+                }
+                return results
+            }
+
+            let tokenBytes: [[UInt8]] = trimmed
+                .lowercased()
+                .split(whereSeparator: \.isWhitespace)
+                .map { Array($0.utf8) }
+            guard !tokenBytes.isEmpty else { return [] }
+
+            struct RawMatch {
+                let pathStart: Int
+                let pathLen: Int
+                let isDir: Bool
+                let score: Int
+            }
+
+            var scored: [RawMatch] = []
+            scored.reserveCapacity(512)
+
+            var pos = 0
+            while pos < total {
+                if Task.isCancelled { return [] }
+                var lineEnd = pos
+                while lineEnd < total && bytes[lineEnd] != 10 { // '\n'
+                    lineEnd += 1
+                }
+                if lineEnd - pos > 2, bytes[pos + 1] == 9 { // '\t'
+                    let pathStart = pos + 2
+                    let pathLen = lineEnd - pathStart
+                    let slice = UnsafeBufferPointer(start: baseAddress + pathStart, count: pathLen)
+                    if let score = scoreBuffer(slice, tokens: tokenBytes) {
+                        scored.append(
+                            RawMatch(
+                                pathStart: pathStart,
+                                pathLen: pathLen,
+                                isDir: bytes[pos] == 68, // 'D'
+                                score: score
+                            )
+                        )
+                    }
+                }
+                pos = lineEnd + 1
+            }
+
+            scored.sort { lhs, rhs in
+                if lhs.score != rhs.score { return lhs.score > rhs.score }
+                return lhs.pathStart < rhs.pathStart
+            }
+
+            return scored.prefix(limit).map { match in
+                let slice = UnsafeBufferPointer(start: baseAddress + match.pathStart, count: match.pathLen)
+                let path = String(decoding: slice, as: UTF8.self)
+                return (entry: FileEntry(displayPath: path, isDirectory: match.isDir), score: match.score)
+            }
+        }
+    }
+
+    /// Runs fzf-style multi-token fuzzy matching over an in-memory `[FileEntry]` array.
     nonisolated static func search(
         entries: [FileEntry],
         query: String,
@@ -262,7 +396,52 @@ final class Files {
         return score
     }
 
-    // MARK: - Scanning
+    // MARK: - Scanning & Index Persistence
+
+    private nonisolated static func scanAndWriteIndex(
+        searchPaths: [String],
+        exclusions: [String],
+        to destinationURL: URL
+    ) -> (mappedData: Data, count: Int) {
+        let entries = scan(searchPaths: searchPaths, exclusions: exclusions)
+        let data = encodeIndex(entries)
+        let count = entries.count
+
+        do {
+            let parent = destinationURL.deletingLastPathComponent()
+            try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+            try data.write(to: destinationURL, options: .atomic)
+            if let mapped = try? Data(contentsOf: destinationURL, options: .mappedIfSafe) {
+                return (mapped, count)
+            }
+        } catch {
+            // Fall back to in-memory buffer if disk write fails
+        }
+        return (data, count)
+    }
+
+    nonisolated static func encodeIndex(_ entries: [FileEntry]) -> Data {
+        var data = Data()
+        data.reserveCapacity(entries.count * 64)
+        for entry in entries {
+            data.append(entry.isDirectory ? 68 : 70) // 'D' or 'F'
+            data.append(9) // '\t'
+            data.append(contentsOf: entry.displayPath.utf8)
+            data.append(10) // '\n'
+        }
+        return data
+    }
+
+    private nonisolated static func countLines(in data: Data) -> Int {
+        data.withUnsafeBytes { rawBuffer in
+            let bytes = rawBuffer.bindMemory(to: UInt8.self)
+            var count = 0
+            for byte in bytes where byte == 10 {
+                count += 1
+            }
+            return count
+        }
+    }
 
     nonisolated static func scan(searchPaths: [String], exclusions: [String]) -> [FileEntry] {
         let fm = FileManager.default
