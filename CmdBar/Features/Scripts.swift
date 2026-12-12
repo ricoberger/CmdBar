@@ -70,6 +70,25 @@ nonisolated struct ScriptSource: Identifiable, Equatable, Sendable {
     let subtitle: String
     let symbolName: String
     let keywords: [String]
+    let showInMenuBar: Bool
+
+    init(
+        id: String,
+        url: URL,
+        title: String,
+        subtitle: String,
+        symbolName: String,
+        keywords: [String],
+        showInMenuBar: Bool = false
+    ) {
+        self.id = id
+        self.url = url
+        self.title = title
+        self.subtitle = subtitle
+        self.symbolName = symbolName
+        self.keywords = keywords
+        self.showInMenuBar = showInMenuBar
+    }
 
     var displayTitle: String {
         "Script: \(title)"
@@ -220,6 +239,7 @@ final class Scripts {
         var subtitle: String?
         var icon: String?
         var keywords: [String] = []
+        var showInMenuBar = false
 
         let lines = content.components(separatedBy: .newlines).prefix(40)
         for rawLine in lines {
@@ -258,6 +278,8 @@ final class Scripts {
                     .split(separator: ",")
                     .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                     .filter { !$0.isEmpty }
+            case "menubar":
+                showInMenuBar = ["true", "yes", "1"].contains(value.lowercased())
             default:
                 break
             }
@@ -273,7 +295,8 @@ final class Scripts {
             title: resolvedTitle,
             subtitle: resolvedSubtitle,
             symbolName: resolvedIcon,
-            keywords: keywords
+            keywords: keywords,
+            showInMenuBar: showInMenuBar
         )
     }
 

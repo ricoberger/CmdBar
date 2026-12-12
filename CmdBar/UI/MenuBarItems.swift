@@ -1,0 +1,492 @@
+import AppKit
+import Foundation
+import SwiftUI
+
+// MARK: - Timer Menu Bar Item
+
+final class TimerMenuBarController: NSObject, NSMenuDelegate {
+    private var statusItem: NSStatusItem?
+    private let settings: SettingsStore
+    private let timerManager: TimerManager
+    private let onOpenTimer: () -> Void
+
+    init(
+        settings: SettingsStore,
+        timerManager: TimerManager,
+        onOpenTimer: @escaping () -> Void
+    ) {
+        self.settings = settings
+        self.timerManager = timerManager
+        self.onOpenTimer = onOpenTimer
+        super.init()
+    }
+
+    func update() {
+        guard settings.showTimerInMenuBar, let timer = timerManager.menuBarTimer else {
+            removeStatusItem()
+            return
+        }
+
+        let item = ensureStatusItem()
+        guard let button = item.button else { return }
+
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+        let text = timer.isPaused
+            ? " ⏸ \(timer.formattedRemaining)"
+            : " \(timer.formattedRemaining)"
+        button.attributedTitle = NSAttributedString(
+            string: text,
+            attributes: [.font: font]
+        )
+    }
+
+    func removeStatusItem() {
+        if let statusItem {
+            NSStatusBar.system.removeStatusItem(statusItem)
+            self.statusItem = nil
+        }
+    }
+
+    private func ensureStatusItem() -> NSStatusItem {
+        if let statusItem {
+            return statusItem
+        }
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        if let button = item.button {
+            let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium, scale: .medium)
+            let image = NSImage(systemSymbolName: "timer", accessibilityDescription: "Timer")?
+                .withSymbolConfiguration(config)
+            image?.isTemplate = true
+            button.image = image
+            button.imagePosition = .imageLeading
+        }
+
+        let menu = NSMenu()
+        menu.delegate = self
+        item.menu = menu
+        self.statusItem = item
+        return item
+    }
+
+    // MARK: - NSMenuDelegate
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+
+        for (index, timer) in timerManager.timers.enumerated() {
+            if index > 0 {
+                menu.addItem(.separator())
+            }
+
+            let header = NSMenuItem(
+                title: "\(timer.isPaused ? "⏸ " : "")\(timer.displayTitle)",
+                action: nil,
+                keyEquivalent: ""
+            )
+            header.isEnabled = false
+            menu.addItem(header)
+
+            let toggleItem = NSMenuItem(
+                title: timer.isPaused ? "Resume" : "Pause",
+                action: #selector(handleTogglePause(_:)),
+                keyEquivalent: ""
+            )
+            toggleItem.target = self
+            toggleItem.representedObject = timer.id
+            toggleItem.image = NSImage(
+                systemSymbolName: timer.isPaused ? "play.circle" : "pause.circle",
+                accessibilityDescription: nil
+            )
+            menu.addItem(toggleItem)
+
+            let cancelItem = NSMenuItem(
+                title: "Cancel",
+                action: #selector(handleCancel(_:)),
+                keyEquivalent: ""
+            )
+            cancelItem.target = self
+            cancelItem.representedObject = timer.id
+            cancelItem.image = NSImage(
+                systemSymbolName: "xmark.circle",
+                accessibilityDescription: nil
+            )
+            menu.addItem(cancelItem)
+        }
+
+        if !timerManager.timers.isEmpty {
+            menu.addItem(.separator())
+        }
+
+        let openItem = NSMenuItem(
+            title: "Open in CmdBar…",
+            action: #selector(handleOpenTimer),
+            keyEquivalent: ""
+        )
+        openItem.target = self
+        menu.addItem(openItem)
+    }
+
+    @objc private func handleTogglePause(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? UUID else { return }
+        timerManager.togglePause(id: id)
+    }
+
+    @objc private func handleCancel(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? UUID else { return }
+        timerManager.cancelTimer(id: id)
+    }
+
+    @objc private func handleOpenTimer() {
+        onOpenTimer()
+    }
+}
+
+// MARK: - Script Menu Bar Items
+
+final class ScriptMenuBarController {
+    private let scripts: Scripts
+    private let settings: SettingsStore
+    private let clipboardStore: ClipboardStore
+    private let clipboardMonitor: ClipboardMonitor
+    private let onOpenScript: (String) -> Void
+
+    private var itemsByID: [String: ScriptMenuBarItem] = [:]
+
+    init(
+        scripts: Scripts,
+        settings: SettingsStore,
+        clipboardStore: ClipboardStore,
+        clipboardMonitor: ClipboardMonitor,
+        onOpenScript: @escaping (String) -> Void
+    ) {
+        self.scripts = scripts
+        self.settings = settings
+        self.clipboardStore = clipboardStore
+        self.clipboardMonitor = clipboardMonitor
+        self.onOpenScript = onOpenScript
+    }
+
+    func sync() {
+        let enabledSources = scripts.sources.filter(\.showInMenuBar)
+        let enabledIDs = Set(enabledSources.map(\.id))
+
+        for (id, item) in itemsByID where !enabledIDs.contains(id) {
+            item.tearDown()
+            itemsByID.removeValue(forKey: id)
+        }
+
+        for source in enabledSources {
+            if let existing = itemsByID[source.id] {
+                existing.updateSource(source)
+            } else {
+                let item = ScriptMenuBarItem(
+                    source: source,
+                    scripts: scripts,
+                    settings: settings,
+                    clipboardStore: clipboardStore,
+                    clipboardMonitor: clipboardMonitor,
+                    onOpenScript: onOpenScript
+                )
+                itemsByID[source.id] = item
+            }
+        }
+    }
+
+    func stopAll() {
+        for (_, item) in itemsByID {
+            item.tearDown()
+        }
+        itemsByID.removeAll()
+    }
+}
+
+private final class ScriptMenuBarItem: NSObject, NSMenuDelegate {
+    private static let maxDisplayedItems = 25
+    private static let menuRowWidth: CGFloat = 380
+    private static let menuRowHeight: CGFloat = 42
+
+    private var source: ScriptSource
+    private let scripts: Scripts
+    private let settings: SettingsStore
+    private let clipboardStore: ClipboardStore
+    private let clipboardMonitor: ClipboardMonitor
+    private let onOpenScript: (String) -> Void
+
+    private var statusItem: NSStatusItem?
+    private let menu = NSMenu()
+    private var isMenuOpen = false
+
+    private var currentItems: [ScriptItem]?
+    private var errorMessage: String?
+    private var isLoading = false
+    private var runTask: Task<Void, Never>?
+
+    init(
+        source: ScriptSource,
+        scripts: Scripts,
+        settings: SettingsStore,
+        clipboardStore: ClipboardStore,
+        clipboardMonitor: ClipboardMonitor,
+        onOpenScript: @escaping (String) -> Void
+    ) {
+        self.source = source
+        self.scripts = scripts
+        self.settings = settings
+        self.clipboardStore = clipboardStore
+        self.clipboardMonitor = clipboardMonitor
+        self.onOpenScript = onOpenScript
+        super.init()
+
+        menu.delegate = self
+        setupStatusItem()
+    }
+
+    func updateSource(_ newSource: ScriptSource) {
+        source = newSource
+        updateButtonAppearance()
+    }
+
+    func tearDown() {
+        runTask?.cancel()
+        runTask = nil
+        if let statusItem {
+            NSStatusBar.system.removeStatusItem(statusItem)
+            self.statusItem = nil
+        }
+    }
+
+    private func setupStatusItem() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        item.menu = menu
+        statusItem = item
+        updateButtonAppearance()
+    }
+
+    private func updateButtonAppearance() {
+        guard let button = statusItem?.button else { return }
+        let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium, scale: .medium)
+        let image = (NSImage(systemSymbolName: source.symbolName, accessibilityDescription: source.title)
+            ?? NSImage(systemSymbolName: "terminal", accessibilityDescription: source.title))?
+            .withSymbolConfiguration(config)
+        image?.isTemplate = true
+        button.image = image
+        button.imagePosition = .imageLeading
+
+        let font = NSFont.systemFont(ofSize: 12, weight: .medium)
+        button.attributedTitle = NSAttributedString(
+            string: " \(source.title)",
+            attributes: [.font: font]
+        )
+    }
+
+    private func fetch() {
+        runTask?.cancel()
+        currentItems = nil
+        errorMessage = nil
+        isLoading = true
+        if isMenuOpen {
+            populateMenu()
+        }
+
+        let currentSource = source
+        runTask = Task { [weak self] in
+            guard let self else { return }
+            let result = await self.scripts.run(currentSource, refresh: false)
+            guard !Task.isCancelled else { return }
+
+            self.isLoading = false
+            switch result {
+            case .success(let items):
+                self.currentItems = items
+                self.errorMessage = nil
+            case .failure(let message):
+                self.errorMessage = message
+            }
+            if self.isMenuOpen {
+                self.populateMenu()
+            }
+        }
+    }
+
+    // MARK: - NSMenuDelegate
+
+    func menuWillOpen(_ menu: NSMenu) {
+        isMenuOpen = true
+        fetch()
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        isMenuOpen = false
+        runTask?.cancel()
+        runTask = nil
+        isLoading = false
+    }
+
+    private func populateMenu() {
+        menu.removeAllItems()
+
+        if isLoading {
+            let loadingItem = NSMenuItem(
+                title: "Loading \(source.title)…",
+                action: nil,
+                keyEquivalent: ""
+            )
+            loadingItem.isEnabled = false
+            menu.addItem(loadingItem)
+        } else if let errorMessage {
+            let errorItem = NSMenuItem(
+                title: Self.truncate(errorMessage, maxLength: 80),
+                action: nil,
+                keyEquivalent: ""
+            )
+            errorItem.isEnabled = false
+            menu.addItem(errorItem)
+        } else if let items = currentItems, !items.isEmpty {
+            let visible = items.prefix(Self.maxDisplayedItems)
+            for item in visible {
+                menu.addItem(makeCustomMenuItem(for: item))
+            }
+        } else {
+            let emptyItem = NSMenuItem(
+                title: "No items",
+                action: nil,
+                keyEquivalent: ""
+            )
+            emptyItem.isEnabled = false
+            menu.addItem(emptyItem)
+        }
+
+        menu.addItem(.separator())
+
+        let openItem = NSMenuItem(
+            title: "Open in CmdBar…",
+            action: #selector(handleOpenInCmdBar),
+            keyEquivalent: ""
+        )
+        openItem.target = self
+        menu.addItem(openItem)
+    }
+
+    private func makeCustomMenuItem(for item: ScriptItem) -> NSMenuItem {
+        let menuItem = NSMenuItem()
+        let hostingView = NSHostingView(
+            rootView: ScriptMenuItemRowView(
+                item: item,
+                fallbackSymbol: source.symbolName,
+                onSelect: { [weak self] useSecondary in
+                    guard let self else { return }
+                    self.menu.cancelTracking()
+                    self.executeItem(item, useSecondary: useSecondary)
+                }
+            )
+        )
+        hostingView.frame = NSRect(x: 0, y: 0, width: Self.menuRowWidth, height: Self.menuRowHeight)
+        menuItem.view = hostingView
+        return menuItem
+    }
+
+    private func executeItem(_ item: ScriptItem, useSecondary: Bool) {
+        let chosen = (useSecondary ? item.secondaryAction : nil) ?? item.action
+        guard let action = chosen else { return }
+
+        switch action.type {
+        case .open:
+            guard let target = action.target, !target.isEmpty else { return }
+            scripts.openTarget(target)
+        case .copy:
+            guard let text = action.text else { return }
+            clipboardMonitor.copyToPasteboard(text, trackInHistory: true)
+            clipboardStore.addText(
+                text,
+                sourceApp: "CmdBar",
+                retentionDays: settings.clipboardRetentionDays
+            )
+        case .run:
+            guard let command = action.command, !command.isEmpty else { return }
+            scripts.runCommand(command)
+        }
+    }
+
+    @objc private func handleOpenInCmdBar() {
+        onOpenScript(source.id)
+    }
+
+    private static func truncate(_ text: String, maxLength: Int) -> String {
+        guard text.count > maxLength else { return text }
+        return String(text.prefix(maxLength - 1)) + "…"
+    }
+}
+
+private struct ScriptMenuItemRowView: View {
+    let item: ScriptItem
+    let fallbackSymbol: String
+    let onSelect: (Bool) -> Void
+
+    @State private var isHovered = false
+
+    private var subtitleText: String {
+        var parts: [String] = []
+        if let badge = item.badge, !badge.isEmpty {
+            parts.append(badge)
+        }
+        if !item.subtitle.isEmpty {
+            parts.append(item.subtitle)
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private var iconForegroundColor: Color {
+        guard let color = item.iconColor else { return .secondary }
+        switch color {
+        case .red: return .red
+        case .orange: return .orange
+        case .yellow: return .yellow
+        case .green: return .green
+        case .blue: return .blue
+        case .purple: return .purple
+        case .gray: return .secondary
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: item.icon ?? fallbackSymbol)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(iconForegroundColor)
+                .frame(width: 22, height: 22)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(item.title)
+                    .font(.system(size: 13, weight: .regular))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+
+                if !subtitleText.isEmpty {
+                    Text(subtitleText)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(isHovered ? Color.primary.opacity(0.10) : .clear)
+                .padding(.horizontal, 5)
+        )
+        .contentShape(Rectangle())
+        .onTapGesture {
+            let useSecondary = NSEvent.modifierFlags.contains(.command)
+            onSelect(useSecondary)
+        }
+        .onHover { hovering in
+            isHovered = hovering
+        }
+    }
+}

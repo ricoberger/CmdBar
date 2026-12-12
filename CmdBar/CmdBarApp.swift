@@ -16,6 +16,8 @@ struct CmdBarApp: App {
 
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     private var statusItem: NSStatusItem?
+    private var timerMenuBar: TimerMenuBarController?
+    private var scriptMenuBar: ScriptMenuBarController?
     private var panel: FloatingPanel?
     private var settingsWindow: NSWindow?
     private var keyMonitor: Any?
@@ -79,6 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         UNUserNotificationCenter.current().delegate = self
 
         setupStatusBar()
+        setupMenuBarItems()
         setupPanel()
 
         files.onEntriesUpdated = { [weak self] in
@@ -90,7 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
         timerManager.onTick = { [weak self] in
             guard let self else { return }
-            self.updateStatusBarTimerTitle()
+            self.timerMenuBar?.update()
             if self.panel?.isVisible == true {
                 self.viewModel.refreshTimersIfNeeded()
             }
@@ -113,9 +116,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
         scripts.onSourcesUpdated = { [weak self] in
             self?.registerHotkeys()
+            self?.scriptMenuBar?.sync()
         }
         settings.onTimerDisplayChanged = { [weak self] in
-            self?.updateStatusBarTimerTitle()
+            self?.timerMenuBar?.update()
         }
 
         updateCheckService.checkForUpdate()
@@ -123,6 +127,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     func applicationWillTerminate(_ notification: Notification) {
         timerManager.stop()
+        timerMenuBar?.removeStatusItem()
+        scriptMenuBar?.stopAll()
         clipboardMonitor?.stop()
         hotkeyManager?.unregisterAll()
         removeKeyMonitor()
@@ -255,23 +261,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
         item.menu = menu
         self.statusItem = item
-        updateStatusBarTimerTitle()
     }
 
-    private func updateStatusBarTimerTitle() {
-        guard let button = statusItem?.button else { return }
-        if settings.showTimerInMenuBar, let timer = timerManager.menuBarTimer {
-            let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-            let text = timer.isPaused
-                ? " ⏸ \(timer.formattedRemaining)"
-                : " \(timer.formattedRemaining)"
-            button.attributedTitle = NSAttributedString(
-                string: text,
-                attributes: [.font: font]
-            )
-        } else {
-            button.title = ""
-        }
+    private func setupMenuBarItems() {
+        let timerController = TimerMenuBarController(
+            settings: settings,
+            timerManager: timerManager,
+            onOpenTimer: { [weak self] in
+                self?.showLauncher(rootCommand: .timer)
+            }
+        )
+        timerController.update()
+        self.timerMenuBar = timerController
+
+        let scriptController = ScriptMenuBarController(
+            scripts: scripts,
+            settings: settings,
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor,
+            onOpenScript: { [weak self] scriptID in
+                self?.showLauncher(rootCommand: .scripts, scriptSourceID: scriptID)
+            }
+        )
+        scriptController.sync()
+        self.scriptMenuBar = scriptController
     }
 
     @objc private func menuOpenLauncher() {

@@ -981,6 +981,7 @@ struct CmdBarTests {
         # @cmdbar.subtitle Alerts, Slack, GitHub, Jira, and Agents
         # @cmdbar.icon tray
         # @cmdbar.keywords inbox, alerts, prs, jira
+        # @cmdbar.menubar true
         echo '[]'
         """
 
@@ -990,11 +991,20 @@ struct CmdBarTests {
         #expect(parsed.subtitle == "Alerts, Slack, GitHub, Jira, and Agents")
         #expect(parsed.symbolName == "tray")
         #expect(parsed.keywords == ["inbox", "alerts", "prs", "jira"])
+        #expect(parsed.showInMenuBar == true)
+
+        let disabled = Scripts.parseMetadata(
+            from: "#!/bin/sh\n# @cmdbar.menubar false\n",
+            filename: "disabled",
+            url: URL(fileURLWithPath: "/tmp/disabled")
+        )
+        #expect(disabled.showInMenuBar == false)
 
         let fallback = Scripts.parseMetadata(from: "#!/bin/sh\necho '[]'\n", filename: "my-tool", url: URL(fileURLWithPath: "/tmp/my-tool"))
         #expect(fallback.title == "my-tool")
         #expect(fallback.symbolName == "terminal")
         #expect(fallback.keywords.isEmpty)
+        #expect(fallback.showInMenuBar == false)
     }
 
     @Test func scriptsDecodesJsonItemsAndDelimitedShellEnv() throws {
