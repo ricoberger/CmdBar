@@ -1817,6 +1817,47 @@ struct CmdBarTests {
                 == "ical://ekevent/20261212T000000Z/ITEM-UUID-1?method=show&options=more"
         )
 
+        // Menu bar event selection skips all-day events, prefers running, then next upcoming
+        let pastEvent = CalendarEventItem(
+            id: "2",
+            eventIdentifier: "2",
+            calendarItemIdentifier: "ITEM-UUID-2",
+            title: "Morning Sync",
+            startDate: now.addingTimeInterval(-7200),
+            endDate: now.addingTimeInterval(-3600),
+            isAllDay: false,
+            calendarTitle: "Work",
+            location: nil,
+            meetingURL: nil
+        )
+        let runningEvent = CalendarEventItem(
+            id: "3",
+            eventIdentifier: "3",
+            calendarItemIdentifier: "ITEM-UUID-3",
+            title: "Design Review",
+            startDate: now.addingTimeInterval(-900),
+            endDate: now.addingTimeInterval(900),
+            isAllDay: false,
+            calendarTitle: "Work",
+            location: nil,
+            meetingURL: nil
+        )
+        let upcomingEvent = CalendarEventItem(
+            id: "4",
+            eventIdentifier: "4",
+            calendarItemIdentifier: "ITEM-UUID-4",
+            title: "1:1",
+            startDate: now.addingTimeInterval(1800),
+            endDate: now.addingTimeInterval(3600),
+            isAllDay: false,
+            calendarTitle: "Work",
+            location: nil,
+            meetingURL: nil
+        )
+        #expect(CalendarManager.menuBarEvent(from: [allDayEvent, pastEvent, runningEvent, upcomingEvent], now: now)?.id == "3")
+        #expect(CalendarManager.menuBarEvent(from: [allDayEvent, pastEvent, upcomingEvent], now: now)?.id == "4")
+        #expect(CalendarManager.menuBarEvent(from: [allDayEvent, pastEvent], now: now) == nil)
+
         // Settings persistence & JSON round-trip
         let suiteName = "cmdbar.tests.calendar.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suiteName))
@@ -1824,7 +1865,9 @@ struct CmdBarTests {
 
         let settings = SettingsStore(defaults: defaults)
         #expect(settings.calendarRange == .next7Days)
+        #expect(settings.showCalendarInMenuBar == false)
         settings.calendarRange = .next14Days
+        settings.showCalendarInMenuBar = true
         settings.calendarHotkey = HotkeyCombo(keyCode: 8, modifiers: 2048)
         let exported = try settings.exportSettingsData()
 
@@ -1834,6 +1877,7 @@ struct CmdBarTests {
         let destSettings = SettingsStore(defaults: destDefaults)
         try destSettings.importSettingsData(exported)
         #expect(destSettings.calendarRange == .next14Days)
+        #expect(destSettings.showCalendarInMenuBar == true)
         #expect(destSettings.calendarHotkey == HotkeyCombo(keyCode: 8, modifiers: 2048))
     }
 }

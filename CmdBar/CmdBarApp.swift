@@ -17,6 +17,7 @@ struct CmdBarApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     private var statusItem: NSStatusItem?
     private var timerMenuBar: TimerMenuBarController?
+    private var calendarMenuBar: CalendarMenuBarController?
     private var scriptMenuBar: ScriptMenuBarController?
     private var panel: FloatingPanel?
     private var settingsWindow: NSWindow?
@@ -131,6 +132,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 self.files.clear()
             }
             self.timerMenuBar?.update()
+            self.calendarMenuBar?.update()
             self.scriptMenuBar?.sync()
             if self.panel?.isVisible == true {
                 if let active = self.viewModel.activeRootCommand, !self.settings.isCommandEnabled(active) {
@@ -156,6 +158,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         settings.onTimerDisplayChanged = { [weak self] in
             self?.timerMenuBar?.update()
         }
+        settings.onCalendarDisplayChanged = { [weak self] in
+            self?.calendarMenuBar?.update()
+        }
 
         updateCheckService.checkForUpdate()
     }
@@ -163,6 +168,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     func applicationWillTerminate(_ notification: Notification) {
         timerManager.stop()
         timerMenuBar?.removeStatusItem()
+        calendarMenuBar?.removeStatusItem()
         scriptMenuBar?.stopAll()
         clipboardMonitor?.stop()
         hotkeyManager?.unregisterAll()
@@ -342,6 +348,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         )
         timerController.update()
         self.timerMenuBar = timerController
+
+        let calendarController = CalendarMenuBarController(
+            settings: settings,
+            calendarManager: calendarManager,
+            onOpenCalendar: { [weak self] in
+                self?.showLauncher(rootCommand: .calendar)
+            }
+        )
+        calendarController.update()
+        self.calendarMenuBar = calendarController
 
         let scriptController = ScriptMenuBarController(
             scripts: scripts,

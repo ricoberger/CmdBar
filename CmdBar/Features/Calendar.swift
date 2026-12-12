@@ -306,6 +306,30 @@ final class CalendarManager {
         try eventStore.save(event, span: .thisEvent, commit: true)
     }
 
+    nonisolated static func menuBarEvent(
+        from todayEvents: [CalendarEventItem],
+        now: Date = Date()
+    ) -> CalendarEventItem? {
+        let timedRemaining = todayEvents.filter { !$0.isAllDay && $0.endDate > now }
+        // Prefer currently running event, otherwise the earliest upcoming timed event
+        if let running = timedRemaining.first(where: { $0.startDate <= now }) {
+            return running
+        }
+        return timedRemaining.first
+    }
+
+    nonisolated static func menuBarTitle(
+        for event: CalendarEventItem,
+        maxLength: Int = 24
+    ) -> String {
+        let tf = DateFormatter()
+        tf.timeStyle = .short
+        tf.dateStyle = .none
+        let raw = "\(tf.string(from: event.startDate)) · \(event.title)"
+        guard raw.count > maxLength else { return raw }
+        return String(raw.prefix(maxLength - 1)) + "…"
+    }
+
     nonisolated static func calendarEventURL(event: CalendarEventItem) -> URL? {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")

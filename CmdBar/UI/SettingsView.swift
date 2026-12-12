@@ -209,6 +209,8 @@ struct SettingsView: View {
                         Text(range.title).tag(range)
                     }
                 }
+
+                Toggle("Show in menu bar", isOn: $settings.showCalendarInMenuBar)
             }
         }
     }
