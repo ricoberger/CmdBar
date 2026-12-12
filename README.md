@@ -20,9 +20,9 @@ dependencies.
   with an inline range dropdown in the search bar (**Today**, **Tomorrow**,
   **Next 7 Days**, **Next 14 Days**, **Next 30 Days**; press `⇥` / `⇧⇥` to cycle
   ranges), `↩` Open in Calendar, `⌘↩` Join Meeting (for events with a meeting
-  link), `⌘N` to create a new event in-panel, an optional menu bar item showing
-  the current/next timed event with today's agenda dropdown, and an optional
-  direct toggle shortcut in **Settings → Calendar**
+  link), `⌘N` to create a new event in-panel, an optional icon-only menu bar
+  item with upcoming events dropdown, and an optional direct toggle shortcut in
+  **Settings → Calendar**
 - **Files**: fzf-style full-path fuzzy finder for files and folders (including
   hidden files) across configurable directories (default: Documents, Downloads,
   Desktop, iCloud Drive) with configurable exclusions (`.git`, `.DS_Store`,

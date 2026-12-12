@@ -535,32 +535,20 @@ final class CalendarMenuBarController: NSObject, NSMenuDelegate {
 
         let now = Date()
         let todayEvents = calendarManager.fetchEvents(range: .today, now: now)
-        if let nextEvent = CalendarManager.menuBarEvent(from: todayEvents, now: now) {
-            let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium, scale: .medium)
-            let image = NSImage(systemSymbolName: "calendar", accessibilityDescription: "Calendar")?
-                .withSymbolConfiguration(config)
-            image?.isTemplate = true
-            button.image = image
-            button.imagePosition = .imageLeading
 
-            let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-            let label = " \(CalendarManager.menuBarTitle(for: nextEvent))"
-            button.attributedTitle = NSAttributedString(
-                string: label,
-                attributes: [.font: font]
-            )
+        let config = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium, scale: .medium)
+        let image = NSImage(systemSymbolName: "calendar", accessibilityDescription: "Calendar")?
+            .withSymbolConfiguration(config)
+        image?.isTemplate = true
+        button.image = image
+        button.imagePosition = .imageOnly
+        button.attributedTitle = NSAttributedString(string: "")
+        item.length = NSStatusItem.squareLength
+
+        if let nextEvent = CalendarManager.menuBarEvent(from: todayEvents, now: now) {
             button.toolTip = "\(nextEvent.title) — \(nextEvent.formattedSubtitle(relativeTo: now, includeDay: false))"
-            item.length = NSStatusItem.variableLength
         } else {
-            let config = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium, scale: .medium)
-            let image = NSImage(systemSymbolName: "calendar", accessibilityDescription: "Calendar")?
-                .withSymbolConfiguration(config)
-            image?.isTemplate = true
-            button.image = image
-            button.imagePosition = .imageOnly
-            button.attributedTitle = NSAttributedString(string: "")
             button.toolTip = "Calendar"
-            item.length = NSStatusItem.squareLength
         }
     }
 

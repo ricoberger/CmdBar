@@ -361,18 +361,6 @@ final class CalendarManager {
         return timedRemaining.first
     }
 
-    nonisolated static func menuBarTitle(
-        for event: CalendarEventItem,
-        maxLength: Int = 24
-    ) -> String {
-        let tf = DateFormatter()
-        tf.timeStyle = .short
-        tf.dateStyle = .none
-        let raw = "\(tf.string(from: event.startDate)) · \(event.title)"
-        guard raw.count > maxLength else { return raw }
-        return String(raw.prefix(maxLength - 1)) + "…"
-    }
-
     nonisolated static func calendarEventURL(event: CalendarEventItem) -> URL? {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
