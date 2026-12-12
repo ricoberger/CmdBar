@@ -48,6 +48,7 @@ nonisolated enum CalendarRange: String, CaseIterable, Codable, Identifiable, Has
 nonisolated struct CalendarEventItem: Identifiable, Hashable, Sendable {
     let id: String
     let eventIdentifier: String
+    let calendarItemIdentifier: String
     let title: String
     let startDate: Date
     let endDate: Date
@@ -216,6 +217,7 @@ final class CalendarManager {
                 return CalendarEventItem(
                     id: uniqueID,
                     eventIdentifier: eventID,
+                    calendarItemIdentifier: event.calendarItemIdentifier,
                     title: (event.title?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 } ?? "Untitled Event",
                     startDate: start,
                     endDate: end,
@@ -304,21 +306,21 @@ final class CalendarManager {
         try eventStore.save(event, span: .thisEvent, commit: true)
     }
 
+    nonisolated static func calendarEventURL(event: CalendarEventItem) -> URL? {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
+        let dateStamp = formatter.string(from: event.startDate)
+        guard let encodedID = event.calendarItemIdentifier.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else {
+            return nil
+        }
+        return URL(string: "ical://ekevent/\(dateStamp)/\(encodedID)?method=show&options=more")
+    }
+
     static func openInCalendar(event: CalendarEventItem) {
-        let timestamp = Int(event.startDate.timeIntervalSince1970)
-        let source = """
-        set targetDate to (date "Thursday, 1 January 1970 at 00:00:00") + \(timestamp) + (time to GMT)
-        tell application "Calendar"
-            activate
-            view calendar at targetDate
-        end tell
-        """
-        if let script = NSAppleScript(source: source) {
-            var errorDict: NSDictionary?
-            script.executeAndReturnError(&errorDict)
-            if errorDict == nil {
-                return
-            }
+        if let url = calendarEventURL(event: event), NSWorkspace.shared.open(url) {
+            return
         }
         if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.iCal") {
             let config = NSWorkspace.OpenConfiguration()

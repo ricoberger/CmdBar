@@ -1802,6 +1802,7 @@ struct CmdBarTests {
         let allDayEvent = CalendarEventItem(
             id: "1",
             eventIdentifier: "1",
+            calendarItemIdentifier: "ITEM-UUID-1",
             title: "Offsite",
             startDate: today.start,
             endDate: today.end,
@@ -1811,6 +1812,10 @@ struct CmdBarTests {
             meetingURL: nil
         )
         #expect(allDayEvent.formattedSubtitle(relativeTo: now, calendar: cal) == "Today · All day · Berlin")
+        #expect(
+            CalendarManager.calendarEventURL(event: allDayEvent)?.absoluteString
+                == "ical://ekevent/20261212T000000Z/ITEM-UUID-1?method=show&options=more"
+        )
 
         // Settings persistence & JSON round-trip
         let suiteName = "cmdbar.tests.calendar.\(UUID().uuidString)"
