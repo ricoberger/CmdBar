@@ -305,7 +305,7 @@ struct SettingsView: View {
                             Text("Scanning…")
                                 .foregroundStyle(.secondary)
                         } else {
-                            Text("\(files.entries.count) items")
+                            Text("\(files.entryCount) items")
                                 .monospacedDigit()
                                 .foregroundStyle(.secondary)
                         }

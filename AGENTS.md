@@ -36,7 +36,7 @@ CmdBar/
 │   ├── Calculator.swift            # Pure-Swift recursive-descent math expression evaluator
 │   ├── Clipboard.swift             # SQLite store + NSPasteboard monitor + Cmd+V auto-paste
 │   ├── Emoji.swift                 # Bundled Unicode emoji catalog, skin-tone rendering & search
-│   ├── Files.swift                 # Stale-while-revalidate file/folder indexer, exclusions & open/reveal
+│   ├── Files.swift                 # mmap-backed UTF-8 file/folder index (files.index), exclusions & open/reveal
 │   ├── Generator.swift             # Secure Generator & GeneratorSubcommand (String, PIN, UUID, Hex, Lorem Ipsum)
 │   ├── Safari.swift                # AppleScript Safari tab listing/focus + Bookmarks.plist parser
 │   ├── Scripts.swift               # Custom script discovery, shell env resolver, JSON runner & actions

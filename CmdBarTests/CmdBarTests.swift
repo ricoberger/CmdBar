@@ -951,7 +951,13 @@ struct CmdBarTests {
         #expect(reloaded.fileSearchPaths == [tempDir.path])
         #expect(reloaded.fileExclusions == [".git", "dist"])
 
-        let files = Files(searchPaths: reloaded.fileSearchPaths, exclusions: reloaded.fileExclusions, scanOnInit: false)
+        let indexURL = tempDir.appendingPathComponent("test-files.index")
+        let files = Files(
+            searchPaths: reloaded.fileSearchPaths,
+            exclusions: reloaded.fileExclusions,
+            scanOnInit: false,
+            indexURL: indexURL
+        )
         files.refreshSync()
 
         let clipboardStore = ClipboardStore(databasePath: ":memory:")
@@ -1706,5 +1712,50 @@ struct CmdBarTests {
         #expect(destSettings.isCommandEnabled(.system) == false)
         #expect(destSettings.isCommandEnabled(.webSearch) == false)
         #expect(destSettings.isCommandEnabled(.apps) == true)
+    }
+
+    @Test @MainActor func filesMmapIndexPersistsSearchesAndClearsCleanly() throws {
+        let fm = FileManager.default
+        let tempDir = fm.temporaryDirectory.appendingPathComponent("cmdbar-mmap-\(UUID().uuidString)", isDirectory: true)
+        let subDir = tempDir.appendingPathComponent("Projects/Alpha", isDirectory: true)
+        let indexURL = tempDir.appendingPathComponent("files.index")
+        try fm.createDirectory(at: subDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tempDir) }
+
+        let noteURL = subDir.appendingPathComponent("architecture.md")
+        try "# Notes".write(to: noteURL, atomically: true, encoding: .utf8)
+
+        let files = Files(
+            searchPaths: [tempDir.path],
+            exclusions: ["files.index"],
+            scanOnInit: false,
+            indexURL: indexURL
+        )
+        files.refreshSync()
+        #expect(files.entryCount == 3)
+        #expect(fm.fileExists(atPath: indexURL.path))
+
+        // Re-opening from the same indexURL loads mmap index immediately without rescanning
+        let reopened = Files(
+            searchPaths: [tempDir.path],
+            exclusions: ["files.index"],
+            scanOnInit: false,
+            indexURL: indexURL
+        )
+        #expect(reopened.entryCount == 3)
+
+        let matches = Files.search(indexData: reopened.indexData, query: "alpha architecture.md", limit: 10)
+        #expect(matches.count == 1)
+        #expect(matches[0].entry.name == "architecture.md")
+        #expect(matches[0].entry.isDirectory == false)
+
+        let emptyQueryMatches = Files.search(indexData: reopened.indexData, query: "", limit: 10)
+        #expect(emptyQueryMatches.count == 3)
+
+        // Clearing removes both mapped buffer and disk file
+        reopened.clear()
+        #expect(reopened.entryCount == 0)
+        #expect(reopened.indexData.isEmpty)
+        #expect(!fm.fileExists(atPath: indexURL.path))
     }
 }
