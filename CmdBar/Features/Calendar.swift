@@ -243,10 +243,11 @@ final class CalendarManager {
                 return (lhs.title ?? "").localizedCaseInsensitiveCompare(rhs.title ?? "") == .orderedAscending
             }
             .compactMap { event in
+                let calendarID = event.calendar?.calendarIdentifier ?? ""
                 let eventID = event.eventIdentifier ?? UUID().uuidString
                 let start = event.startDate ?? now
                 let end = event.endDate ?? start
-                let uniqueID = "\(eventID)-\(Int(start.timeIntervalSince1970))"
+                let uniqueID = "\(calendarID)-\(eventID)-\(Int(start.timeIntervalSince1970))"
                 guard seenIDs.insert(uniqueID).inserted else { return nil }
                 let calendarRGB: CalendarRGBColor? = event.calendar?.color?
                     .usingColorSpace(.sRGB)
