@@ -699,11 +699,18 @@ private struct CalendarMenuItemRowView: View {
         "\(event.formattedSubtitle(relativeTo: now, includeDay: false)) · \(event.calendarTitle)"
     }
 
+    private var iconColor: Color {
+        if let rgb = event.calendarColor {
+            return Color(red: rgb.red, green: rgb.green, blue: rgb.blue)
+        }
+        return .secondary
+    }
+
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: event.meetingURL != nil ? "video" : "calendar")
                 .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(iconColor)
                 .frame(width: 22, height: 22)
 
             VStack(alignment: .leading, spacing: 1) {

@@ -45,6 +45,12 @@ nonisolated enum CalendarRange: String, CaseIterable, Codable, Identifiable, Has
     }
 }
 
+nonisolated struct CalendarRGBColor: Hashable, Sendable {
+    let red: Double
+    let green: Double
+    let blue: Double
+}
+
 nonisolated struct CalendarEventItem: Identifiable, Hashable, Sendable {
     let id: String
     let eventIdentifier: String
@@ -54,8 +60,35 @@ nonisolated struct CalendarEventItem: Identifiable, Hashable, Sendable {
     let endDate: Date
     let isAllDay: Bool
     let calendarTitle: String
+    let calendarColor: CalendarRGBColor?
     let location: String?
     let meetingURL: URL?
+
+    init(
+        id: String,
+        eventIdentifier: String,
+        calendarItemIdentifier: String,
+        title: String,
+        startDate: Date,
+        endDate: Date,
+        isAllDay: Bool,
+        calendarTitle: String,
+        calendarColor: CalendarRGBColor? = nil,
+        location: String?,
+        meetingURL: URL?
+    ) {
+        self.id = id
+        self.eventIdentifier = eventIdentifier
+        self.calendarItemIdentifier = calendarItemIdentifier
+        self.title = title
+        self.startDate = startDate
+        self.endDate = endDate
+        self.isAllDay = isAllDay
+        self.calendarTitle = calendarTitle
+        self.calendarColor = calendarColor
+        self.location = location
+        self.meetingURL = meetingURL
+    }
 
     func daySectionTitle(relativeTo now: Date = Date(), calendar: Calendar = .current) -> String {
         if calendar.isDate(startDate, inSameDayAs: now) {
@@ -124,6 +157,7 @@ nonisolated struct CalendarOption: Identifiable, Hashable, Sendable {
     let id: String
     let title: String
     let isDefault: Bool
+    let color: CalendarRGBColor?
 }
 
 nonisolated enum CalendarAccessState: Equatable, Sendable {
@@ -214,6 +248,9 @@ final class CalendarManager {
                 let end = event.endDate ?? start
                 let uniqueID = "\(eventID)-\(Int(start.timeIntervalSince1970))"
                 guard seenIDs.insert(uniqueID).inserted else { return nil }
+                let calendarRGB: CalendarRGBColor? = event.calendar?.color?
+                    .usingColorSpace(.sRGB)
+                    .map { CalendarRGBColor(red: $0.redComponent, green: $0.greenComponent, blue: $0.blueComponent) }
                 return CalendarEventItem(
                     id: uniqueID,
                     eventIdentifier: eventID,
@@ -223,6 +260,7 @@ final class CalendarManager {
                     endDate: end,
                     isAllDay: event.isAllDay,
                     calendarTitle: event.calendar?.title ?? "Calendar",
+                    calendarColor: calendarRGB,
                     location: event.location,
                     meetingURL: Self.extractMeetingURL(
                         eventURL: event.url,
@@ -245,10 +283,14 @@ final class CalendarManager {
                 return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
             }
             .map { cal in
-                CalendarOption(
+                let rgb: CalendarRGBColor? = cal.color?
+                    .usingColorSpace(.sRGB)
+                    .map { CalendarRGBColor(red: $0.redComponent, green: $0.greenComponent, blue: $0.blueComponent) }
+                return CalendarOption(
                     id: cal.calendarIdentifier,
                     title: cal.title,
-                    isDefault: cal.calendarIdentifier == defaultID
+                    isDefault: cal.calendarIdentifier == defaultID,
+                    color: rgb
                 )
             }
     }

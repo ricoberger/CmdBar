@@ -139,7 +139,13 @@ struct LauncherView: View {
                 if !viewModel.calendarOptions.isEmpty {
                     Picker("", selection: $viewModel.newEventCalendarID) {
                         ForEach(viewModel.calendarOptions) { option in
-                            Text(option.title).tag(option.id)
+                            HStack(spacing: 6) {
+                                if let dot = calendarColorDotImage(option.color) {
+                                    Image(nsImage: dot)
+                                }
+                                Text(option.title)
+                            }
+                            .tag(option.id)
                         }
                     }
                     .labelsHidden()
@@ -243,6 +249,18 @@ struct LauncherView: View {
                 isNewEventTitleFocused = true
             }
         }
+    }
+
+    private func calendarColorDotImage(_ rgb: CalendarRGBColor?) -> NSImage? {
+        guard let rgb else { return nil }
+        let size = NSSize(width: 10, height: 10)
+        let image = NSImage(size: size)
+        image.lockFocus()
+        NSColor(srgbRed: rgb.red, green: rgb.green, blue: rgb.blue, alpha: 1).setFill()
+        NSBezierPath(ovalIn: NSRect(x: 1, y: 1, width: 8, height: 8)).fill()
+        image.unlockFocus()
+        image.isTemplate = false
+        return image
     }
 
     private func stepCalendarSelection(by delta: Int) {
@@ -733,6 +751,9 @@ private struct ResultRowView: View {
     }
 
     private var symbolForegroundColor: Color {
+        if case .calendarEvent(let event) = result.kind, let rgb = event.calendarColor {
+            return Color(red: rgb.red, green: rgb.green, blue: rgb.blue)
+        }
         if let color = result.symbolColor {
             switch color {
             case .red: return .red
