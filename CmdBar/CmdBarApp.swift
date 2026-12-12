@@ -422,7 +422,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 self.viewModel.moveGridSelection(colDelta: -1)
                 return nil
 
-            case kVK_ANSI_N where mods == .control:
+            case kVK_ANSI_N where mods == .control,
+                 kVK_ANSI_J where mods == .control:
                 if self.viewModel.isEmojiGridActive {
                     self.viewModel.moveGridSelection(rowDelta: 1)
                 } else {
@@ -430,12 +431,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 }
                 return nil
 
-            case kVK_ANSI_P where mods == .control:
+            case kVK_ANSI_P where mods == .control,
+                 kVK_ANSI_K where mods == .control:
                 if self.viewModel.isEmojiGridActive {
                     self.viewModel.moveGridSelection(rowDelta: -1)
                 } else {
                     self.viewModel.moveSelection(delta: -1)
                 }
+                return nil
+
+            case kVK_ANSI_L where mods == .control && self.viewModel.isEmojiGridActive:
+                self.viewModel.moveGridSelection(colDelta: 1)
+                return nil
+
+            case kVK_ANSI_H where mods == .control && self.viewModel.isEmojiGridActive:
+                self.viewModel.moveGridSelection(colDelta: -1)
                 return nil
 
             case kVK_Return, kVK_ANSI_KeypadEnter:
