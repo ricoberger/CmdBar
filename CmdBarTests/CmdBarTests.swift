@@ -1647,4 +1647,64 @@ struct CmdBarTests {
         #expect(destSettings.webSearchCustomURLTemplate == "https://kagi.com/search?q={query}")
         #expect(destSettings.webSearchHotkey == HotkeyCombo(keyCode: 13, modifiers: 2048))
     }
+
+    @Test @MainActor func disabledRootCommandsHideFromOverviewSearchFallbackAndRoundTripSettings() throws {
+        let suiteName = "cmdbar.tests.disabled.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        // Settings itself cannot be disabled
+        settings.setCommandEnabled(.settings, false)
+        #expect(settings.isCommandEnabled(.settings) == true)
+
+        settings.setCommandEnabled(.safari, false)
+        settings.setCommandEnabled(.system, false)
+        settings.setCommandEnabled(.webSearch, false)
+
+        let apps = Apps(searchPaths: [])
+        let clipboardStore = ClipboardStore(databasePath: ":memory:")
+        let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
+        let vm = LauncherViewModel(
+            settings: settings,
+            apps: apps,
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor
+        )
+
+        // Disabled commands are omitted from root overview
+        vm.prepareForShow(previousApp: nil)
+        let rootTitles = Set(vm.results.map(\.title))
+        #expect(!rootTitles.contains("Safari"))
+        #expect(!rootTitles.contains("System"))
+        #expect(!rootTitles.contains("Web Search"))
+        #expect(rootTitles.contains("Settings"))
+
+        // Disabled subcommands are excluded from root search
+        vm.query = "safari tabs"
+        #expect(vm.results.allSatisfy { $0.category != .safari })
+
+        vm.query = "lock screen"
+        #expect(vm.results.allSatisfy { $0.category != .system })
+
+        // Disabled Web Search omits root-search fallback
+        vm.query = "zxqv-no-local-match"
+        #expect(vm.results.isEmpty)
+
+        // Cannot enter disabled root command directly
+        vm.enterRootCommand(.safari)
+        #expect(vm.activeRootCommand == nil)
+
+        // Disabled commands round-trip through Settings JSON export/import
+        let exported = try settings.exportSettingsData()
+        let destSuite = "cmdbar.tests.disabled.import.\(UUID().uuidString)"
+        let destDefaults = try #require(UserDefaults(suiteName: destSuite))
+        defer { destDefaults.removePersistentDomain(forName: destSuite) }
+        let destSettings = SettingsStore(defaults: destDefaults)
+        try destSettings.importSettingsData(exported)
+        #expect(destSettings.isCommandEnabled(.safari) == false)
+        #expect(destSettings.isCommandEnabled(.system) == false)
+        #expect(destSettings.isCommandEnabled(.webSearch) == false)
+        #expect(destSettings.isCommandEnabled(.apps) == true)
+    }
 }
