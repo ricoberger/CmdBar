@@ -51,6 +51,12 @@ dependencies.
   local fuzzy search, with `↩` primary and `⌘↩` secondary actions (`open`,
   `copy`, `run`), `⌘R` refresh (`CMDBAR_REFRESH=1`), root search discovery, and
   optional per-script global shortcuts
+- **System**: Native macOS system commands (**Lock Screen**, **Sleep**,
+  **Start Screen Saver**, **Toggle Dark Mode**, **Toggle Mute**,
+  **Eject All Disks**, plus confirmed **Empty Trash**, **Log Out**, **Restart**,
+  and **Shut Down**) and interactive **Audio Output** / **Audio Input** device
+  switchers, searchable directly from root search with optional direct toggle
+  shortcuts in **Settings → System**
 - **Calculator**: Inline math evaluator in root search supporting arithmetic
   (`+`, `-`, `*`/`×`, `/`/`÷`, `^`), parentheses, implicit multiplication,
   percentages (`15% of 200`, `200 * 15%`), constants (`pi`/`π`, `e`), and

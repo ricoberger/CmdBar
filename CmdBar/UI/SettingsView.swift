@@ -12,6 +12,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
     case generator
     case safari
     case scripts
+    case system
     case timer
     case windows
 
@@ -29,6 +30,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .timer: return "Timer"
         case .emoji: return "Emoji"
         case .scripts: return "Scripts"
+        case .system: return "System"
         }
     }
 
@@ -44,6 +46,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .timer: return "timer"
         case .emoji: return "face.smiling"
         case .scripts: return "terminal"
+        case .system: return "macbook"
         }
     }
 
@@ -59,6 +62,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .timer: return ["timer", "countdown", "alarm", "clock", "presets", "menu bar", "shortcut", "hotkey"]
         case .emoji: return ["emoji", "emojis", "smiley", "skin", "tone", "recent", "shortcut", "hotkey"]
         case .scripts: return ["scripts", "script", "commands", "custom", "extensions", "folder", "directory", "shortcut", "hotkey"]
+        case .system: return ["system", "lock", "sleep", "dark", "trash", "audio", "output", "input", "mute", "eject", "restart", "shutdown", "shortcut", "hotkey"]
         }
     }
 }
@@ -151,6 +155,8 @@ struct SettingsView: View {
             emojiPane
         case .scripts:
             scriptsPane
+        case .system:
+            systemPane
         }
     }
 
@@ -398,6 +404,26 @@ struct SettingsView: View {
             return "~" + path.dropFirst(home.count)
         }
         return path
+    }
+
+    private var systemPane: some View {
+        Form {
+            Section {
+                LabeledContent("Toggle System") {
+                    OptionalHotkeyRecorderView(hotkey: $settings.systemHotkey)
+                }
+
+                LabeledContent("Toggle Audio Output") {
+                    OptionalHotkeyRecorderView(hotkey: $settings.audioOutputHotkey)
+                }
+
+                LabeledContent("Toggle Audio Input") {
+                    OptionalHotkeyRecorderView(hotkey: $settings.audioInputHotkey)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .navigationTitle("System")
     }
 
     private var timerPane: some View {

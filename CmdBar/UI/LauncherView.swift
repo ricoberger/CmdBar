@@ -483,15 +483,18 @@ private struct ResultRowView: View {
 
             Spacer(minLength: 8)
 
-            Text(result.badge ?? result.category.rawValue)
-                .font(.caption2.weight(.medium))
-                .foregroundStyle(isSelected ? .primary : .secondary)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 3)
-                .background(
-                    (isSelected ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.07)),
-                    in: Capsule()
-                )
+            let badgeText = result.badge ?? result.category.rawValue
+            if !badgeText.isEmpty {
+                Text(badgeText)
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(isSelected ? .primary : .secondary)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(
+                        (isSelected ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.07)),
+                        in: Capsule()
+                    )
+            }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)

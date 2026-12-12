@@ -238,9 +238,9 @@ struct CmdBarTests {
             clipboardMonitor: clipboardMonitor
         )
 
-        // Root overview shows exactly the 10 root commands (alphabetical, Settings last)
+        // Root overview shows exactly the 11 root commands (alphabetical, Settings last)
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 10)
+        #expect(vm.results.count == 11)
         #expect(vm.results.map(\.title) == [
             "Apps",
             "Clipboard",
@@ -249,6 +249,7 @@ struct CmdBarTests {
             "Generator",
             "Safari",
             "Scripts",
+            "System",
             "Timer",
             "Windows",
             "Settings",
@@ -269,10 +270,10 @@ struct CmdBarTests {
         #expect(vm.results.count == 1)
         #expect(vm.results[0].category == .clipboard)
 
-        // Exiting returns to the 10 root commands
+        // Exiting returns to the 11 root commands
         vm.exitToRoot()
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 10)
+        #expect(vm.results.count == 11)
     }
 
     // MARK: - Apps Settings & Custom Search Paths
@@ -1486,5 +1487,72 @@ struct CmdBarTests {
         vm.navigateBack()
         #expect(vm.uninstallingApp == nil)
         #expect(vm.activeRootCommand == .apps)
+    }
+
+    @Test @MainActor func systemCommandsSearchConfirmationAndAudioNavigation() throws {
+        // Destructive / session commands require confirmation; immediate commands do not
+        #expect(SystemSubcommand.emptyTrash.confirmationPrompt != nil)
+        #expect(SystemSubcommand.logOut.confirmationPrompt != nil)
+        #expect(SystemSubcommand.restart.confirmationPrompt != nil)
+        #expect(SystemSubcommand.shutDown.confirmationPrompt != nil)
+        #expect(SystemSubcommand.lockScreen.confirmationPrompt == nil)
+        #expect(SystemSubcommand.sleep.confirmationPrompt == nil)
+        #expect(SystemSubcommand.toggleDarkMode.confirmationPrompt == nil)
+        #expect(SystemSubcommand.toggleMute.confirmationPrompt == nil)
+        #expect(SystemSubcommand.ejectAllDisks.confirmationPrompt == nil)
+        #expect(SystemSubcommand.startScreenSaver.confirmationPrompt == nil)
+
+        let suiteName = "cmdbar.tests.system.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        let apps = Apps(searchPaths: [])
+        let clipboardStore = ClipboardStore(databasePath: ":memory:")
+        let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
+        let vm = LauncherViewModel(
+            settings: settings,
+            apps: apps,
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor
+        )
+
+        // Root search surfaces System subcommands directly
+        vm.query = "lock screen"
+        #expect(vm.results.first?.title == "System: Lock Screen")
+
+        vm.query = "dark mode"
+        #expect(vm.results.first?.title == "System: Toggle Dark Mode")
+
+        vm.query = "audio output"
+        #expect(vm.results.first?.title == "System: Audio Output")
+
+        // Entering System lists all subcommands
+        vm.enterRootCommand(.system)
+        #expect(vm.activeRootCommand == .system)
+        #expect(vm.results.count == SystemSubcommand.allCases.count)
+
+        // Entering Audio Output sub-view sets breadcrumb and navigates back cleanly
+        vm.enterSystemAudio(.output)
+        #expect(vm.activeSystemAudioDirection == .output)
+        #expect(vm.breadcrumbTitle == "System: Audio Output")
+        vm.navigateBack()
+        #expect(vm.activeSystemAudioDirection == nil)
+        #expect(vm.activeRootCommand == .system)
+
+        // System hotkeys round-trip through Settings export/import
+        settings.systemHotkey = HotkeyCombo(keyCode: 1, modifiers: 2048)
+        settings.audioOutputHotkey = HotkeyCombo(keyCode: 31, modifiers: 2048)
+        settings.audioInputHotkey = HotkeyCombo(keyCode: 34, modifiers: 2048)
+        let exported = try settings.exportSettingsData()
+
+        let destSuite = "cmdbar.tests.system.import.\(UUID().uuidString)"
+        let destDefaults = try #require(UserDefaults(suiteName: destSuite))
+        defer { destDefaults.removePersistentDomain(forName: destSuite) }
+        let destSettings = SettingsStore(defaults: destDefaults)
+        try destSettings.importSettingsData(exported)
+        #expect(destSettings.systemHotkey == HotkeyCombo(keyCode: 1, modifiers: 2048))
+        #expect(destSettings.audioOutputHotkey == HotkeyCombo(keyCode: 31, modifiers: 2048))
+        #expect(destSettings.audioInputHotkey == HotkeyCombo(keyCode: 34, modifiers: 2048))
     }
 }
