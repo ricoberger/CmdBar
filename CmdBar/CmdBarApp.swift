@@ -23,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private let settings = SettingsStore()
     private let updateCheckService = UpdateCheckService()
     private let timerManager = TimerManager()
+    private let emojiCatalog = EmojiCatalog()
     private var apps: Apps!
     private var files: Files!
     private var scripts: Scripts!
@@ -42,6 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         static let openSafariReadingList: UInt32 = 8
         static let openFiles: UInt32 = 9
         static let openScripts: UInt32 = 10
+        static let openEmoji: UInt32 = 11
         static let windowLayoutBase: UInt32 = 100
         static let scriptSourceBase: UInt32 = 200
     }
@@ -61,6 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             apps: apps,
             files: files,
             scripts: scripts,
+            emojiCatalog: emojiCatalog,
             clipboardStore: clipboardStore,
             clipboardMonitor: clipboardMonitor,
             updateCheckService: updateCheckService,
@@ -179,6 +182,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         if let timerHotkey = settings.timerHotkey {
             hotkeyManager.register(id: HotkeyID.openTimer, hotkey: timerHotkey) { [weak self] in
                 self?.toggleLauncher(rootCommand: .timer)
+            }
+        }
+
+        if let emojiHotkey = settings.emojiHotkey {
+            hotkeyManager.register(id: HotkeyID.openEmoji, hotkey: emojiHotkey) { [weak self] in
+                self?.toggleLauncher(rootCommand: .emoji)
             }
         }
 
@@ -368,19 +377,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 return nil
 
             case kVK_DownArrow:
-                self.viewModel.moveSelection(delta: 1)
+                if self.viewModel.isEmojiGridActive {
+                    self.viewModel.moveGridSelection(rowDelta: 1)
+                } else {
+                    self.viewModel.moveSelection(delta: 1)
+                }
                 return nil
 
             case kVK_UpArrow:
-                self.viewModel.moveSelection(delta: -1)
+                if self.viewModel.isEmojiGridActive {
+                    self.viewModel.moveGridSelection(rowDelta: -1)
+                } else {
+                    self.viewModel.moveSelection(delta: -1)
+                }
+                return nil
+
+            case kVK_RightArrow where self.viewModel.isEmojiGridActive
+                && mods.intersection([.command, .option, .control, .shift]).isEmpty:
+                self.viewModel.moveGridSelection(colDelta: 1)
+                return nil
+
+            case kVK_LeftArrow where self.viewModel.isEmojiGridActive
+                && mods.intersection([.command, .option, .control, .shift]).isEmpty:
+                self.viewModel.moveGridSelection(colDelta: -1)
                 return nil
 
             case kVK_ANSI_N where mods == .control:
-                self.viewModel.moveSelection(delta: 1)
+                if self.viewModel.isEmojiGridActive {
+                    self.viewModel.moveGridSelection(rowDelta: 1)
+                } else {
+                    self.viewModel.moveSelection(delta: 1)
+                }
                 return nil
 
             case kVK_ANSI_P where mods == .control:
-                self.viewModel.moveSelection(delta: -1)
+                if self.viewModel.isEmojiGridActive {
+                    self.viewModel.moveGridSelection(rowDelta: -1)
+                } else {
+                    self.viewModel.moveSelection(delta: -1)
+                }
                 return nil
 
             case kVK_Return, kVK_ANSI_KeypadEnter:

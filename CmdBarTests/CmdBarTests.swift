@@ -238,9 +238,9 @@ struct CmdBarTests {
             clipboardMonitor: clipboardMonitor
         )
 
-        // Root overview shows exactly the 9 root commands
+        // Root overview shows exactly the 10 root commands
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 9)
+        #expect(vm.results.count == 10)
         #expect(vm.results.map(\.title) == [
             "Apps",
             "Files",
@@ -249,6 +249,7 @@ struct CmdBarTests {
             "Windows",
             "Safari",
             "Timer",
+            "Emoji",
             "Scripts",
             "Settings",
         ])
@@ -268,10 +269,10 @@ struct CmdBarTests {
         #expect(vm.results.count == 1)
         #expect(vm.results[0].category == .clipboard)
 
-        // Exiting returns to the 9 root commands
+        // Exiting returns to the 10 root commands
         vm.exitToRoot()
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 9)
+        #expect(vm.results.count == 10)
     }
 
     // MARK: - Apps Settings & Custom Search Paths
@@ -1143,5 +1144,108 @@ struct CmdBarTests {
         #expect(vm.results.count == 1)
         vm.query = "nonexistent"
         #expect(vm.results.isEmpty)
+    }
+
+    // MARK: - Emoji
+
+    @Test func emojiCatalogLoadsBundledDatasetAndAppliesSkinTones() {
+        let catalog = EmojiCatalog()
+        #expect(catalog.items.count > 1500)
+
+        let thumbs = EmojiItem(emoji: "👍", name: "Thumbs Up", category: "People & Body", keywords: ["+1", "thumbsup"], supportsSkinTone: true)
+        #expect(thumbs.rendered(skinTone: .none) == "👍")
+        #expect(thumbs.rendered(skinTone: .medium) == "👍🏽")
+
+        // VS16 (U+FE0F) is dropped when inserting skin tone
+        let victory = EmojiItem(emoji: "✌️", name: "Victory Hand", category: "People & Body", keywords: ["v"], supportsSkinTone: true)
+        #expect(victory.rendered(skinTone: .light) == "✌🏻")
+
+        // ZWJ sequence keeps trailing gender/profession scalars
+        let shrug = EmojiItem(emoji: "🤷‍♂️", name: "Man Shrugging", category: "People & Body", keywords: ["shrug"], supportsSkinTone: true)
+        #expect(shrug.rendered(skinTone: .dark) == "🤷🏿‍♂️")
+
+        // Non-skin-tone emoji is untouched
+        let fire = EmojiItem(emoji: "🔥", name: "Fire", category: "Travel & Places", keywords: ["fire"], supportsSkinTone: false)
+        #expect(fire.rendered(skinTone: .dark) == "🔥")
+
+        // Colon-wrapped shortcode search works
+        let matches = catalog.search(query: ":tada:", usage: [:])
+        #expect(matches.first?.item.emoji == "🎉")
+
+        // Frecency ranks frequently used emojis above one-offs and decays stale entries
+        let now: TimeInterval = 1_700_000_000
+        let usage: [String: EmojiUsage] = [
+            "🚀": EmojiUsage(count: 10, lastUsed: now - 3600),            // frequent + recent
+            "🐢": EmojiUsage(count: 1, lastUsed: now),                    // one-off just now
+            "🎉": EmojiUsage(count: 5, lastUsed: now - 120 * 86_400),     // 120 days old
+        ]
+        let emptyMatches = catalog.search(query: "", usage: usage, now: now)
+        #expect(emptyMatches.prefix(3).map(\.item.emoji) == ["🚀", "🐢", "🎉"])
+    }
+
+    @Test @MainActor func emojiViewTracksRecentsSkipsClipboardHistoryAndRespectsSettings() throws {
+        let suiteName = "cmdbar.tests.emoji.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        let combo = HotkeyCombo(keyCode: 14, modifiers: 2048)
+        settings.emojiHotkey = combo
+        settings.emojiSkinTone = .medium
+        settings.autoPasteOnSelect = true
+
+        let reloaded = SettingsStore(defaults: defaults)
+        #expect(reloaded.emojiHotkey == combo)
+        #expect(reloaded.emojiSkinTone == .medium)
+
+        let clipboardStore = ClipboardStore(databasePath: ":memory:")
+        let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: reloaded)
+        let vm = LauncherViewModel(
+            settings: reloaded,
+            apps: Apps(searchPaths: []),
+            emojiCatalog: EmojiCatalog(),
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor
+        )
+
+        // Emojis must NOT appear in root search
+        vm.query = "rocket"
+        #expect(vm.results.allSatisfy { $0.category != .emoji })
+
+        // Entering Emoji searches by shortcode, applies skin tone, and shows Paste/Copy hints
+        vm.enterRootCommand(.emoji)
+        vm.query = "thumbsup"
+        let first = try #require(vm.results.first)
+        #expect(first.emojiGlyph == "👍🏽")
+        #expect(vm.footerHints == [
+            FooterShortcutHint(key: "↩", label: "Paste"),
+            FooterShortcutHint(key: "⌘↩", label: "Copy"),
+            FooterShortcutHint(key: "⎋", label: "Back"),
+        ])
+
+        // Selecting records emoji usage count and skips clipboard history
+        vm.executeSelected(copyOnly: true)
+        #expect(reloaded.emojiUsage["👍"]?.count == 1)
+        #expect(clipboardStore.entries.isEmpty)
+
+        // Re-opening Emoji with empty query pins Recent emoji at the top
+        vm.enterRootCommand(.emoji)
+        #expect(vm.isEmojiGridActive == true)
+        #expect(vm.results.first?.badge == "Recent")
+        #expect(vm.results.first?.emojiGlyph == "👍🏽")
+
+        // Grid navigation moves by column (left/right) and row (up/down)
+        #expect(vm.selectedIndex == 0)
+        vm.moveGridSelection(colDelta: 1)
+        #expect(vm.selectedIndex == 1)
+        vm.moveGridSelection(rowDelta: 1)
+        #expect(vm.selectedIndex == 1 + LauncherViewModel.emojiGridColumns)
+        vm.moveGridSelection(rowDelta: -1)
+        #expect(vm.selectedIndex == 1)
+        vm.moveGridSelection(colDelta: -1)
+        #expect(vm.selectedIndex == 0)
+
+        reloaded.clearEmojiUsage()
+        #expect(reloaded.emojiUsage.isEmpty)
     }
 }

@@ -11,6 +11,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
     case windows
     case safari
     case timer
+    case emoji
     case scripts
 
     var id: String { rawValue }
@@ -25,6 +26,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .windows: return "Windows"
         case .safari: return "Safari"
         case .timer: return "Timer"
+        case .emoji: return "Emoji"
         case .scripts: return "Scripts"
         }
     }
@@ -39,6 +41,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .windows: return "macwindow.on.rectangle"
         case .safari: return "safari"
         case .timer: return "timer"
+        case .emoji: return "face.smiling"
         case .scripts: return "terminal"
         }
     }
@@ -53,6 +56,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .windows: return ["window", "windows", "switch", "switcher", "layout", "tile", "snap", "center", "width", "height", "half", "third", "maximize", "shortcut", "hotkey"]
         case .safari: return ["safari", "tabs", "bookmarks", "reading list", "browser", "shortcut", "hotkey"]
         case .timer: return ["timer", "countdown", "alarm", "clock", "presets", "menu bar", "shortcut", "hotkey"]
+        case .emoji: return ["emoji", "emojis", "smiley", "skin", "tone", "recent", "shortcut", "hotkey"]
         case .scripts: return ["scripts", "script", "commands", "custom", "extensions", "folder", "directory", "shortcut", "hotkey"]
         }
     }
@@ -140,9 +144,40 @@ struct SettingsView: View {
             safariPane
         case .timer:
             timerPane
+        case .emoji:
+            emojiPane
         case .scripts:
             scriptsPane
         }
+    }
+
+    private var emojiPane: some View {
+        Form {
+            Section {
+                LabeledContent("Toggle Emoji") {
+                    OptionalHotkeyRecorderView(hotkey: $settings.emojiHotkey)
+                }
+
+                Picker("Skin Tone", selection: $settings.emojiSkinTone) {
+                    ForEach(EmojiSkinTone.allCases) { tone in
+                        Text("\(tone.preview) \(tone.title)").tag(tone)
+                    }
+                }
+
+                LabeledContent("Recent Emojis") {
+                    HStack(spacing: 10) {
+                        Text("\(settings.emojiUsage.count) saved")
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                        Button("Clear") {
+                            settings.clearEmojiUsage()
+                        }
+                        .disabled(settings.emojiUsage.isEmpty)
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
     }
 
     private var scriptsPane: some View {

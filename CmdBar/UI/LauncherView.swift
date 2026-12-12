@@ -14,6 +14,8 @@ struct LauncherView: View {
 
             if viewModel.results.isEmpty {
                 emptyState
+            } else if viewModel.isEmojiGridActive {
+                emojiGrid
             } else {
                 resultsList
             }
@@ -122,6 +124,40 @@ struct LauncherView: View {
         }
     }
 
+    private var emojiGrid: some View {
+        let columns = Array(
+            repeating: GridItem(.flexible(), spacing: 6),
+            count: LauncherViewModel.emojiGridColumns
+        )
+
+        return ScrollViewReader { proxy in
+            ScrollView {
+                LazyVGrid(columns: columns, spacing: 6) {
+                    ForEach(Array(viewModel.results.enumerated()), id: \.element.id) { index, result in
+                        EmojiTileView(
+                            result: result,
+                            isSelected: index == viewModel.selectedIndex,
+                            onSelect: {
+                                viewModel.selectedIndex = index
+                                viewModel.execute(result)
+                            }
+                        )
+                        .id(result.id)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+            }
+            .onChange(of: viewModel.selectedIndex) { _, newIndex in
+                if viewModel.results.indices.contains(newIndex) {
+                    withAnimation(.easeOut(duration: 0.08)) {
+                        proxy.scrollTo(viewModel.results[newIndex].id, anchor: .center)
+                    }
+                }
+            }
+        }
+    }
+
     private var emptyState: some View {
         VStack(spacing: 10) {
             Spacer()
@@ -159,6 +195,23 @@ struct LauncherView: View {
                 Text(status)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            } else if viewModel.isEmojiGridActive, let selected = viewModel.selectedResult {
+                HStack(spacing: 6) {
+                    if let glyph = selected.emojiGlyph {
+                        Text(glyph)
+                            .font(.system(size: 14))
+                    }
+                    Text(selected.title)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    if let badge = selected.badge {
+                        Text("· \(badge)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
             } else if !Windows.isAccessibilityTrusted() {
                 Button {
                     Windows.openAccessibilitySettings()
@@ -197,6 +250,35 @@ struct LauncherView: View {
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }
+    }
+}
+
+private struct EmojiTileView: View {
+    let result: SearchResult
+    let isSelected: Bool
+    let onSelect: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Text(result.emojiGlyph ?? "")
+            .font(.system(size: 32))
+            .frame(maxWidth: .infinity)
+            .frame(height: 60)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(isSelected ? Color.accentColor.opacity(0.22) : (isHovered ? Color.primary.opacity(0.06) : Color.primary.opacity(0.03)))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(isSelected ? Color.accentColor.opacity(0.55) : .clear, lineWidth: 1)
+            )
+            .contentShape(Rectangle())
+            .help(result.title)
+            .onTapGesture(perform: onSelect)
+            .onHover { hovering in
+                isHovered = hovering
+            }
     }
 }
 
@@ -256,6 +338,11 @@ private struct ResultRowView: View {
                 .resizable()
                 .aspectRatio(contentMode: .fit)
                 .frame(width: 26, height: 26)
+        } else if let emojiGlyph = result.emojiGlyph {
+            Text(emojiGlyph)
+                .font(.system(size: 19))
+                .frame(width: 26, height: 26)
+                .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         } else {
             Image(systemName: result.symbolName ?? "sparkles")
                 .font(.system(size: 15, weight: .medium))
