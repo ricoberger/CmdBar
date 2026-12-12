@@ -13,7 +13,9 @@ dependencies.
   back one level), context-aware footer hints, and full keyboard navigation
   (`↑`/`↓`, `⌃N`/`⌃P`, `↩`, `⌘↩`, `⌘⌫`/`⌃⌫`, `⌘R`, `⌘,`, `⎋`)
 - **Apps**: Fuzzy search and launch installed applications from configurable
-  search paths, with an optional direct toggle shortcut and manual index refresh
+  search paths, with an optional direct toggle shortcut, manual index refresh,
+  and AppCleaner-style `⌘⌫` uninstall (lists the `.app` and related
+  `~/Library/…` files with sizes and checkboxes before moving them to Trash)
 - **Files**: fzf-style full-path fuzzy finder for files and folders (including
   hidden files) across configurable directories (default: Documents, Downloads,
   Desktop, iCloud Drive) with configurable exclusions (`.git`, `.DS_Store`,

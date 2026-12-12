@@ -38,8 +38,14 @@ final class LauncherViewModel {
     private(set) var activeSafariSubcommand: SafariSubcommand?
     private(set) var activeScriptSource: ScriptSource?
     private(set) var isLoadingScript: Bool = false
+    private(set) var uninstallingApp: AppItem?
+    var uninstallItems: [AppUninstallItem] = []
+    var uninstallSelectedIndex: Int = 0
+    private(set) var isScanningUninstall: Bool = false
+    private(set) var isUninstalling: Bool = false
     private var enteredGeneratorSubcommandFromRootSearch: Bool = false
     private var enteredScriptSourceFromRootSearch: Bool = false
+    private var enteredUninstallFromRootSearch: Bool = false
 
     private(set) var results: [SearchResult] = []
     private(set) var activeGeneratorPreview: GeneratorPreview?
@@ -66,6 +72,7 @@ final class LauncherViewModel {
     private var safariReadingList: [SafariReadingListItem] = []
     private var scriptItems: [ScriptItem] = []
     private var scriptRunTask: Task<Void, Never>?
+    private var uninstallTask: Task<Void, Never>?
     private var fileSearchTask: Task<Void, Never>?
     private var fileSearchGeneration: UInt64 = 0
 
@@ -96,14 +103,29 @@ final class LauncherViewModel {
     }
 
     var isInSubView: Bool {
-        activeRootCommand != nil || activeGeneratorSubcommand != nil || activeSafariSubcommand != nil || activeScriptSource != nil
+        activeRootCommand != nil
+            || activeGeneratorSubcommand != nil
+            || activeSafariSubcommand != nil
+            || activeScriptSource != nil
+            || uninstallingApp != nil
     }
 
     var isSearchInputDisabled: Bool {
-        activeGeneratorSubcommand?.acceptsLength == false
+        activeGeneratorSubcommand?.acceptsLength == false || uninstallingApp != nil
+    }
+
+    var uninstallSelectedCount: Int {
+        uninstallItems.filter(\.isSelected).count
+    }
+
+    var uninstallSelectedBytes: Int64 {
+        uninstallItems.filter(\.isSelected).reduce(0) { $0 + $1.sizeBytes }
     }
 
     var breadcrumbTitle: String? {
+        if let app = uninstallingApp {
+            return "Uninstall: \(app.name)"
+        }
         if let sub = activeGeneratorSubcommand {
             return sub.title
         }
@@ -127,6 +149,19 @@ final class LauncherViewModel {
     var footerHints: [FooterShortcutHint] {
         var hints: [FooterShortcutHint] = []
 
+        if uninstallingApp != nil {
+            if !isScanningUninstall && !isUninstalling {
+                if !uninstallItems.isEmpty {
+                    hints.append(FooterShortcutHint(key: "↩", label: "Toggle"))
+                }
+                if uninstallSelectedCount > 0 {
+                    hints.append(FooterShortcutHint(key: "⌘↩", label: "Move to Trash"))
+                }
+            }
+            hints.append(FooterShortcutHint(key: "⎋", label: "Cancel"))
+            return hints
+        }
+
         if let selected = selectedResult {
             switch selected.kind {
             case .rootCommand, .generatorSubcommand, .windowSwitcher, .safariSubcommand, .scriptSource:
@@ -146,7 +181,12 @@ final class LauncherViewModel {
                 } else if item.action?.type == .copy, settings.autoPasteOnSelect {
                     hints.append(FooterShortcutHint(key: "⌘↩", label: "Copy"))
                 }
-            case .app, .safariBookmark, .safariReadingListItem, .updateAvailable:
+            case .app(let app):
+                hints.append(FooterShortcutHint(key: "↩", label: "Open"))
+                if app.isUninstallable {
+                    hints.append(FooterShortcutHint(key: "⌘⌫", label: "Uninstall"))
+                }
+            case .safariBookmark, .safariReadingListItem, .updateAvailable:
                 hints.append(FooterShortcutHint(key: "↩", label: "Open"))
             case .file:
                 hints.append(FooterShortcutHint(key: "↩", label: "Open"))
@@ -197,6 +237,9 @@ final class LauncherViewModel {
     }
 
     var searchPlaceholder: String {
+        if uninstallingApp != nil {
+            return "Review files to move to Trash"
+        }
         if let sub = activeGeneratorSubcommand {
             switch sub {
             case .uuid: return "UUID v4"
@@ -228,6 +271,7 @@ final class LauncherViewModel {
         initialScriptSourceID: String? = nil
     ) {
         cancelActiveScriptRun()
+        clearUninstallState()
         self.previousApp = previousApp
         self.activeRootCommand = (initialRootCommand == .settings) ? nil : initialRootCommand
         self.windowSwitcherOnly = (initialRootCommand == .windows) && windowSwitcherOnly
@@ -273,6 +317,7 @@ final class LauncherViewModel {
         }
 
         cancelActiveScriptRun()
+        clearUninstallState()
         activeRootCommand = command
         windowSwitcherOnly = false
         activeGeneratorSubcommand = nil
@@ -454,6 +499,83 @@ final class LauncherViewModel {
         isLoadingScript = false
     }
 
+    func beginUninstall(_ app: AppItem) {
+        guard app.isUninstallable else { return }
+        cancelActiveScriptRun()
+        uninstallTask?.cancel()
+        enteredUninstallFromRootSearch = (activeRootCommand == nil)
+        uninstallingApp = app
+        uninstallItems = []
+        uninstallSelectedIndex = 0
+        isScanningUninstall = true
+        isUninstalling = false
+        statusMessage = nil
+        if !query.isEmpty {
+            query = ""
+        }
+
+        let targetID = app.id
+        uninstallTask = Task { [weak self] in
+            guard let self else { return }
+            let found = await self.apps.scanUninstallItems(for: app)
+            guard !Task.isCancelled, self.uninstallingApp?.id == targetID else { return }
+            self.uninstallItems = found
+            self.isScanningUninstall = false
+        }
+    }
+
+    func toggleUninstallItem(id: String) {
+        guard !isUninstalling,
+              let idx = uninstallItems.firstIndex(where: { $0.id == id })
+        else { return }
+        uninstallItems[idx].isSelected.toggle()
+    }
+
+    func confirmUninstall() {
+        guard let app = uninstallingApp,
+              !isScanningUninstall,
+              !isUninstalling,
+              uninstallSelectedCount > 0
+        else { return }
+
+        isUninstalling = true
+        statusMessage = "Moving \(app.name) to Trash…"
+        let itemsToTrash = uninstallItems
+
+        uninstallTask?.cancel()
+        uninstallTask = Task { [weak self] in
+            guard let self else { return }
+            let result = await self.apps.moveToTrash(app: app, items: itemsToTrash)
+            guard !Task.isCancelled else { return }
+
+            switch result {
+            case .success(let count):
+                let wasFromRoot = self.enteredUninstallFromRootSearch
+                self.clearUninstallState()
+                self.activeRootCommand = wasFromRoot ? nil : .apps
+                self.query = ""
+                self.selectedIndex = 0
+                self.statusMessage = "Moved \(count) item\(count == 1 ? "" : "s") to Trash"
+                self.rebuildResults()
+
+            case .failure(let error):
+                self.isUninstalling = false
+                self.statusMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func clearUninstallState() {
+        uninstallTask?.cancel()
+        uninstallTask = nil
+        uninstallingApp = nil
+        uninstallItems = []
+        uninstallSelectedIndex = 0
+        isScanningUninstall = false
+        isUninstalling = false
+        enteredUninstallFromRootSearch = false
+    }
+
     private func runActiveScript(refresh: Bool) {
         guard let source = activeScriptSource else { return }
         scriptRunTask?.cancel()
@@ -505,6 +627,20 @@ final class LauncherViewModel {
         emptyStateMessage = nil
         emptyStateActionTitle = nil
         emptyStateAction = nil
+
+        if uninstallingApp != nil {
+            let wasFromRoot = enteredUninstallFromRootSearch
+            clearUninstallState()
+            activeRootCommand = wasFromRoot ? nil : .apps
+            if query.isEmpty {
+                selectedIndex = 0
+                rebuildResults()
+            } else {
+                query = ""
+                selectedIndex = 0
+            }
+            return
+        }
 
         if activeScriptSource != nil {
             cancelActiveScriptRun()
@@ -583,6 +719,7 @@ final class LauncherViewModel {
 
     func exitToRoot() {
         cancelActiveScriptRun()
+        clearUninstallState()
         activeGeneratorSubcommand = nil
         activeSafariSubcommand = nil
         activeScriptSource = nil
@@ -612,6 +749,14 @@ final class LauncherViewModel {
     }
 
     func moveSelection(delta: Int) {
+        if uninstallingApp != nil {
+            guard !uninstallItems.isEmpty else {
+                uninstallSelectedIndex = 0
+                return
+            }
+            uninstallSelectedIndex = (uninstallSelectedIndex + delta + uninstallItems.count) % uninstallItems.count
+            return
+        }
         guard !results.isEmpty else {
             selectedIndex = 0
             return
@@ -679,6 +824,8 @@ final class LauncherViewModel {
             if !results.isEmpty {
                 selectedIndex = min(prevIndex, results.count - 1)
             }
+        case .app(let app):
+            beginUninstall(app)
         default:
             break
         }
@@ -714,6 +861,14 @@ final class LauncherViewModel {
     }
 
     func executeSelected(copyOnly: Bool = false) {
+        if uninstallingApp != nil {
+            if copyOnly {
+                confirmUninstall()
+            } else if uninstallItems.indices.contains(uninstallSelectedIndex) {
+                toggleUninstallItem(id: uninstallItems[uninstallSelectedIndex].id)
+            }
+            return
+        }
         if let preview = activeGeneratorPreview {
             copyAndPasteGeneratedValue(preview, copyOnly: copyOnly)
             return

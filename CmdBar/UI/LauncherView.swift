@@ -12,7 +12,9 @@ struct LauncherView: View {
             Divider()
                 .opacity(0.35)
 
-            if let preview = viewModel.activeGeneratorPreview {
+            if let app = viewModel.uninstallingApp {
+                appUninstallView(app: app)
+            } else if let preview = viewModel.activeGeneratorPreview {
                 generatorPreviewView(preview: preview)
             } else if viewModel.results.isEmpty {
                 emptyState
@@ -124,6 +126,87 @@ struct LauncherView: View {
                 }
             }
         }
+    }
+
+    private func appUninstallView(app: AppItem) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Image(nsImage: viewModel.apps.icon(for: app))
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: 32, height: 32)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(app.name)
+                        .font(.system(size: 14, weight: .semibold))
+                        .lineLimit(1)
+                    Text(app.bundleIdentifier ?? app.url.path)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+
+                Spacer()
+
+                if !viewModel.isScanningUninstall {
+                    let selectedCount = viewModel.uninstallSelectedCount
+                    let totalCount = viewModel.uninstallItems.count
+                    let sizeText = ByteCountFormatter.string(
+                        fromByteCount: viewModel.uninstallSelectedBytes,
+                        countStyle: .file
+                    )
+                    Text("\(selectedCount) of \(totalCount) · \(sizeText)")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+
+            Divider()
+                .opacity(0.35)
+
+            if viewModel.isScanningUninstall {
+                VStack(spacing: 10) {
+                    Spacer()
+                    ProgressView()
+                        .controlSize(.regular)
+                    Text("Scanning related files…")
+                        .font(.headline)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(spacing: 2) {
+                            ForEach(Array(viewModel.uninstallItems.enumerated()), id: \.element.id) { index, item in
+                                UninstallItemRowView(
+                                    item: item,
+                                    isHighlighted: index == viewModel.uninstallSelectedIndex
+                                ) {
+                                    viewModel.uninstallSelectedIndex = index
+                                    viewModel.toggleUninstallItem(id: item.id)
+                                }
+                                .id(item.id)
+                            }
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
+                    }
+                    .onChange(of: viewModel.uninstallSelectedIndex) { _, newIndex in
+                        if viewModel.uninstallItems.indices.contains(newIndex) {
+                            withAnimation(.easeOut(duration: 0.1)) {
+                                proxy.scrollTo(viewModel.uninstallItems[newIndex].id, anchor: .center)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func generatorPreviewView(preview: GeneratorPreview) -> some View {
@@ -287,6 +370,60 @@ struct LauncherView: View {
             Text(label)
                 .font(.caption2)
                 .foregroundStyle(.secondary)
+        }
+    }
+}
+
+private struct UninstallItemRowView: View {
+    let item: AppUninstallItem
+    let isHighlighted: Bool
+    let onToggle: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: item.isSelected ? "checkmark.square.fill" : "square")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(
+                    isHighlighted ? Color.white : (item.isSelected ? Color.accentColor : .secondary)
+                )
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.displayPath)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(
+                        isHighlighted ? Color.white : (item.isSelected ? .primary : .secondary)
+                    )
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+
+                Text(item.kind)
+                    .font(.system(size: 11))
+                    .foregroundStyle(isHighlighted ? Color.white.opacity(0.8) : .secondary)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 8)
+
+            Text(item.formattedSize)
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(isHighlighted ? Color.white.opacity(0.85) : .secondary)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(
+                    isHighlighted
+                        ? Color.accentColor
+                        : (isHovered ? Color.primary.opacity(0.06) : .clear)
+                )
+        )
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onToggle)
+        .onHover { hovering in
+            isHovered = hovering
         }
     }
 }

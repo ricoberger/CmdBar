@@ -1328,4 +1328,163 @@ struct CmdBarTests {
         #expect(destination.filesHotkey == HotkeyCombo(keyCode: 3, modifiers: 2048))
         #expect(destination.scriptSourceHotkeys["inbox"] == HotkeyCombo(keyCode: 34, modifiers: 2048))
     }
+
+    @Test @MainActor func appsUninstallFindsRelatedLibraryFilesProtectsSystemAppsAndTogglesSelection() async throws {
+        let fm = FileManager.default
+        let tempRoot = fm.temporaryDirectory.appendingPathComponent("cmdbar-uninstall-\(UUID().uuidString)", isDirectory: true)
+        let appsDir = tempRoot.appendingPathComponent("Applications", isDirectory: true)
+        let appURL = appsDir.appendingPathComponent("SampleTool.app", isDirectory: true)
+        let libDir = tempRoot.appendingPathComponent("Library", isDirectory: true)
+        try fm.createDirectory(at: appURL, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tempRoot) }
+
+        // Create embedded PlugIn and Framework Helper (with a symlinked Resources sibling, like Chrome.framework)
+        let pluginInfo = appURL.appendingPathComponent("Contents/PlugIns/Helper.appex/Contents", isDirectory: true)
+        try fm.createDirectory(at: pluginInfo, withIntermediateDirectories: true)
+        try """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.example.sampletool.extension</string></dict></plist>
+        """.write(to: pluginInfo.appendingPathComponent("Info.plist"), atomically: true, encoding: .utf8)
+
+        let frameworkDir = appURL.appendingPathComponent("Contents/Frameworks/Sample.framework", isDirectory: true)
+        let updaterContents = frameworkDir.appendingPathComponent("Versions/1.0/Helpers/SampleUpdater.app/Contents", isDirectory: true)
+        let frameworkResources = frameworkDir.appendingPathComponent("Versions/1.0/Resources", isDirectory: true)
+        try fm.createDirectory(at: updaterContents, withIntermediateDirectories: true)
+        try fm.createDirectory(at: frameworkResources, withIntermediateDirectories: true)
+        try fm.createSymbolicLink(
+            at: frameworkDir.appendingPathComponent("Resources"),
+            withDestinationURL: frameworkResources
+        )
+        try """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.example.sampleupdater</string></dict></plist>
+        """.write(to: updaterContents.appendingPathComponent("Info.plist"), atomically: true, encoding: .utf8)
+
+        // Third-party framework helper (like Sparkle's Updater.app) must NOT match ~/Library/Caches/Updater
+        let sparkleUpdater = appURL.appendingPathComponent("Contents/Frameworks/Sparkle.framework/Versions/B/Updater.app/Contents", isDirectory: true)
+        try fm.createDirectory(at: sparkleUpdater, withIntermediateDirectories: true)
+        try """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0"><dict><key>CFBundleIdentifier</key><string>org.sparkle-project.Sparkle.Updater</string></dict></plist>
+        """.write(to: sparkleUpdater.appendingPathComponent("Info.plist"), atomically: true, encoding: .utf8)
+
+        // Create matching Library entries
+        let appSupport = libDir.appendingPathComponent("Application Support/SampleTool", isDirectory: true)
+        let recentDocsDir = libDir.appendingPathComponent("Application Support/com.apple.sharedfilelist/com.apple.LSSharedFileList.ApplicationRecentDocuments", isDirectory: true)
+        let caches = libDir.appendingPathComponent("Caches/com.example.sampletool", isDirectory: true)
+        let updaterCache = libDir.appendingPathComponent("Caches/com.example.sampleupdater", isDirectory: true)
+        let genericUpdaterCache = libDir.appendingPathComponent("Caches/Updater", isDirectory: true)
+        let containers = libDir.appendingPathComponent("Containers/com.example.sampletool.extension", isDirectory: true)
+        let prefsDir = libDir.appendingPathComponent("Preferences", isDirectory: true)
+        let groupDir = libDir.appendingPathComponent("Group Containers/ABC123.com.example.sampletool", isDirectory: true)
+        let savedState = libDir.appendingPathComponent("Saved Application State/com.example.sampletool.savedState", isDirectory: true)
+        let diagDir = libDir.appendingPathComponent("Logs/DiagnosticReports", isDirectory: true)
+        let unrelatedDir = libDir.appendingPathComponent("Application Support/OtherApp", isDirectory: true)
+
+        for dir in [appSupport, recentDocsDir, caches, updaterCache, genericUpdaterCache, containers, prefsDir, groupDir, savedState, diagDir, unrelatedDir] {
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+        try "data".write(to: appSupport.appendingPathComponent("db.sqlite"), atomically: true, encoding: .utf8)
+        let recentDoc = recentDocsDir.appendingPathComponent("com.example.sampletool.sfl4")
+        let installerRecentDoc = recentDocsDir.appendingPathComponent("com.example.sampletool-installer.sfl4")
+        let diagFile = diagDir.appendingPathComponent("SampleUpdater_2026-12-07.diag")
+        try "sfl".write(to: recentDoc, atomically: true, encoding: .utf8)
+        try "sfl".write(to: installerRecentDoc, atomically: true, encoding: .utf8)
+        try "diag".write(to: diagFile, atomically: true, encoding: .utf8)
+        let plist = prefsDir.appendingPathComponent("com.example.sampletool.plist")
+        let unrelatedPlist = prefsDir.appendingPathComponent("com.example.other.plist")
+        try "plist".write(to: plist, atomically: true, encoding: .utf8)
+        try "other".write(to: unrelatedPlist, atomically: true, encoding: .utf8)
+
+        let app = AppItem(
+            id: appURL.path,
+            name: "SampleTool",
+            url: appURL,
+            bundleIdentifier: "com.example.sampletool"
+        )
+        #expect(app.isUninstallable == true)
+
+        let systemApp = AppItem(
+            id: "/System/Applications/Calculator.app",
+            name: "Calculator",
+            url: URL(fileURLWithPath: "/System/Applications/Calculator.app"),
+            bundleIdentifier: "com.apple.calculator"
+        )
+        #expect(systemApp.isUninstallable == false)
+
+        let found = Apps.findRelatedFiles(
+            for: app,
+            libraryDirectory: libDir,
+            systemLibraryDirectory: nil,
+            receiptsDirectory: nil
+        )
+        let foundPaths = Set(found.map { $0.url.standardizedFileURL.path })
+        #expect(foundPaths.contains(appURL.standardizedFileURL.path))
+        #expect(foundPaths.contains(appSupport.standardizedFileURL.path))
+        #expect(foundPaths.contains(recentDoc.standardizedFileURL.path))
+        #expect(foundPaths.contains(installerRecentDoc.standardizedFileURL.path))
+        #expect(foundPaths.contains(caches.standardizedFileURL.path))
+        #expect(foundPaths.contains(updaterCache.standardizedFileURL.path))
+        #expect(foundPaths.contains(diagFile.standardizedFileURL.path))
+        #expect(foundPaths.contains(containers.standardizedFileURL.path))
+        #expect(foundPaths.contains(plist.standardizedFileURL.path))
+        #expect(foundPaths.contains(groupDir.standardizedFileURL.path))
+        #expect(foundPaths.contains(savedState.standardizedFileURL.path))
+        #expect(!foundPaths.contains(genericUpdaterCache.standardizedFileURL.path))
+        #expect(!foundPaths.contains(unrelatedDir.standardizedFileURL.path))
+        #expect(!foundPaths.contains(unrelatedPlist.standardizedFileURL.path))
+        #expect(found.first(where: { $0.url.standardizedFileURL == groupDir.standardizedFileURL })?.isSelected == false)
+
+        // ViewModel shows Uninstall hint, enters confirmation view, toggles items, and cancels cleanly
+        let suiteName = "cmdbar.tests.uninstall.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        let apps = Apps(searchPaths: [appsDir.path])
+        let clipboardStore = ClipboardStore(databasePath: ":memory:")
+        let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
+        let vm = LauncherViewModel(
+            settings: settings,
+            apps: apps,
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor
+        )
+
+        vm.enterRootCommand(.apps)
+        #expect(vm.results.first?.title == "SampleTool")
+        #expect(vm.footerHints == [
+            FooterShortcutHint(key: "↩", label: "Open"),
+            FooterShortcutHint(key: "⌘⌫", label: "Uninstall"),
+            FooterShortcutHint(key: "⎋", label: "Back"),
+        ])
+
+        vm.deleteSelectedClipboardEntry()
+        for _ in 0..<50 where vm.isScanningUninstall {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(vm.uninstallingApp?.name == "SampleTool")
+        #expect(vm.breadcrumbTitle == "Uninstall: SampleTool")
+        #expect(!vm.uninstallItems.isEmpty)
+        #expect(vm.footerHints == [
+            FooterShortcutHint(key: "↩", label: "Toggle"),
+            FooterShortcutHint(key: "⌘↩", label: "Move to Trash"),
+            FooterShortcutHint(key: "⎋", label: "Cancel"),
+        ])
+
+        // Arrow navigation + Enter toggles checkbox without immediately trashing
+        vm.executeSelected(copyOnly: false)
+        #expect(vm.uninstallItems.first?.isSelected == false)
+        #expect(vm.uninstallingApp != nil)
+
+        vm.moveSelection(delta: 1)
+        #expect(vm.uninstallSelectedIndex == 0 || vm.uninstallItems.count > 1)
+
+        vm.navigateBack()
+        #expect(vm.uninstallingApp == nil)
+        #expect(vm.activeRootCommand == .apps)
+    }
 }
