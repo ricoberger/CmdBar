@@ -12,7 +12,9 @@ struct LauncherView: View {
             Divider()
                 .opacity(0.35)
 
-            if viewModel.results.isEmpty {
+            if let preview = viewModel.activeGeneratorPreview {
+                generatorPreviewView(preview: preview)
+            } else if viewModel.results.isEmpty {
                 emptyState
             } else if viewModel.isEmojiGridActive {
                 emojiGrid
@@ -124,6 +126,37 @@ struct LauncherView: View {
         }
     }
 
+    private func generatorPreviewView(preview: GeneratorPreview) -> some View {
+        ScrollView {
+            VStack {
+                Spacer(minLength: 0)
+                Text(preview.value)
+                    .font(.system(size: 18, weight: .medium, design: .monospaced))
+                    .lineSpacing(6)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.primary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 20)
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, minHeight: 332)
+        }
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(.primary.opacity(0.04))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(.primary.opacity(0.08), lineWidth: 1)
+        )
+        .padding(12)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            viewModel.executeSelected()
+        }
+    }
+
     private var emojiGrid: some View {
         let columns = Array(
             repeating: GridItem(.flexible(), spacing: 6),
@@ -195,6 +228,11 @@ struct LauncherView: View {
                 Text(status)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            } else if let preview = viewModel.activeGeneratorPreview {
+                Text(preview.label)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             } else if viewModel.isEmojiGridActive, let selected = viewModel.selectedResult {
                 HStack(spacing: 6) {
                     if let glyph = selected.emojiGlyph {
