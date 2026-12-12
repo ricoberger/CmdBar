@@ -185,6 +185,18 @@ final class SettingsStore {
         didSet { saveOptionalCodable(timerHotkey, forKey: Keys.timerHotkey); onHotkeysChanged?() }
     }
 
+    var emojiHotkey: HotkeyCombo? {
+        didSet { saveOptionalCodable(emojiHotkey, forKey: Keys.emojiHotkey); onHotkeysChanged?() }
+    }
+
+    var emojiSkinTone: EmojiSkinTone {
+        didSet { defaults.set(emojiSkinTone.rawValue, forKey: Keys.emojiSkinTone) }
+    }
+
+    var emojiUsage: [String: EmojiUsage] {
+        didSet { saveCodable(emojiUsage, forKey: Keys.emojiUsage) }
+    }
+
     var filesHotkey: HotkeyCombo? {
         didSet { saveOptionalCodable(filesHotkey, forKey: Keys.filesHotkey); onHotkeysChanged?() }
     }
@@ -338,6 +350,10 @@ final class SettingsStore {
         static let safariBookmarksHotkey = "cmdbar.safariBookmarksHotkey"
         static let safariReadingListHotkey = "cmdbar.safariReadingListHotkey"
         static let timerHotkey = "cmdbar.timerHotkey"
+        static let emojiHotkey = "cmdbar.emojiHotkey"
+        static let emojiSkinTone = "cmdbar.emojiSkinTone"
+        static let emojiUsage = "cmdbar.emojiUsage"
+        static let legacyRecentEmojis = "cmdbar.recentEmojis"
         static let filesHotkey = "cmdbar.filesHotkey"
         static let scriptsHotkey = "cmdbar.scriptsHotkey"
         static let scriptsDirectoryPath = "cmdbar.scriptsDirectoryPath"
@@ -365,6 +381,20 @@ final class SettingsStore {
         self.safariBookmarksHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.safariBookmarksHotkey)
         self.safariReadingListHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.safariReadingListHotkey)
         self.timerHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.timerHotkey)
+        self.emojiHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.emojiHotkey)
+        self.emojiSkinTone = defaults.string(forKey: Keys.emojiSkinTone).flatMap(EmojiSkinTone.init(rawValue:)) ?? .none
+        if let storedUsage = Self.loadCodable([String: EmojiUsage].self, from: defaults, forKey: Keys.emojiUsage) {
+            self.emojiUsage = storedUsage
+        } else if let legacy = defaults.stringArray(forKey: Keys.legacyRecentEmojis), !legacy.isEmpty {
+            let now = Date().timeIntervalSince1970
+            var migrated: [String: EmojiUsage] = [:]
+            for (idx, id) in legacy.enumerated() {
+                migrated[id] = EmojiUsage(count: 1, lastUsed: now - Double(idx))
+            }
+            self.emojiUsage = migrated
+        } else {
+            self.emojiUsage = [:]
+        }
         self.filesHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.filesHotkey)
         self.scriptsHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.scriptsHotkey)
         self.scriptsDirectoryPath = defaults.string(forKey: Keys.scriptsDirectoryPath) ?? Scripts.defaultDirectoryPath
@@ -396,6 +426,29 @@ final class SettingsStore {
         } else {
             self.autoPasteOnSelect = false
         }
+    }
+
+    func recordEmojiUsage(_ id: String, now: TimeInterval = Date().timeIntervalSince1970) {
+        var updated = emojiUsage
+        if var existing = updated[id] {
+            existing.count += 1
+            existing.lastUsed = now
+            updated[id] = existing
+        } else {
+            updated[id] = EmojiUsage(count: 1, lastUsed: now)
+        }
+        if updated.count > 64 {
+            let keep = updated
+                .sorted { $0.value.frecencyScore(now: now) > $1.value.frecencyScore(now: now) }
+                .prefix(64)
+            updated = Dictionary(uniqueKeysWithValues: keep.map { ($0.key, $0.value) })
+        }
+        emojiUsage = updated
+    }
+
+    func clearEmojiUsage() {
+        emojiUsage = [:]
+        defaults.removeObject(forKey: Keys.legacyRecentEmojis)
     }
 
     private func saveCodable<T: Encodable>(_ value: T, forKey key: String) {

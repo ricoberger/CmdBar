@@ -40,6 +40,10 @@ dependencies.
   quick presets) with a live countdown in the menu bar, pause/resume/cancel
   controls in CmdBar, an optional direct toggle shortcut, and a macOS
   notification + sound when finished
+- **Emoji**: Fuzzy search across 1,800+ standard Unicode emojis by name,
+  category, keywords, or `:shortcode:`, with recently used emojis pinned at the
+  top, configurable default skin tone, auto-paste support (`↩` / `⌘↩`), and an
+  optional direct toggle shortcut
 - **Scripts**: Run custom executable scripts from `~/.config/cmdbar/scripts/`
   (configurable in **Settings → Scripts**) that return JSON items for instant
   local fuzzy search, with `↩` primary and `⌘↩` secondary actions (`open`,

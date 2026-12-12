@@ -9,6 +9,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
     case windows
     case safari
     case timer
+    case emoji
     case scripts
     case settings
 
@@ -23,6 +24,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .windows: return "Windows"
         case .safari: return "Safari"
         case .timer: return "Timer"
+        case .emoji: return "Emoji"
         case .scripts: return "Scripts"
         case .settings: return "Settings"
         }
@@ -37,6 +39,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .windows: return "Switch open windows and snap window layouts"
         case .safari: return "Search open Safari tabs, bookmarks, and Reading List"
         case .timer: return "Start and manage countdown timers"
+        case .emoji: return "Search and copy emojis"
         case .scripts: return "Run custom scripts and browse their output"
         case .settings: return "Configure shortcuts, permissions, and preferences"
         }
@@ -51,6 +54,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .windows: return "macwindow.on.rectangle"
         case .safari: return "safari"
         case .timer: return "timer"
+        case .emoji: return "face.smiling"
         case .scripts: return "terminal"
         case .settings: return "gearshape"
         }
@@ -65,6 +69,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .windows: return "Search window layouts…"
         case .safari: return "Search Safari…"
         case .timer: return "Duration (e.g. 5m, 1h 30m, 5m Tea)…"
+        case .emoji: return "Search emojis…"
         case .scripts: return "Search scripts…"
         case .settings: return "Search settings…"
         }
@@ -79,6 +84,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .windows: return ["window", "windows", "win", "switcher", "layout", "tile", "snap", "resize"]
         case .safari: return ["safari", "browser", "tabs", "bookmarks", "reading", "web"]
         case .timer: return ["timer", "countdown", "alarm", "clock"]
+        case .emoji: return ["emoji", "emojis", "smiley", "emoticon", "reaction"]
         case .scripts: return ["scripts", "script", "commands", "custom", "extensions"]
         case .settings: return ["settings", "preferences", "config", "hotkey", "options"]
         }
@@ -96,6 +102,7 @@ enum ResultCategory: String, CaseIterable {
     case windowAction = "Layout"
     case clipboard = "Clipboard"
     case safari = "Safari"
+    case emoji = "Emoji"
     case script = "Script"
     case command = "Command"
 }
@@ -124,6 +131,7 @@ enum SearchResultKind {
     case generatorValue(GeneratorPreview)
     case startTimer(TimerDraft)
     case activeTimer(TimerItem)
+    case emoji(EmojiItem, String)
     case scriptSource(ScriptSource)
     case scriptItem(ScriptItem)
 }
@@ -135,6 +143,7 @@ struct SearchResult: Identifiable {
     let category: ResultCategory
     let symbolName: String?
     let symbolColor: ScriptIconColor?
+    let emojiGlyph: String?
     let badge: String?
     let appIcon: NSImage?
     let kind: SearchResultKind
@@ -147,6 +156,7 @@ struct SearchResult: Identifiable {
         category: ResultCategory,
         symbolName: String?,
         symbolColor: ScriptIconColor? = nil,
+        emojiGlyph: String? = nil,
         badge: String? = nil,
         appIcon: NSImage?,
         kind: SearchResultKind,
@@ -158,6 +168,7 @@ struct SearchResult: Identifiable {
         self.category = category
         self.symbolName = symbolName
         self.symbolColor = symbolColor
+        self.emojiGlyph = emojiGlyph
         self.badge = badge
         self.appIcon = appIcon
         self.kind = kind

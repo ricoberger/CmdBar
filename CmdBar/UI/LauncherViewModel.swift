@@ -53,6 +53,7 @@ final class LauncherViewModel {
     let apps: Apps
     let files: Files
     let scripts: Scripts
+    let emojiCatalog: EmojiCatalog
     let clipboardStore: ClipboardStore
     let clipboardMonitor: ClipboardMonitor
     let updateCheckService: UpdateCheckService
@@ -76,6 +77,7 @@ final class LauncherViewModel {
         apps: Apps,
         files: Files = Files(searchPaths: [], exclusions: [], scanOnInit: false),
         scripts: Scripts = Scripts(directoryPath: Scripts.defaultDirectoryPath, scanOnInit: false),
+        emojiCatalog: EmojiCatalog = EmojiCatalog(),
         clipboardStore: ClipboardStore,
         clipboardMonitor: ClipboardMonitor,
         updateCheckService: UpdateCheckService = UpdateCheckService(),
@@ -85,6 +87,7 @@ final class LauncherViewModel {
         self.apps = apps
         self.files = files
         self.scripts = scripts
+        self.emojiCatalog = emojiCatalog
         self.clipboardStore = clipboardStore
         self.clipboardMonitor = clipboardMonitor
         self.updateCheckService = updateCheckService
@@ -152,7 +155,7 @@ final class LauncherViewModel {
                 hints.append(FooterShortcutHint(key: "↩", label: "Apply"))
             case .openWindow, .safariTab:
                 hints.append(FooterShortcutHint(key: "↩", label: "Focus"))
-            case .calculator:
+            case .calculator, .emoji:
                 if settings.autoPasteOnSelect {
                     hints.append(FooterShortcutHint(key: "↩", label: "Paste"))
                     hints.append(FooterShortcutHint(key: "⌘↩", label: "Copy"))
@@ -602,12 +605,57 @@ final class LauncherViewModel {
         }
     }
 
+    static let emojiGridColumns = 8
+
+    var isEmojiGridActive: Bool {
+        activeRootCommand == .emoji
+    }
+
     func moveSelection(delta: Int) {
         guard !results.isEmpty else {
             selectedIndex = 0
             return
         }
         selectedIndex = (selectedIndex + delta + results.count) % results.count
+    }
+
+    func moveGridSelection(rowDelta: Int = 0, colDelta: Int = 0) {
+        guard !results.isEmpty else {
+            selectedIndex = 0
+            return
+        }
+        let count = results.count
+        let cols = Self.emojiGridColumns
+
+        if colDelta != 0 {
+            selectedIndex = (selectedIndex + colDelta + count) % count
+            return
+        }
+
+        if rowDelta > 0 {
+            let next = selectedIndex + cols
+            if next < count {
+                selectedIndex = next
+            } else {
+                let currentRow = selectedIndex / cols
+                let lastRow = (count - 1) / cols
+                if currentRow < lastRow {
+                    selectedIndex = count - 1
+                } else {
+                    selectedIndex = selectedIndex % cols
+                }
+            }
+        } else if rowDelta < 0 {
+            let prev = selectedIndex - cols
+            if prev >= 0 {
+                selectedIndex = prev
+            } else {
+                let col = selectedIndex % cols
+                let lastRow = (count - 1) / cols
+                let candidate = lastRow * cols + col
+                selectedIndex = min(candidate, count - 1)
+            }
+        }
     }
 
     func regenerateValue() {
@@ -773,6 +821,14 @@ final class LauncherViewModel {
             if !results.isEmpty {
                 selectedIndex = min(prevIndex, results.count - 1)
             }
+
+        case .emoji(let item, let rendered):
+            settings.recordEmojiUsage(item.id)
+            clipboardMonitor.copyToPasteboard(rendered, trackInHistory: false)
+            let shouldPaste = !copyOnly && settings.autoPasteOnSelect
+            let target = previousApp
+            onDismiss?()
+            clipboardMonitor.pasteIntoPreviousApp(previousApp: target, autoPaste: shouldPaste)
 
         case .scriptSource(let source):
             enterScriptSource(source)
@@ -1120,10 +1176,32 @@ final class LauncherViewModel {
             return buildSafariResults(query: trimmed)
         case .timer:
             return buildTimerResults(query: trimmed)
+        case .emoji:
+            return buildEmojiResults(query: trimmed)
         case .scripts:
             return buildScriptsResults(query: trimmed)
         case .settings:
             return []
+        }
+    }
+
+    private func buildEmojiResults(query trimmed: String) -> [SearchResult] {
+        let skinTone = settings.emojiSkinTone
+        let matches = emojiCatalog.search(query: trimmed, usage: settings.emojiUsage)
+        return matches.map { match in
+            let rendered = match.item.rendered(skinTone: skinTone)
+            return SearchResult(
+                id: "emoji-\(match.item.id)",
+                title: match.item.name,
+                subtitle: match.item.subtitle,
+                category: .emoji,
+                symbolName: nil,
+                emojiGlyph: rendered,
+                badge: match.isRecent ? "Recent" : match.item.category,
+                appIcon: nil,
+                kind: .emoji(match.item, rendered),
+                score: match.score
+            )
         }
     }
 
