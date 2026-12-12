@@ -357,7 +357,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             initialScriptSourceID: scriptSourceID
         )
 
-        panel.positionOnActiveScreen()
+        panel.positionOnScreen(
+            preference: settings.displayPreference,
+            activeApp: previousApp
+        )
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
         installKeyMonitor()

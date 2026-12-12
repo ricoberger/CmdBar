@@ -149,6 +149,22 @@ nonisolated struct GeneratorOptions: Equatable, Codable, Sendable {
     }
 }
 
+nonisolated enum DisplayPreference: String, CaseIterable, Identifiable, Codable, Sendable {
+    case primary
+    case mouse
+    case activeWindow
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .primary: return "Primary Display"
+        case .mouse: return "Mouse Display"
+        case .activeWindow: return "Active Window Display"
+        }
+    }
+}
+
 @Observable
 final class SettingsStore {
     private let defaults: UserDefaults
@@ -272,6 +288,10 @@ final class SettingsStore {
         didSet { defaults.set(autoPasteOnSelect, forKey: Keys.autoPasteOnSelect) }
     }
 
+    var displayPreference: DisplayPreference {
+        didSet { defaults.set(displayPreference.rawValue, forKey: Keys.displayPreference) }
+    }
+
     var onHotkeysChanged: (() -> Void)?
     var onAppSearchPathsChanged: (([String]) -> Void)?
     var onFileConfigChanged: (([String], [String]) -> Void)?
@@ -369,6 +389,7 @@ final class SettingsStore {
         static let generatorOptions = "cmdbar.generatorOptions"
         static let clipboardRetentionDays = "cmdbar.clipboardRetentionDays"
         static let autoPasteOnSelect = "cmdbar.autoPasteOnSelect"
+        static let displayPreference = "cmdbar.displayPreference"
     }
 
     init(defaults: UserDefaults = .standard) {
@@ -426,6 +447,9 @@ final class SettingsStore {
         } else {
             self.autoPasteOnSelect = true
         }
+
+        self.displayPreference = defaults.string(forKey: Keys.displayPreference)
+            .flatMap(DisplayPreference.init(rawValue:)) ?? .primary
     }
 
     func recordEmojiUsage(_ id: String, now: TimeInterval = Date().timeIntervalSince1970) {
