@@ -177,6 +177,7 @@ nonisolated struct SettingsSnapshot: Codable, Equatable, Sendable {
     var audioOutputHotkey: HotkeyCombo?
     var audioInputHotkey: HotkeyCombo?
     var timerHotkey: HotkeyCombo?
+    var webSearchHotkey: HotkeyCombo?
     var emojiHotkey: HotkeyCombo?
     var filesHotkey: HotkeyCombo?
     var scriptsHotkey: HotkeyCombo?
@@ -199,6 +200,8 @@ nonisolated struct SettingsSnapshot: Codable, Equatable, Sendable {
     var emojiSkinTone: EmojiSkinTone?
     var autoPasteOnSelect: Bool?
     var displayPreference: DisplayPreference?
+    var webSearchEngine: WebSearchEngine?
+    var webSearchCustomURLTemplate: String?
 }
 
 @Observable
@@ -247,6 +250,18 @@ final class SettingsStore {
 
     var timerHotkey: HotkeyCombo? {
         didSet { saveOptionalCodable(timerHotkey, forKey: Keys.timerHotkey); onHotkeysChanged?() }
+    }
+
+    var webSearchHotkey: HotkeyCombo? {
+        didSet { saveOptionalCodable(webSearchHotkey, forKey: Keys.webSearchHotkey); onHotkeysChanged?() }
+    }
+
+    var webSearchEngine: WebSearchEngine {
+        didSet { defaults.set(webSearchEngine.rawValue, forKey: Keys.webSearchEngine) }
+    }
+
+    var webSearchCustomURLTemplate: String {
+        didSet { defaults.set(webSearchCustomURLTemplate, forKey: Keys.webSearchCustomURLTemplate) }
     }
 
     var emojiHotkey: HotkeyCombo? {
@@ -421,6 +436,9 @@ final class SettingsStore {
         static let audioOutputHotkey = "cmdbar.audioOutputHotkey"
         static let audioInputHotkey = "cmdbar.audioInputHotkey"
         static let timerHotkey = "cmdbar.timerHotkey"
+        static let webSearchHotkey = "cmdbar.webSearchHotkey"
+        static let webSearchEngine = "cmdbar.webSearchEngine"
+        static let webSearchCustomURLTemplate = "cmdbar.webSearchCustomURLTemplate"
         static let emojiHotkey = "cmdbar.emojiHotkey"
         static let emojiSkinTone = "cmdbar.emojiSkinTone"
         static let emojiUsage = "cmdbar.emojiUsage"
@@ -456,6 +474,9 @@ final class SettingsStore {
         self.audioOutputHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.audioOutputHotkey)
         self.audioInputHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.audioInputHotkey)
         self.timerHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.timerHotkey)
+        self.webSearchHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.webSearchHotkey)
+        self.webSearchEngine = defaults.string(forKey: Keys.webSearchEngine).flatMap(WebSearchEngine.init(rawValue:)) ?? .google
+        self.webSearchCustomURLTemplate = defaults.string(forKey: Keys.webSearchCustomURLTemplate) ?? ""
         self.emojiHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.emojiHotkey)
         self.emojiSkinTone = defaults.string(forKey: Keys.emojiSkinTone).flatMap(EmojiSkinTone.init(rawValue:)) ?? .none
         if let storedUsage = Self.loadCodable([String: EmojiUsage].self, from: defaults, forKey: Keys.emojiUsage) {
@@ -544,6 +565,7 @@ final class SettingsStore {
             audioOutputHotkey: audioOutputHotkey,
             audioInputHotkey: audioInputHotkey,
             timerHotkey: timerHotkey,
+            webSearchHotkey: webSearchHotkey,
             emojiHotkey: emojiHotkey,
             filesHotkey: filesHotkey,
             scriptsHotkey: scriptsHotkey,
@@ -561,7 +583,9 @@ final class SettingsStore {
             timerPresets: timerPresets,
             emojiSkinTone: emojiSkinTone,
             autoPasteOnSelect: autoPasteOnSelect,
-            displayPreference: displayPreference
+            displayPreference: displayPreference,
+            webSearchEngine: webSearchEngine,
+            webSearchCustomURLTemplate: webSearchCustomURLTemplate
         )
     }
 
@@ -588,6 +612,7 @@ final class SettingsStore {
         audioOutputHotkey = snapshot.audioOutputHotkey
         audioInputHotkey = snapshot.audioInputHotkey
         timerHotkey = snapshot.timerHotkey
+        webSearchHotkey = snapshot.webSearchHotkey
         emojiHotkey = snapshot.emojiHotkey
         filesHotkey = snapshot.filesHotkey
         scriptsHotkey = snapshot.scriptsHotkey
@@ -622,6 +647,8 @@ final class SettingsStore {
         if let v = snapshot.emojiSkinTone { emojiSkinTone = v }
         if let v = snapshot.autoPasteOnSelect { autoPasteOnSelect = v }
         if let v = snapshot.displayPreference { displayPreference = v }
+        if let v = snapshot.webSearchEngine { webSearchEngine = v }
+        if let v = snapshot.webSearchCustomURLTemplate { webSearchCustomURLTemplate = v }
     }
 
     nonisolated static func abbreviateHomePath(_ path: String) -> String {

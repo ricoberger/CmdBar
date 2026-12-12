@@ -14,6 +14,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
     case scripts
     case system
     case timer
+    case webSearch
     case windows
 
     var id: String { rawValue }
@@ -28,6 +29,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .windows: return "Windows"
         case .safari: return "Safari"
         case .timer: return "Timer"
+        case .webSearch: return "Web Search"
         case .emoji: return "Emoji"
         case .scripts: return "Scripts"
         case .system: return "System"
@@ -44,6 +46,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .windows: return "macwindow.on.rectangle"
         case .safari: return "safari"
         case .timer: return "timer"
+        case .webSearch: return "globe"
         case .emoji: return "face.smiling"
         case .scripts: return "terminal"
         case .system: return "macbook"
@@ -60,6 +63,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .windows: return ["window", "windows", "switch", "switcher", "layout", "tile", "snap", "center", "width", "height", "half", "third", "maximize", "shortcut", "hotkey"]
         case .safari: return ["safari", "tabs", "bookmarks", "reading list", "browser", "shortcut", "hotkey"]
         case .timer: return ["timer", "countdown", "alarm", "clock", "presets", "menu bar", "shortcut", "hotkey"]
+        case .webSearch: return ["web", "search", "google", "duckduckgo", "bing", "yahoo", "ecosia", "kagi", "engine", "custom", "url", "shortcut", "hotkey"]
         case .emoji: return ["emoji", "emojis", "smiley", "skin", "tone", "recent", "shortcut", "hotkey"]
         case .scripts: return ["scripts", "script", "commands", "custom", "extensions", "folder", "directory", "shortcut", "hotkey"]
         case .system: return ["system", "lock", "sleep", "dark", "trash", "audio", "output", "input", "mute", "eject", "restart", "shutdown", "shortcut", "hotkey"]
@@ -157,6 +161,8 @@ struct SettingsView: View {
             scriptsPane
         case .system:
             systemPane
+        case .webSearch:
+            webSearchPane
         }
     }
 
@@ -424,6 +430,32 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .navigationTitle("System")
+    }
+
+    private var webSearchPane: some View {
+        Form {
+            Section {
+                LabeledContent("Toggle Web Search") {
+                    OptionalHotkeyRecorderView(hotkey: $settings.webSearchHotkey)
+                }
+
+                Picker("Search Engine", selection: $settings.webSearchEngine) {
+                    ForEach(WebSearchEngine.allCases) { engine in
+                        Text(engine.title).tag(engine)
+                    }
+                }
+
+                if settings.webSearchEngine == .custom {
+                    TextField(
+                        "URL Template",
+                        text: $settings.webSearchCustomURLTemplate,
+                        prompt: Text("https://example.com/search?q={query}")
+                    )
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .navigationTitle("Web Search")
     }
 
     private var timerPane: some View {

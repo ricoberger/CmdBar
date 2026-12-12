@@ -11,6 +11,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
     case scripts
     case system
     case timer
+    case webSearch
     case windows
     case settings
 
@@ -25,6 +26,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .windows: return "Windows"
         case .safari: return "Safari"
         case .timer: return "Timer"
+        case .webSearch: return "Web Search"
         case .emoji: return "Emoji"
         case .scripts: return "Scripts"
         case .system: return "System"
@@ -41,6 +43,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .windows: return "Switch open windows and snap window layouts"
         case .safari: return "Search open Safari tabs, bookmarks, and Reading List"
         case .timer: return "Start and manage countdown timers"
+        case .webSearch: return "Search the web in your default browser"
         case .emoji: return "Search and copy emojis"
         case .scripts: return "Run custom scripts and browse their output"
         case .system: return "Lock, sleep, audio devices, and macOS actions"
@@ -57,6 +60,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .windows: return "macwindow.on.rectangle"
         case .safari: return "safari"
         case .timer: return "timer"
+        case .webSearch: return "globe"
         case .emoji: return "face.smiling"
         case .scripts: return "terminal"
         case .system: return "macbook"
@@ -73,6 +77,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .windows: return "Search window layouts…"
         case .safari: return "Search Safari…"
         case .timer: return "Duration (e.g. 5m, 1h 30m, 5m Tea)…"
+        case .webSearch: return "Search the web…"
         case .emoji: return "Search emojis…"
         case .scripts: return "Search scripts…"
         case .system: return "Search system commands…"
@@ -89,6 +94,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .windows: return ["window", "windows", "win", "switcher", "layout", "tile", "snap", "resize"]
         case .safari: return ["safari", "browser", "tabs", "bookmarks", "reading", "web"]
         case .timer: return ["timer", "countdown", "alarm", "clock"]
+        case .webSearch: return ["web", "search", "google", "duckduckgo", "bing", "kagi", "browser", "internet"]
         case .emoji: return ["emoji", "emojis", "smiley", "emoticon", "reaction"]
         case .scripts: return ["scripts", "script", "commands", "custom", "extensions"]
         case .system: return ["system", "mac", "power", "audio", "dark", "lock", "sleep", "trash", "eject"]
@@ -111,6 +117,7 @@ enum ResultCategory: String, CaseIterable {
     case emoji = "Emoji"
     case script = "Script"
     case system = "System"
+    case webSearch = "Web"
     case command = "Command"
 }
 
@@ -143,6 +150,7 @@ enum SearchResultKind {
     case scriptItem(ScriptItem)
     case systemSubcommand(SystemSubcommand)
     case audioDevice(AudioDevice, AudioDirection)
+    case webSearch(WebSearchDraft)
 }
 
 struct SearchResult: Identifiable {

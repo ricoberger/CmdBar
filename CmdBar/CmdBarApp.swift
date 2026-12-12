@@ -49,6 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         static let openSystem: UInt32 = 12
         static let openAudioOutput: UInt32 = 13
         static let openAudioInput: UInt32 = 14
+        static let openWebSearch: UInt32 = 15
         static let windowLayoutBase: UInt32 = 100
         static let scriptSourceBase: UInt32 = 200
     }
@@ -209,6 +210,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         if let timerHotkey = settings.timerHotkey {
             hotkeyManager.register(id: HotkeyID.openTimer, hotkey: timerHotkey) { [weak self] in
                 self?.toggleLauncher(rootCommand: .timer)
+            }
+        }
+
+        if let webSearchHotkey = settings.webSearchHotkey {
+            hotkeyManager.register(id: HotkeyID.openWebSearch, hotkey: webSearchHotkey) { [weak self] in
+                self?.toggleLauncher(rootCommand: .webSearch)
             }
         }
 
