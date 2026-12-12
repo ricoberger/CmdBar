@@ -202,6 +202,7 @@ nonisolated struct SettingsSnapshot: Codable, Equatable, Sendable {
     var displayPreference: DisplayPreference?
     var webSearchEngine: WebSearchEngine?
     var webSearchCustomURLTemplate: String?
+    var disabledRootCommands: [String]?
 }
 
 @Observable
@@ -262,6 +263,27 @@ final class SettingsStore {
 
     var webSearchCustomURLTemplate: String {
         didSet { defaults.set(webSearchCustomURLTemplate, forKey: Keys.webSearchCustomURLTemplate) }
+    }
+
+    var disabledRootCommands: Set<String> {
+        didSet {
+            defaults.set(disabledRootCommands.sorted(), forKey: Keys.disabledRootCommands)
+            onHotkeysChanged?()
+            onDisabledCommandsChanged?()
+        }
+    }
+
+    func isCommandEnabled(_ command: RootCommand) -> Bool {
+        command == .settings || !disabledRootCommands.contains(command.rawValue)
+    }
+
+    func setCommandEnabled(_ command: RootCommand, _ enabled: Bool) {
+        guard command != .settings else { return }
+        if enabled {
+            disabledRootCommands.remove(command.rawValue)
+        } else {
+            disabledRootCommands.insert(command.rawValue)
+        }
     }
 
     var emojiHotkey: HotkeyCombo? {
@@ -356,6 +378,7 @@ final class SettingsStore {
     }
 
     var onHotkeysChanged: (() -> Void)?
+    var onDisabledCommandsChanged: (() -> Void)?
     var onAppSearchPathsChanged: (([String]) -> Void)?
     var onFileConfigChanged: (([String], [String]) -> Void)?
     var onScriptsDirectoryChanged: ((String) -> Void)?
@@ -439,6 +462,7 @@ final class SettingsStore {
         static let webSearchHotkey = "cmdbar.webSearchHotkey"
         static let webSearchEngine = "cmdbar.webSearchEngine"
         static let webSearchCustomURLTemplate = "cmdbar.webSearchCustomURLTemplate"
+        static let disabledRootCommands = "cmdbar.disabledRootCommands"
         static let emojiHotkey = "cmdbar.emojiHotkey"
         static let emojiSkinTone = "cmdbar.emojiSkinTone"
         static let emojiUsage = "cmdbar.emojiUsage"
@@ -477,6 +501,7 @@ final class SettingsStore {
         self.webSearchHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.webSearchHotkey)
         self.webSearchEngine = defaults.string(forKey: Keys.webSearchEngine).flatMap(WebSearchEngine.init(rawValue:)) ?? .google
         self.webSearchCustomURLTemplate = defaults.string(forKey: Keys.webSearchCustomURLTemplate) ?? ""
+        self.disabledRootCommands = Set(defaults.stringArray(forKey: Keys.disabledRootCommands) ?? [])
         self.emojiHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.emojiHotkey)
         self.emojiSkinTone = defaults.string(forKey: Keys.emojiSkinTone).flatMap(EmojiSkinTone.init(rawValue:)) ?? .none
         if let storedUsage = Self.loadCodable([String: EmojiUsage].self, from: defaults, forKey: Keys.emojiUsage) {
@@ -585,7 +610,8 @@ final class SettingsStore {
             autoPasteOnSelect: autoPasteOnSelect,
             displayPreference: displayPreference,
             webSearchEngine: webSearchEngine,
-            webSearchCustomURLTemplate: webSearchCustomURLTemplate
+            webSearchCustomURLTemplate: webSearchCustomURLTemplate,
+            disabledRootCommands: disabledRootCommands.sorted()
         )
     }
 
@@ -649,6 +675,9 @@ final class SettingsStore {
         if let v = snapshot.displayPreference { displayPreference = v }
         if let v = snapshot.webSearchEngine { webSearchEngine = v }
         if let v = snapshot.webSearchCustomURLTemplate { webSearchCustomURLTemplate = v }
+        if let v = snapshot.disabledRootCommands {
+            disabledRootCommands = Set(v.filter { $0 != RootCommand.settings.rawValue })
+        }
     }
 
     nonisolated static func abbreviateHomePath(_ path: String) -> String {

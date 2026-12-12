@@ -166,8 +166,32 @@ struct SettingsView: View {
         }
     }
 
-    private var emojiPane: some View {
+    private func commandEnabledBinding(_ command: RootCommand) -> Binding<Bool> {
+        Binding(
+            get: { settings.isCommandEnabled(command) },
+            set: { settings.setCommandEnabled(command, $0) }
+        )
+    }
+
+    private func commandSettingsForm<Content: View>(
+        _ command: RootCommand,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
         Form {
+            Section {
+                Toggle("Enable \(command.title)", isOn: commandEnabledBinding(command))
+            }
+
+            Group {
+                content()
+            }
+            .disabled(!settings.isCommandEnabled(command))
+        }
+        .formStyle(.grouped)
+    }
+
+    private var emojiPane: some View {
+        commandSettingsForm(.emoji) {
             Section {
                 LabeledContent("Toggle Emoji") {
                     OptionalHotkeyRecorderView(hotkey: $settings.emojiHotkey)
@@ -192,11 +216,10 @@ struct SettingsView: View {
                 }
             }
         }
-        .formStyle(.grouped)
     }
 
     private var scriptsPane: some View {
-        Form {
+        commandSettingsForm(.scripts) {
             Section {
                 LabeledContent("Toggle Scripts") {
                     OptionalHotkeyRecorderView(hotkey: $settings.scriptsHotkey)
@@ -241,7 +264,6 @@ struct SettingsView: View {
                 }
             }
         }
-        .formStyle(.grouped)
     }
 
     private func chooseScriptsFolder() {
@@ -269,7 +291,7 @@ struct SettingsView: View {
     }
 
     private var filesPane: some View {
-        Form {
+        commandSettingsForm(.files) {
             Section {
                 LabeledContent("Toggle Files") {
                     OptionalHotkeyRecorderView(hotkey: $settings.filesHotkey)
@@ -373,7 +395,6 @@ struct SettingsView: View {
                 }
             }
         }
-        .formStyle(.grouped)
     }
 
     private var canAddFileExclusion: Bool {
@@ -413,7 +434,7 @@ struct SettingsView: View {
     }
 
     private var systemPane: some View {
-        Form {
+        commandSettingsForm(.system) {
             Section {
                 LabeledContent("Toggle System") {
                     OptionalHotkeyRecorderView(hotkey: $settings.systemHotkey)
@@ -428,12 +449,11 @@ struct SettingsView: View {
                 }
             }
         }
-        .formStyle(.grouped)
         .navigationTitle("System")
     }
 
     private var webSearchPane: some View {
-        Form {
+        commandSettingsForm(.webSearch) {
             Section {
                 LabeledContent("Toggle Web Search") {
                     OptionalHotkeyRecorderView(hotkey: $settings.webSearchHotkey)
@@ -454,12 +474,11 @@ struct SettingsView: View {
                 }
             }
         }
-        .formStyle(.grouped)
         .navigationTitle("Web Search")
     }
 
     private var timerPane: some View {
-        Form {
+        commandSettingsForm(.timer) {
             Section {
                 LabeledContent("Toggle Timer") {
                     OptionalHotkeyRecorderView(hotkey: $settings.timerHotkey)
@@ -511,7 +530,6 @@ struct SettingsView: View {
                 }
             }
         }
-        .formStyle(.grouped)
     }
 
     private var canAddTimerPreset: Bool {
@@ -530,7 +548,7 @@ struct SettingsView: View {
     }
 
     private var safariPane: some View {
-        Form {
+        commandSettingsForm(.safari) {
             Section {
                 LabeledContent("Toggle Safari: Tabs") {
                     OptionalHotkeyRecorderView(hotkey: $settings.safariTabsHotkey)
@@ -545,11 +563,10 @@ struct SettingsView: View {
                 }
             }
         }
-        .formStyle(.grouped)
     }
 
     private var windowsPane: some View {
-        Form {
+        commandSettingsForm(.windows) {
             Section {
                 LabeledContent("Toggle Window: Switch") {
                     OptionalHotkeyRecorderView(hotkey: $settings.windowSwitcherHotkey)
@@ -601,7 +618,6 @@ struct SettingsView: View {
                 ]
             )
         }
-        .formStyle(.grouped)
     }
 
     private func layoutShortcutsSection(title: String, actions: [WindowLayoutAction]) -> some View {
@@ -628,7 +644,7 @@ struct SettingsView: View {
     }
 
     private var appsPane: some View {
-        Form {
+        commandSettingsForm(.apps) {
             Section {
                 LabeledContent("Toggle Apps") {
                     OptionalHotkeyRecorderView(hotkey: $settings.appsHotkey)
@@ -681,7 +697,6 @@ struct SettingsView: View {
                 }
             }
         }
-        .formStyle(.grouped)
     }
 
     private func exportSettings() {
@@ -876,7 +891,7 @@ struct SettingsView: View {
     }
 
     private var generatorPane: some View {
-        Form {
+        commandSettingsForm(.generator) {
             Section {
                 LabeledContent("String Length") {
                     HStack(spacing: 6) {
@@ -946,11 +961,10 @@ struct SettingsView: View {
                 }
             }
         }
-        .formStyle(.grouped)
     }
 
     private var clipboardPane: some View {
-        Form {
+        commandSettingsForm(.clipboard) {
             Section {
                 LabeledContent("Toggle Clipboard") {
                     OptionalHotkeyRecorderView(hotkey: $settings.clipboardHotkey)
@@ -980,7 +994,6 @@ struct SettingsView: View {
                 }
             }
         }
-        .formStyle(.grouped)
     }
 
     private func refreshSample() {

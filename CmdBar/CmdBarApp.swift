@@ -58,11 +58,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         NSApp.setActivationPolicy(.accessory)
 
         apps = Apps(searchPaths: settings.appSearchPaths)
-        files = Files(searchPaths: settings.fileSearchPaths, exclusions: settings.fileExclusions)
+        files = Files(
+            searchPaths: settings.fileSearchPaths,
+            exclusions: settings.fileExclusions,
+            scanOnInit: settings.isCommandEnabled(.files)
+        )
         scripts = Scripts(directoryPath: settings.scriptsDirectoryPath)
         clipboardStore = ClipboardStore(retentionDays: settings.clipboardRetentionDays)
         clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
-        clipboardMonitor.start()
+        if settings.isCommandEnabled(.clipboard) {
+            clipboardMonitor.start()
+        }
 
         viewModel = LauncherViewModel(
             settings: settings,
@@ -109,6 +115,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         settings.onHotkeysChanged = { [weak self] in
             self?.registerHotkeys()
         }
+        settings.onDisabledCommandsChanged = { [weak self] in
+            guard let self else { return }
+            if self.settings.isCommandEnabled(.clipboard) {
+                self.clipboardMonitor.start()
+            } else {
+                self.clipboardMonitor.stop()
+            }
+            if self.settings.isCommandEnabled(.files) {
+                self.files.refreshIfStale()
+            } else {
+                self.files.clear()
+            }
+            self.timerMenuBar?.update()
+            self.scriptMenuBar?.sync()
+            if self.panel?.isVisible == true {
+                if let active = self.viewModel.activeRootCommand, !self.settings.isCommandEnabled(active) {
+                    self.viewModel.exitToRoot()
+                } else {
+                    self.viewModel.rebuildResults()
+                }
+            }
+        }
         settings.onAppSearchPathsChanged = { [weak self] newPaths in
             self?.apps.updateSearchPaths(newPaths)
         }
@@ -153,114 +181,118 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             self?.toggleLauncher(rootCommand: nil)
         }
 
-        if let appsHotkey = settings.appsHotkey {
+        if settings.isCommandEnabled(.apps), let appsHotkey = settings.appsHotkey {
             hotkeyManager.register(id: HotkeyID.openApps, hotkey: appsHotkey) { [weak self] in
                 self?.toggleLauncher(rootCommand: .apps)
             }
         }
 
-        if let clipboardHotkey = settings.clipboardHotkey {
+        if settings.isCommandEnabled(.clipboard), let clipboardHotkey = settings.clipboardHotkey {
             hotkeyManager.register(id: HotkeyID.openClipboard, hotkey: clipboardHotkey) { [weak self] in
                 self?.toggleLauncher(rootCommand: .clipboard)
             }
         }
 
-        if let windowSwitcherHotkey = settings.windowSwitcherHotkey {
+        if settings.isCommandEnabled(.windows), let windowSwitcherHotkey = settings.windowSwitcherHotkey {
             hotkeyManager.register(id: HotkeyID.openWindowSwitcher, hotkey: windowSwitcherHotkey) { [weak self] in
                 self?.toggleLauncher(rootCommand: .windows, windowSwitcherOnly: true)
             }
         }
 
-        if let safariTabsHotkey = settings.safariTabsHotkey {
+        if settings.isCommandEnabled(.safari), let safariTabsHotkey = settings.safariTabsHotkey {
             hotkeyManager.register(id: HotkeyID.openSafariTabs, hotkey: safariTabsHotkey) { [weak self] in
                 self?.toggleLauncher(rootCommand: .safari, safariSubcommand: .tabs)
             }
         }
 
-        if let safariBookmarksHotkey = settings.safariBookmarksHotkey {
+        if settings.isCommandEnabled(.safari), let safariBookmarksHotkey = settings.safariBookmarksHotkey {
             hotkeyManager.register(id: HotkeyID.openSafariBookmarks, hotkey: safariBookmarksHotkey) { [weak self] in
                 self?.toggleLauncher(rootCommand: .safari, safariSubcommand: .bookmarks)
             }
         }
 
-        if let safariReadingListHotkey = settings.safariReadingListHotkey {
+        if settings.isCommandEnabled(.safari), let safariReadingListHotkey = settings.safariReadingListHotkey {
             hotkeyManager.register(id: HotkeyID.openSafariReadingList, hotkey: safariReadingListHotkey) { [weak self] in
                 self?.toggleLauncher(rootCommand: .safari, safariSubcommand: .readingList)
             }
         }
 
-        if let systemHotkey = settings.systemHotkey {
+        if settings.isCommandEnabled(.system), let systemHotkey = settings.systemHotkey {
             hotkeyManager.register(id: HotkeyID.openSystem, hotkey: systemHotkey) { [weak self] in
                 self?.toggleLauncher(rootCommand: .system)
             }
         }
 
-        if let audioOutputHotkey = settings.audioOutputHotkey {
+        if settings.isCommandEnabled(.system), let audioOutputHotkey = settings.audioOutputHotkey {
             hotkeyManager.register(id: HotkeyID.openAudioOutput, hotkey: audioOutputHotkey) { [weak self] in
                 self?.toggleLauncher(rootCommand: .system, systemAudioDirection: .output)
             }
         }
 
-        if let audioInputHotkey = settings.audioInputHotkey {
+        if settings.isCommandEnabled(.system), let audioInputHotkey = settings.audioInputHotkey {
             hotkeyManager.register(id: HotkeyID.openAudioInput, hotkey: audioInputHotkey) { [weak self] in
                 self?.toggleLauncher(rootCommand: .system, systemAudioDirection: .input)
             }
         }
 
-        if let timerHotkey = settings.timerHotkey {
+        if settings.isCommandEnabled(.timer), let timerHotkey = settings.timerHotkey {
             hotkeyManager.register(id: HotkeyID.openTimer, hotkey: timerHotkey) { [weak self] in
                 self?.toggleLauncher(rootCommand: .timer)
             }
         }
 
-        if let webSearchHotkey = settings.webSearchHotkey {
+        if settings.isCommandEnabled(.webSearch), let webSearchHotkey = settings.webSearchHotkey {
             hotkeyManager.register(id: HotkeyID.openWebSearch, hotkey: webSearchHotkey) { [weak self] in
                 self?.toggleLauncher(rootCommand: .webSearch)
             }
         }
 
-        if let emojiHotkey = settings.emojiHotkey {
+        if settings.isCommandEnabled(.emoji), let emojiHotkey = settings.emojiHotkey {
             hotkeyManager.register(id: HotkeyID.openEmoji, hotkey: emojiHotkey) { [weak self] in
                 self?.toggleLauncher(rootCommand: .emoji)
             }
         }
 
-        if let filesHotkey = settings.filesHotkey {
+        if settings.isCommandEnabled(.files), let filesHotkey = settings.filesHotkey {
             hotkeyManager.register(id: HotkeyID.openFiles, hotkey: filesHotkey) { [weak self] in
                 self?.toggleLauncher(rootCommand: .files)
             }
         }
 
-        if let scriptsHotkey = settings.scriptsHotkey {
+        if settings.isCommandEnabled(.scripts), let scriptsHotkey = settings.scriptsHotkey {
             hotkeyManager.register(id: HotkeyID.openScripts, hotkey: scriptsHotkey) { [weak self] in
                 self?.toggleLauncher(rootCommand: .scripts)
             }
         }
 
-        for (index, source) in scripts.sources.enumerated() {
-            guard let combo = settings.scriptSourceHotkeys[source.id] else { continue }
-            let scriptID = source.id
-            hotkeyManager.register(id: HotkeyID.scriptSourceBase + UInt32(index), hotkey: combo) { [weak self] in
-                self?.toggleLauncher(rootCommand: .scripts, scriptSourceID: scriptID)
+        if settings.isCommandEnabled(.scripts) {
+            for (index, source) in scripts.sources.enumerated() {
+                guard let combo = settings.scriptSourceHotkeys[source.id] else { continue }
+                let scriptID = source.id
+                hotkeyManager.register(id: HotkeyID.scriptSourceBase + UInt32(index), hotkey: combo) { [weak self] in
+                    self?.toggleLauncher(rootCommand: .scripts, scriptSourceID: scriptID)
+                }
             }
         }
 
-        for (index, action) in WindowLayoutAction.allCases.enumerated() {
-            guard let combo = settings.windowLayoutHotkeys[action.rawValue] else { continue }
-            hotkeyManager.register(id: HotkeyID.windowLayoutBase + UInt32(index), hotkey: combo) { [weak self] in
-                guard let self else { return }
-                let targetApp: NSRunningApplication?
-                if self.panel?.isVisible == true {
-                    targetApp = self.viewModel.previousApp
-                } else {
-                    targetApp = NSWorkspace.shared.frontmostApplication
+        if settings.isCommandEnabled(.windows) {
+            for (index, action) in WindowLayoutAction.allCases.enumerated() {
+                guard let combo = settings.windowLayoutHotkeys[action.rawValue] else { continue }
+                hotkeyManager.register(id: HotkeyID.windowLayoutBase + UInt32(index), hotkey: combo) { [weak self] in
+                    guard let self else { return }
+                    let targetApp: NSRunningApplication?
+                    if self.panel?.isVisible == true {
+                        targetApp = self.viewModel.previousApp
+                    } else {
+                        targetApp = NSWorkspace.shared.frontmostApplication
+                    }
+                    _ = Windows.applyLayout(
+                        action,
+                        to: targetApp,
+                        centerWidthPercent: self.settings.windowCenterWidthPercent,
+                        centerHeightPercent: self.settings.windowCenterHeightPercent
+                    )
                 }
-                _ = Windows.applyLayout(
-                    action,
-                    to: targetApp,
-                    centerWidthPercent: self.settings.windowCenterWidthPercent,
-                    centerHeightPercent: self.settings.windowCenterHeightPercent
-                )
             }
         }
     }

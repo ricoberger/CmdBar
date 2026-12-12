@@ -22,7 +22,10 @@ final class TimerMenuBarController: NSObject, NSMenuDelegate {
     }
 
     func update() {
-        guard settings.showTimerInMenuBar, let timer = timerManager.menuBarTimer else {
+        guard settings.isCommandEnabled(.timer),
+              settings.showTimerInMenuBar,
+              let timer = timerManager.menuBarTimer
+        else {
             removeStatusItem()
             return
         }
@@ -167,6 +170,10 @@ final class ScriptMenuBarController {
     }
 
     func sync() {
+        guard settings.isCommandEnabled(.scripts) else {
+            stopAll()
+            return
+        }
         let enabledSources = scripts.sources.filter(\.showInMenuBar)
         let enabledIDs = Set(enabledSources.map(\.id))
 

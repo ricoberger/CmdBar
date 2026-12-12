@@ -294,12 +294,19 @@ final class LauncherViewModel {
     ) {
         cancelActiveScriptRun()
         clearUninstallState()
+        let effectiveRoot: RootCommand? = {
+            guard let initialRootCommand,
+                  initialRootCommand != .settings,
+                  settings.isCommandEnabled(initialRootCommand)
+            else { return nil }
+            return initialRootCommand
+        }()
         self.previousApp = previousApp
-        self.activeRootCommand = (initialRootCommand == .settings) ? nil : initialRootCommand
-        self.windowSwitcherOnly = (initialRootCommand == .windows) && windowSwitcherOnly
+        self.activeRootCommand = effectiveRoot
+        self.windowSwitcherOnly = (effectiveRoot == .windows) && windowSwitcherOnly
         self.activeGeneratorSubcommand = nil
-        self.activeSafariSubcommand = (initialRootCommand == .safari) ? initialSafariSubcommand : nil
-        self.activeSystemAudioDirection = (initialRootCommand == .system) ? initialSystemAudioDirection : nil
+        self.activeSafariSubcommand = (effectiveRoot == .safari) ? initialSafariSubcommand : nil
+        self.activeSystemAudioDirection = (effectiveRoot == .system) ? initialSystemAudioDirection : nil
         self.activeScriptSource = nil
         self.scriptItems = []
         self.isLoadingScript = false
@@ -317,7 +324,8 @@ final class LauncherViewModel {
         self.clipboardStore.pruneExpired(retentionDays: settings.clipboardRetentionDays)
         self.clipboardStore.reloadEntries()
 
-        if let scriptID = initialScriptSourceID,
+        if settings.isCommandEnabled(.scripts),
+           let scriptID = initialScriptSourceID,
            let source = scripts.sources.first(where: { $0.id == scriptID }) {
             enterScriptSource(source, fromRootSearch: true)
             return
@@ -345,6 +353,7 @@ final class LauncherViewModel {
             onOpenSettings?()
             return
         }
+        guard settings.isCommandEnabled(command) else { return }
 
         cancelActiveScriptRun()
         clearUninstallState()
@@ -1195,22 +1204,25 @@ final class LauncherViewModel {
             )
         }
 
-        for (idx, timer) in timerManager.timers.enumerated() {
-            items.append(
-                SearchResult(
-                    id: "timer-\(timer.id.uuidString)",
-                    title: timer.displayTitle,
-                    subtitle: timer.displaySubtitle,
-                    category: .timer,
-                    symbolName: timer.isPaused ? "pause.circle" : "timer",
-                    appIcon: nil,
-                    kind: .activeTimer(timer),
-                    score: 15_000 - idx
+        if settings.isCommandEnabled(.timer) {
+            for (idx, timer) in timerManager.timers.enumerated() {
+                items.append(
+                    SearchResult(
+                        id: "timer-\(timer.id.uuidString)",
+                        title: timer.displayTitle,
+                        subtitle: timer.displaySubtitle,
+                        category: .timer,
+                        symbolName: timer.isPaused ? "pause.circle" : "timer",
+                        appIcon: nil,
+                        kind: .activeTimer(timer),
+                        score: 15_000 - idx
+                    )
                 )
-            )
+            }
         }
 
-        items.append(contentsOf: RootCommand.allCases.enumerated().map { idx, command in
+        let enabledCommands = RootCommand.allCases.filter { settings.isCommandEnabled($0) }
+        items.append(contentsOf: enabledCommands.enumerated().map { idx, command in
             SearchResult(
                 id: "root-\(command.id)",
                 title: command.title,
@@ -1268,7 +1280,7 @@ final class LauncherViewModel {
         }
 
         // 1. Root commands
-        for command in RootCommand.allCases {
+        for command in RootCommand.allCases where settings.isCommandEnabled(command) {
             if let s = FuzzyMatcher.bestScore(query: trimmed, primary: command.title, keywords: command.keywords) {
                 scored.append(
                     SearchResult(
@@ -1286,137 +1298,150 @@ final class LauncherViewModel {
         }
 
         // 2. Generator subcommands
-        for sub in GeneratorSubcommand.allCases {
-            if let s = FuzzyMatcher.bestScore(query: trimmed, primary: sub.title, keywords: sub.keywords) {
-                scored.append(
-                    SearchResult(
-                        id: "gen-sub-\(sub.id)",
-                        title: sub.title,
-                        subtitle: sub.subtitle,
-                        category: .generator,
-                        symbolName: sub.symbolName,
-                        appIcon: nil,
-                        kind: .generatorSubcommand(sub),
-                        score: s + 480
+        if settings.isCommandEnabled(.generator) {
+            for sub in GeneratorSubcommand.allCases {
+                if let s = FuzzyMatcher.bestScore(query: trimmed, primary: sub.title, keywords: sub.keywords) {
+                    scored.append(
+                        SearchResult(
+                            id: "gen-sub-\(sub.id)",
+                            title: sub.title,
+                            subtitle: sub.subtitle,
+                            category: .generator,
+                            symbolName: sub.symbolName,
+                            appIcon: nil,
+                            kind: .generatorSubcommand(sub),
+                            score: s + 480
+                        )
                     )
-                )
+                }
             }
         }
 
         // 3. Applications
-        for app in apps.apps {
-            if let s = FuzzyMatcher.bestScore(query: trimmed, primary: app.name, keywords: [app.bundleIdentifier ?? ""]) {
-                scored.append(
-                    SearchResult(
-                        id: "app-\(app.id)",
-                        title: app.name,
-                        subtitle: app.url.path,
-                        category: .app,
-                        symbolName: nil,
-                        appIcon: apps.icon(for: app),
-                        kind: .app(app),
-                        score: s + 400
+        if settings.isCommandEnabled(.apps) {
+            for app in apps.apps {
+                if let s = FuzzyMatcher.bestScore(query: trimmed, primary: app.name, keywords: [app.bundleIdentifier ?? ""]) {
+                    scored.append(
+                        SearchResult(
+                            id: "app-\(app.id)",
+                            title: app.name,
+                            subtitle: app.url.path,
+                            category: .app,
+                            symbolName: nil,
+                            appIcon: apps.icon(for: app),
+                            kind: .app(app),
+                            score: s + 400
+                        )
                     )
-                )
+                }
             }
         }
 
         // 4. Window Switch & Layout Actions
-        if let s = FuzzyMatcher.bestScore(
-            query: trimmed,
-            primary: "Window: Switch",
-            keywords: ["window", "switch", "switcher", "focus"]
-        ) {
-            scored.append(
-                SearchResult(
-                    id: "window-switch",
-                    title: "Window: Switch",
-                    subtitle: "Search and focus an open window",
-                    category: .openWindow,
-                    symbolName: "macwindow",
-                    appIcon: nil,
-                    kind: .windowSwitcher,
-                    score: s + 480
-                )
-            )
-        }
-
-        for action in WindowLayoutAction.allCases {
-            if let s = FuzzyMatcher.bestScore(query: trimmed, primary: action.title, keywords: action.keywords) {
+        if settings.isCommandEnabled(.windows) {
+            if let s = FuzzyMatcher.bestScore(
+                query: trimmed,
+                primary: "Window: Switch",
+                keywords: ["window", "switch", "switcher", "focus"]
+            ) {
                 scored.append(
                     SearchResult(
-                        id: "layout-\(action.id)",
-                        title: action.title,
-                        subtitle: action.subtitle,
-                        category: .windowAction,
-                        symbolName: action.symbolName,
+                        id: "window-switch",
+                        title: "Window: Switch",
+                        subtitle: "Search and focus an open window",
+                        category: .openWindow,
+                        symbolName: "macwindow",
                         appIcon: nil,
-                        kind: .windowAction(action),
-                        score: s + 250
+                        kind: .windowSwitcher,
+                        score: s + 480
                     )
                 )
+            }
+
+            for action in WindowLayoutAction.allCases {
+                if let s = FuzzyMatcher.bestScore(query: trimmed, primary: action.title, keywords: action.keywords) {
+                    scored.append(
+                        SearchResult(
+                            id: "layout-\(action.id)",
+                            title: action.title,
+                            subtitle: action.subtitle,
+                            category: .windowAction,
+                            symbolName: action.symbolName,
+                            appIcon: nil,
+                            kind: .windowAction(action),
+                            score: s + 250
+                        )
+                    )
+                }
             }
         }
 
         // 5b. System subcommands
-        for sub in SystemSubcommand.allCases {
-            if let s = FuzzyMatcher.bestScore(query: trimmed, primary: sub.title, keywords: sub.keywords) {
-                scored.append(
-                    SearchResult(
-                        id: "system-sub-\(sub.id)",
-                        title: sub.title,
-                        subtitle: sub.subtitle,
-                        category: .system,
-                        symbolName: sub.systemImage,
-                        appIcon: nil,
-                        kind: .systemSubcommand(sub),
-                        score: s + 480
+        if settings.isCommandEnabled(.system) {
+            for sub in SystemSubcommand.allCases {
+                if let s = FuzzyMatcher.bestScore(query: trimmed, primary: sub.title, keywords: sub.keywords) {
+                    scored.append(
+                        SearchResult(
+                            id: "system-sub-\(sub.id)",
+                            title: sub.title,
+                            subtitle: sub.subtitle,
+                            category: .system,
+                            symbolName: sub.systemImage,
+                            appIcon: nil,
+                            kind: .systemSubcommand(sub),
+                            score: s + 480
+                        )
                     )
-                )
+                }
             }
         }
 
         // 5. Safari subcommands
-        for sub in SafariSubcommand.allCases {
-            if let s = FuzzyMatcher.bestScore(query: trimmed, primary: sub.title, keywords: sub.keywords) {
-                scored.append(
-                    SearchResult(
-                        id: "safari-sub-\(sub.id)",
-                        title: sub.title,
-                        subtitle: sub.subtitle,
-                        category: .safari,
-                        symbolName: sub.symbolName,
-                        appIcon: nil,
-                        kind: .safariSubcommand(sub),
-                        score: s + 480
+        if settings.isCommandEnabled(.safari) {
+            for sub in SafariSubcommand.allCases {
+                if let s = FuzzyMatcher.bestScore(query: trimmed, primary: sub.title, keywords: sub.keywords) {
+                    scored.append(
+                        SearchResult(
+                            id: "safari-sub-\(sub.id)",
+                            title: sub.title,
+                            subtitle: sub.subtitle,
+                            category: .safari,
+                            symbolName: sub.symbolName,
+                            appIcon: nil,
+                            kind: .safariSubcommand(sub),
+                            score: s + 480
+                        )
                     )
-                )
+                }
             }
         }
 
         // 6. Custom Scripts
-        for source in scripts.sources {
-            if let s = FuzzyMatcher.bestScore(
-                query: trimmed,
-                primary: source.title,
-                keywords: source.keywords + [source.id, "script", "scripts"]
-            ) {
-                scored.append(
-                    SearchResult(
-                        id: "script-source-\(source.id)",
-                        title: source.displayTitle,
-                        subtitle: source.subtitle,
-                        category: .script,
-                        symbolName: source.symbolName,
-                        appIcon: nil,
-                        kind: .scriptSource(source),
-                        score: s + 480
+        if settings.isCommandEnabled(.scripts) {
+            for source in scripts.sources {
+                if let s = FuzzyMatcher.bestScore(
+                    query: trimmed,
+                    primary: source.title,
+                    keywords: source.keywords + [source.id, "script", "scripts"]
+                ) {
+                    scored.append(
+                        SearchResult(
+                            id: "script-source-\(source.id)",
+                            title: source.displayTitle,
+                            subtitle: source.subtitle,
+                            category: .script,
+                            symbolName: source.symbolName,
+                            appIcon: nil,
+                            kind: .scriptSource(source),
+                            score: s + 480
+                        )
                     )
-                )
+                }
             }
         }
 
         if scored.isEmpty,
+           settings.isCommandEnabled(.webSearch),
            let draft = WebSearch.makeDraft(
                for: trimmed,
                engine: settings.webSearchEngine,

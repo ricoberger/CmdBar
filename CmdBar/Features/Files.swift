@@ -94,6 +94,15 @@ final class Files {
         }
     }
 
+    func clear() {
+        scanGeneration &+= 1
+        entries = []
+        iconCache.removeAll()
+        lastScannedAt = nil
+        isScanning = false
+        onEntriesUpdated?()
+    }
+
     func refreshSync() {
         scanGeneration &+= 1
         entries = Self.scan(searchPaths: searchPaths, exclusions: exclusions)
