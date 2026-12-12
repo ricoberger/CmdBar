@@ -177,6 +177,9 @@ final class LauncherViewModel {
                 hints.append(FooterShortcutHint(key: "↩", label: sub.audioDirection != nil ? "Select" : "Run"))
             case .audioDevice(let device, _):
                 hints.append(FooterShortcutHint(key: "↩", label: device.isDefault ? "Active" : "Switch"))
+            case .webSearch:
+                hints.append(FooterShortcutHint(key: "↩", label: "Search"))
+                hints.append(FooterShortcutHint(key: "⌘↩", label: "Copy URL"))
             case .scriptItem(let item):
                 if let action = item.action {
                     let primaryLabel: String
@@ -269,6 +272,10 @@ final class LauncherViewModel {
         }
         if activeRootCommand == .windows && windowSwitcherOnly {
             return "Search open windows…"
+        }
+        if activeRootCommand == .webSearch {
+            let engineLabel = settings.webSearchEngine == .custom ? "the web" : settings.webSearchEngine.title
+            return "Search \(engineLabel)…"
         }
         return activeRootCommand?.searchPlaceholder ?? "Search…"
     }
@@ -963,6 +970,16 @@ final class LauncherViewModel {
             _ = SystemCommands.setDefaultAudioDevice(device.deviceID, direction: direction)
             onDismiss?()
 
+        case .webSearch(let draft):
+            if copyOnly {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(draft.url.absoluteString, forType: .string)
+                onDismiss?()
+            } else {
+                onDismiss?()
+                WebSearch.open(draft)
+            }
+
         case .safariTab(let tab):
             onDismiss?()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
@@ -1399,6 +1416,15 @@ final class LauncherViewModel {
             }
         }
 
+        if scored.isEmpty,
+           let draft = WebSearch.makeDraft(
+               for: trimmed,
+               engine: settings.webSearchEngine,
+               customTemplate: settings.webSearchCustomURLTemplate
+           ) {
+            scored.append(makeWebSearchResult(for: draft, score: 1))
+        }
+
         scored.sort { lhs, rhs in
             if lhs.score != rhs.score { return lhs.score > rhs.score }
             return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
@@ -1431,6 +1457,8 @@ final class LauncherViewModel {
             return buildScriptsResults(query: trimmed)
         case .system:
             return buildSystemResults(query: trimmed)
+        case .webSearch:
+            return buildWebSearchResults(query: trimmed)
         case .settings:
             return []
         }
@@ -1638,6 +1666,38 @@ final class LauncherViewModel {
         }
 
         return items
+    }
+
+    private func buildWebSearchResults(query trimmed: String) -> [SearchResult] {
+        guard !trimmed.isEmpty else {
+            let engineLabel = settings.webSearchEngine == .custom ? "your custom search engine" : settings.webSearchEngine.title
+            emptyStateMessage = "Type a query to search with \(engineLabel)."
+            return []
+        }
+
+        guard let draft = WebSearch.makeDraft(
+            for: trimmed,
+            engine: settings.webSearchEngine,
+            customTemplate: settings.webSearchCustomURLTemplate
+        ) else {
+            emptyStateMessage = "Invalid custom search URL template."
+            return []
+        }
+
+        return [makeWebSearchResult(for: draft, score: 10_000)]
+    }
+
+    private func makeWebSearchResult(for draft: WebSearchDraft, score: Int) -> SearchResult {
+        SearchResult(
+            id: "web-search-\(draft.id)",
+            title: "Search \(draft.engineName) for \"\(draft.query)\"",
+            subtitle: draft.url.absoluteString,
+            category: .webSearch,
+            symbolName: "globe",
+            appIcon: nil,
+            kind: .webSearch(draft),
+            score: score
+        )
     }
 
     private func buildSystemResults(query trimmed: String) -> [SearchResult] {
