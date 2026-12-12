@@ -81,12 +81,13 @@ within the first 40 lines):
 # @cmdbar.keywords prs, github, reviews
 ```
 
-| Header             | Default     | Description                                                |
-| ------------------ | ----------- | ---------------------------------------------------------- |
-| `@cmdbar.title`    | File name   | Display name in CmdBar and Settings                        |
-| `@cmdbar.subtitle` | Script path | Subtitle shown under **Scripts** and in root search        |
-| `@cmdbar.icon`     | `terminal`  | SF Symbol name                                             |
-| `@cmdbar.keywords` | _(none)_    | Comma-separated hidden search terms matched in root search |
+| Header             | Default      | Description                                                                                 |
+| ------------------ | ------------ | ------------------------------------------------------------------------------------------- |
+| `@cmdbar.title`    | File name    | Display name in CmdBar and Settings                                                         |
+| `@cmdbar.subtitle` | Script path  | Subtitle shown under **Scripts** and in root search                                         |
+| `@cmdbar.icon`     | `terminal`   | SF Symbol name                                                                              |
+| `@cmdbar.keywords` | _(none)_     | Comma-separated hidden search terms matched in root search                                  |
+| `@cmdbar.menubar`  | `false`     | Set to `true` to show the script's icon and title in the menu bar (runs on click) |
 
 ### JSON Output Format
 
