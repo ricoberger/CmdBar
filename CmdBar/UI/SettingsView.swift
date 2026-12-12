@@ -1,6 +1,7 @@
 import AppKit
 import ServiceManagement
 import SwiftUI
+import UniformTypeIdentifiers
 
 private enum SettingsSection: String, CaseIterable, Identifiable {
     case general
@@ -48,7 +49,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
 
     var keywords: [String] {
         switch self {
-        case .general: return ["general", "hotkey", "shortcut", "launch", "login", "startup", "update", "version", "accessibility", "full disk access", "permissions", "paste", "auto-paste", "display", "screen", "monitor"]
+        case .general: return ["general", "hotkey", "shortcut", "launch", "login", "startup", "update", "version", "accessibility", "full disk access", "permissions", "paste", "auto-paste", "display", "screen", "monitor", "export", "import", "backup"]
         case .apps: return ["app", "apps", "applications", "index", "refresh", "paths", "folders", "shortcut", "hotkey"]
         case .files: return ["files", "file", "folder", "folders", "find", "fzf", "fd", "paths", "exclude", "exclusions", "index", "refresh", "shortcut", "hotkey"]
         case .generator: return ["generator", "generate", "random", "string", "password", "hex", "pin", "lorem", "ipsum", "words", "lowercase", "uppercase", "digits", "symbols", "ambiguous", "length"]
@@ -79,6 +80,8 @@ struct SettingsView: View {
     @State private var launchAtLogin: Bool = SMAppService.mainApp.status == .enabled
     @State private var accessibilityGranted: Bool = Windows.isAccessibilityTrusted()
     @State private var fullDiskAccessGranted: Bool = Safari.hasFullDiskAccessForBookmarks()
+    @State private var backupStatusMessage: String?
+    @State private var backupStatusIsError: Bool = false
 
     private var filteredSections: [SettingsSection] {
         let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -623,6 +626,46 @@ struct SettingsView: View {
         .formStyle(.grouped)
     }
 
+    private func exportSettings() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = "cmdbar-settings.json"
+        panel.canCreateDirectories = true
+        panel.prompt = "Export"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        do {
+            let data = try settings.exportSettingsData()
+            try data.write(to: url, options: .atomic)
+            backupStatusIsError = false
+            backupStatusMessage = "Exported"
+        } catch {
+            backupStatusIsError = true
+            backupStatusMessage = "Export failed"
+        }
+    }
+
+    private func importSettings() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Import"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        do {
+            let data = try Data(contentsOf: url)
+            try settings.importSettingsData(data)
+            refreshSample()
+            backupStatusIsError = false
+            backupStatusMessage = "Imported"
+        } catch {
+            backupStatusIsError = true
+            backupStatusMessage = "Invalid file"
+        }
+    }
+
     private func addSearchFolder() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
@@ -654,6 +697,26 @@ struct SettingsView: View {
                 Picker("Display", selection: $settings.displayPreference) {
                     ForEach(DisplayPreference.allCases) { pref in
                         Text(pref.title).tag(pref)
+                    }
+                }
+            }
+
+            Section("Backup") {
+                LabeledContent("Settings") {
+                    HStack(spacing: 8) {
+                        if let status = backupStatusMessage {
+                            Image(systemName: backupStatusIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                                .foregroundStyle(backupStatusIsError ? .orange : .green)
+                            Text(status)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        Button("Export…") {
+                            exportSettings()
+                        }
+                        Button("Import…") {
+                            importSettings()
+                        }
                     }
                 }
             }
