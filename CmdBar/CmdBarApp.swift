@@ -46,6 +46,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         static let openFiles: UInt32 = 9
         static let openScripts: UInt32 = 10
         static let openEmoji: UInt32 = 11
+        static let openSystem: UInt32 = 12
+        static let openAudioOutput: UInt32 = 13
+        static let openAudioInput: UInt32 = 14
         static let windowLayoutBase: UInt32 = 100
         static let scriptSourceBase: UInt32 = 200
     }
@@ -185,6 +188,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             }
         }
 
+        if let systemHotkey = settings.systemHotkey {
+            hotkeyManager.register(id: HotkeyID.openSystem, hotkey: systemHotkey) { [weak self] in
+                self?.toggleLauncher(rootCommand: .system)
+            }
+        }
+
+        if let audioOutputHotkey = settings.audioOutputHotkey {
+            hotkeyManager.register(id: HotkeyID.openAudioOutput, hotkey: audioOutputHotkey) { [weak self] in
+                self?.toggleLauncher(rootCommand: .system, systemAudioDirection: .output)
+            }
+        }
+
+        if let audioInputHotkey = settings.audioInputHotkey {
+            hotkeyManager.register(id: HotkeyID.openAudioInput, hotkey: audioInputHotkey) { [weak self] in
+                self?.toggleLauncher(rootCommand: .system, systemAudioDirection: .input)
+            }
+        }
+
         if let timerHotkey = settings.timerHotkey {
             hotkeyManager.register(id: HotkeyID.openTimer, hotkey: timerHotkey) { [weak self] in
                 self?.toggleLauncher(rootCommand: .timer)
@@ -314,6 +335,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         rootCommand: RootCommand?,
         windowSwitcherOnly: Bool = false,
         safariSubcommand: SafariSubcommand? = nil,
+        systemAudioDirection: AudioDirection? = nil,
         scriptSourceID: String? = nil
     ) {
         if panel?.isVisible == true {
@@ -321,6 +343,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 || (viewModel.activeRootCommand == rootCommand
                     && viewModel.windowSwitcherOnly == windowSwitcherOnly
                     && viewModel.activeSafariSubcommand == safariSubcommand
+                    && viewModel.activeSystemAudioDirection == systemAudioDirection
                     && viewModel.activeScriptSource?.id == scriptSourceID) {
                 hideLauncher(restorePreviousApp: true)
                 return
@@ -330,6 +353,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             rootCommand: rootCommand,
             windowSwitcherOnly: windowSwitcherOnly,
             safariSubcommand: safariSubcommand,
+            systemAudioDirection: systemAudioDirection,
             scriptSourceID: scriptSourceID
         )
     }
@@ -338,6 +362,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         rootCommand: RootCommand?,
         windowSwitcherOnly: Bool = false,
         safariSubcommand: SafariSubcommand? = nil,
+        systemAudioDirection: AudioDirection? = nil,
         scriptSourceID: String? = nil
     ) {
         guard let panel else { return }
@@ -354,6 +379,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             initialRootCommand: rootCommand,
             windowSwitcherOnly: windowSwitcherOnly,
             initialSafariSubcommand: safariSubcommand,
+            initialSystemAudioDirection: systemAudioDirection,
             initialScriptSourceID: scriptSourceID
         )
 

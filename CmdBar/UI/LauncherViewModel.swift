@@ -36,6 +36,7 @@ final class LauncherViewModel {
     private(set) var windowSwitcherOnly: Bool = false
     private(set) var activeGeneratorSubcommand: GeneratorSubcommand?
     private(set) var activeSafariSubcommand: SafariSubcommand?
+    private(set) var activeSystemAudioDirection: AudioDirection?
     private(set) var activeScriptSource: ScriptSource?
     private(set) var isLoadingScript: Bool = false
     private(set) var uninstallingApp: AppItem?
@@ -44,6 +45,7 @@ final class LauncherViewModel {
     private(set) var isScanningUninstall: Bool = false
     private(set) var isUninstalling: Bool = false
     private var enteredGeneratorSubcommandFromRootSearch: Bool = false
+    private var enteredSystemAudioFromRootSearch: Bool = false
     private var enteredScriptSourceFromRootSearch: Bool = false
     private var enteredUninstallFromRootSearch: Bool = false
 
@@ -70,6 +72,7 @@ final class LauncherViewModel {
     private var safariTabs: [SafariTab] = []
     private var safariBookmarks: [SafariBookmark] = []
     private var safariReadingList: [SafariReadingListItem] = []
+    private var audioDevices: [AudioDevice] = []
     private var scriptItems: [ScriptItem] = []
     private var scriptRunTask: Task<Void, Never>?
     private var uninstallTask: Task<Void, Never>?
@@ -106,6 +109,7 @@ final class LauncherViewModel {
         activeRootCommand != nil
             || activeGeneratorSubcommand != nil
             || activeSafariSubcommand != nil
+            || activeSystemAudioDirection != nil
             || activeScriptSource != nil
             || uninstallingApp != nil
     }
@@ -131,6 +135,9 @@ final class LauncherViewModel {
         }
         if let safariSub = activeSafariSubcommand {
             return safariSub.title
+        }
+        if let audioDir = activeSystemAudioDirection {
+            return audioDir == .output ? "System: Audio Output" : "System: Audio Input"
         }
         if let script = activeScriptSource {
             return script.displayTitle
@@ -166,6 +173,10 @@ final class LauncherViewModel {
             switch selected.kind {
             case .rootCommand, .generatorSubcommand, .windowSwitcher, .safariSubcommand, .scriptSource:
                 hints.append(FooterShortcutHint(key: "↩", label: "Select"))
+            case .systemSubcommand(let sub):
+                hints.append(FooterShortcutHint(key: "↩", label: sub.audioDirection != nil ? "Select" : "Run"))
+            case .audioDevice(let device, _):
+                hints.append(FooterShortcutHint(key: "↩", label: device.isDefault ? "Active" : "Switch"))
             case .scriptItem(let item):
                 if let action = item.action {
                     let primaryLabel: String
@@ -250,6 +261,9 @@ final class LauncherViewModel {
         if let safariSub = activeSafariSubcommand {
             return safariSub.searchPlaceholder
         }
+        if let audioDir = activeSystemAudioDirection {
+            return audioDir == .output ? "Search audio outputs…" : "Search audio inputs…"
+        }
         if let script = activeScriptSource {
             return script.searchPlaceholder
         }
@@ -268,6 +282,7 @@ final class LauncherViewModel {
         initialRootCommand: RootCommand? = nil,
         windowSwitcherOnly: Bool = false,
         initialSafariSubcommand: SafariSubcommand? = nil,
+        initialSystemAudioDirection: AudioDirection? = nil,
         initialScriptSourceID: String? = nil
     ) {
         cancelActiveScriptRun()
@@ -277,10 +292,12 @@ final class LauncherViewModel {
         self.windowSwitcherOnly = (initialRootCommand == .windows) && windowSwitcherOnly
         self.activeGeneratorSubcommand = nil
         self.activeSafariSubcommand = (initialRootCommand == .safari) ? initialSafariSubcommand : nil
+        self.activeSystemAudioDirection = (initialRootCommand == .system) ? initialSystemAudioDirection : nil
         self.activeScriptSource = nil
         self.scriptItems = []
         self.isLoadingScript = false
         self.enteredGeneratorSubcommandFromRootSearch = false
+        self.enteredSystemAudioFromRootSearch = false
         self.enteredScriptSourceFromRootSearch = false
         self.activeGeneratorPreview = nil
         self.emptyStateMessage = nil
@@ -297,6 +314,12 @@ final class LauncherViewModel {
            let source = scripts.sources.first(where: { $0.id == scriptID }) {
             enterScriptSource(source, fromRootSearch: true)
             return
+        }
+
+        if let audioDir = self.activeSystemAudioDirection {
+            self.audioDevices = SystemCommands.audioDevices(direction: audioDir)
+        } else {
+            self.audioDevices = []
         }
 
         if let safariSub = self.activeSafariSubcommand {
@@ -322,10 +345,13 @@ final class LauncherViewModel {
         windowSwitcherOnly = false
         activeGeneratorSubcommand = nil
         activeSafariSubcommand = nil
+        activeSystemAudioDirection = nil
+        audioDevices = []
         activeScriptSource = nil
         scriptItems = []
         isLoadingScript = false
         enteredGeneratorSubcommandFromRootSearch = false
+        enteredSystemAudioFromRootSearch = false
         enteredScriptSourceFromRootSearch = false
         activeGeneratorPreview = nil
         emptyStateMessage = nil
@@ -622,6 +648,19 @@ final class LauncherViewModel {
         }
     }
 
+    func enterSystemAudio(_ direction: AudioDirection, fromRootSearch: Bool = false) {
+        cancelActiveScriptRun()
+        clearUninstallState()
+        enteredSystemAudioFromRootSearch = fromRootSearch
+        activeRootCommand = .system
+        activeSystemAudioDirection = direction
+        audioDevices = SystemCommands.audioDevices(direction: direction)
+        query = ""
+        selectedIndex = 0
+        statusMessage = nil
+        rebuildResults()
+    }
+
     func navigateBack() {
         statusMessage = nil
         emptyStateMessage = nil
@@ -632,6 +671,22 @@ final class LauncherViewModel {
             let wasFromRoot = enteredUninstallFromRootSearch
             clearUninstallState()
             activeRootCommand = wasFromRoot ? nil : .apps
+            if query.isEmpty {
+                selectedIndex = 0
+                rebuildResults()
+            } else {
+                query = ""
+                selectedIndex = 0
+            }
+            return
+        }
+
+        if activeSystemAudioDirection != nil {
+            let wasFromRoot = enteredSystemAudioFromRootSearch
+            activeSystemAudioDirection = nil
+            enteredSystemAudioFromRootSearch = false
+            audioDevices = []
+            activeRootCommand = wasFromRoot ? nil : .system
             if query.isEmpty {
                 selectedIndex = 0
                 rebuildResults()
@@ -722,6 +777,9 @@ final class LauncherViewModel {
         clearUninstallState()
         activeGeneratorSubcommand = nil
         activeSafariSubcommand = nil
+        activeSystemAudioDirection = nil
+        enteredSystemAudioFromRootSearch = false
+        audioDevices = []
         activeScriptSource = nil
         scriptItems = []
         enteredGeneratorSubcommandFromRootSearch = false
@@ -890,6 +948,20 @@ final class LauncherViewModel {
 
         case .safariSubcommand(let subcommand):
             enterSafariSubcommand(subcommand)
+
+        case .systemSubcommand(let subcommand):
+            if let direction = subcommand.audioDirection {
+                enterSystemAudio(direction, fromRootSearch: activeRootCommand == nil)
+            } else {
+                onDismiss?()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
+                    _ = SystemCommands.execute(subcommand)
+                }
+            }
+
+        case .audioDevice(let device, let direction):
+            _ = SystemCommands.setDefaultAudioDevice(device.deviceID, direction: direction)
+            onDismiss?()
 
         case .safariTab(let tab):
             onDismiss?()
@@ -1269,6 +1341,24 @@ final class LauncherViewModel {
             }
         }
 
+        // 5b. System subcommands
+        for sub in SystemSubcommand.allCases {
+            if let s = FuzzyMatcher.bestScore(query: trimmed, primary: sub.title, keywords: sub.keywords) {
+                scored.append(
+                    SearchResult(
+                        id: "system-sub-\(sub.id)",
+                        title: sub.title,
+                        subtitle: sub.subtitle,
+                        category: .system,
+                        symbolName: sub.systemImage,
+                        appIcon: nil,
+                        kind: .systemSubcommand(sub),
+                        score: s + 480
+                    )
+                )
+            }
+        }
+
         // 5. Safari subcommands
         for sub in SafariSubcommand.allCases {
             if let s = FuzzyMatcher.bestScore(query: trimmed, primary: sub.title, keywords: sub.keywords) {
@@ -1339,6 +1429,8 @@ final class LauncherViewModel {
             return buildEmojiResults(query: trimmed)
         case .scripts:
             return buildScriptsResults(query: trimmed)
+        case .system:
+            return buildSystemResults(query: trimmed)
         case .settings:
             return []
         }
@@ -1546,6 +1638,87 @@ final class LauncherViewModel {
         }
 
         return items
+    }
+
+    private func buildSystemResults(query trimmed: String) -> [SearchResult] {
+        if let direction = activeSystemAudioDirection {
+            if audioDevices.isEmpty {
+                emptyStateMessage = direction == .output
+                    ? "No audio output devices found."
+                    : "No audio input devices found."
+                return []
+            }
+
+            if trimmed.isEmpty {
+                return audioDevices.enumerated().map { idx, device in
+                    SearchResult(
+                        id: "audio-\(direction)-\(device.id)",
+                        title: device.name,
+                        subtitle: device.isDefault ? "Current default" : (direction == .output ? "Audio output" : "Audio input"),
+                        category: .system,
+                        symbolName: direction == .output ? "speaker.wave.2" : "mic",
+                        badge: device.isDefault ? "Active" : "",
+                        appIcon: nil,
+                        kind: .audioDevice(device, direction),
+                        score: 10_000 - idx
+                    )
+                }
+            }
+
+            var scored: [SearchResult] = []
+            for device in audioDevices {
+                if let s = FuzzyMatcher.score(query: trimmed, candidate: device.name) {
+                    scored.append(
+                        SearchResult(
+                            id: "audio-\(direction)-\(device.id)",
+                            title: device.name,
+                            subtitle: device.isDefault ? "Current default" : (direction == .output ? "Audio output" : "Audio input"),
+                            category: .system,
+                            symbolName: direction == .output ? "speaker.wave.2" : "mic",
+                            badge: device.isDefault ? "Active" : "",
+                            appIcon: nil,
+                            kind: .audioDevice(device, direction),
+                            score: s + (device.isDefault ? 10 : 0)
+                        )
+                    )
+                }
+            }
+            return scored.sorted { $0.score > $1.score }
+        }
+
+        if trimmed.isEmpty {
+            return SystemSubcommand.allCases.enumerated().map { idx, sub in
+                SearchResult(
+                    id: "system-sub-\(sub.id)",
+                    title: sub.shortTitle,
+                    subtitle: sub.subtitle,
+                    category: .system,
+                    symbolName: sub.systemImage,
+                    appIcon: nil,
+                    kind: .systemSubcommand(sub),
+                    score: 10_000 - idx
+                )
+            }
+        }
+
+        var scored: [SearchResult] = []
+        for sub in SystemSubcommand.allCases {
+            if let s = FuzzyMatcher.bestScore(query: trimmed, primary: sub.shortTitle, keywords: sub.keywords) {
+                scored.append(
+                    SearchResult(
+                        id: "system-sub-\(sub.id)",
+                        title: sub.shortTitle,
+                        subtitle: sub.subtitle,
+                        category: .system,
+                        symbolName: sub.systemImage,
+                        appIcon: nil,
+                        kind: .systemSubcommand(sub),
+                        score: s
+                    )
+                )
+            }
+        }
+        return scored.sorted { $0.score > $1.score }
     }
 
     private func buildSafariResults(query trimmed: String) -> [SearchResult] {

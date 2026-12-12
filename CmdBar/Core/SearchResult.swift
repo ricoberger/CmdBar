@@ -9,6 +9,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
     case generator
     case safari
     case scripts
+    case system
     case timer
     case windows
     case settings
@@ -26,6 +27,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .timer: return "Timer"
         case .emoji: return "Emoji"
         case .scripts: return "Scripts"
+        case .system: return "System"
         case .settings: return "Settings"
         }
     }
@@ -41,6 +43,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .timer: return "Start and manage countdown timers"
         case .emoji: return "Search and copy emojis"
         case .scripts: return "Run custom scripts and browse their output"
+        case .system: return "Lock, sleep, audio devices, and macOS actions"
         case .settings: return "Configure shortcuts, permissions, and preferences"
         }
     }
@@ -56,6 +59,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .timer: return "timer"
         case .emoji: return "face.smiling"
         case .scripts: return "terminal"
+        case .system: return "macbook"
         case .settings: return "gearshape"
         }
     }
@@ -71,6 +75,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .timer: return "Duration (e.g. 5m, 1h 30m, 5m Tea)…"
         case .emoji: return "Search emojis…"
         case .scripts: return "Search scripts…"
+        case .system: return "Search system commands…"
         case .settings: return "Search settings…"
         }
     }
@@ -86,6 +91,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .timer: return ["timer", "countdown", "alarm", "clock"]
         case .emoji: return ["emoji", "emojis", "smiley", "emoticon", "reaction"]
         case .scripts: return ["scripts", "script", "commands", "custom", "extensions"]
+        case .system: return ["system", "mac", "power", "audio", "dark", "lock", "sleep", "trash", "eject"]
         case .settings: return ["settings", "preferences", "config", "hotkey", "options"]
         }
     }
@@ -104,6 +110,7 @@ enum ResultCategory: String, CaseIterable {
     case safari = "Safari"
     case emoji = "Emoji"
     case script = "Script"
+    case system = "System"
     case command = "Command"
 }
 
@@ -134,6 +141,8 @@ enum SearchResultKind {
     case emoji(EmojiItem, String)
     case scriptSource(ScriptSource)
     case scriptItem(ScriptItem)
+    case systemSubcommand(SystemSubcommand)
+    case audioDevice(AudioDevice, AudioDirection)
 }
 
 struct SearchResult: Identifiable {
