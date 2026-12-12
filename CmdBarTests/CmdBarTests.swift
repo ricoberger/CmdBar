@@ -238,9 +238,9 @@ struct CmdBarTests {
             clipboardMonitor: clipboardMonitor
         )
 
-        // Root overview shows exactly the 11 root commands (alphabetical, Settings last)
+        // Root overview shows exactly the 12 root commands (alphabetical, Settings last)
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 11)
+        #expect(vm.results.count == 12)
         #expect(vm.results.map(\.title) == [
             "Apps",
             "Clipboard",
@@ -251,6 +251,7 @@ struct CmdBarTests {
             "Scripts",
             "System",
             "Timer",
+            "Web Search",
             "Windows",
             "Settings",
         ])
@@ -270,10 +271,10 @@ struct CmdBarTests {
         #expect(vm.results.count == 1)
         #expect(vm.results[0].category == .clipboard)
 
-        // Exiting returns to the 11 root commands
+        // Exiting returns to the 12 root commands
         vm.exitToRoot()
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 11)
+        #expect(vm.results.count == 12)
     }
 
     // MARK: - Apps Settings & Custom Search Paths
@@ -641,11 +642,20 @@ struct CmdBarTests {
             FooterShortcutHint(key: "⎋", label: "Back"),
         ])
 
-        // Empty search hides primary action
+        // Unmatched root search falls back to Web Search
         vm.exitToRoot()
         vm.query = "zzzznonexistentquery"
         #expect(vm.footerHints == [
+            FooterShortcutHint(key: "↩", label: "Search"),
+            FooterShortcutHint(key: "⌘↩", label: "Copy URL"),
             FooterShortcutHint(key: "⎋", label: "Close"),
+        ])
+
+        // Empty sub-view search hides primary action
+        vm.enterRootCommand(.apps)
+        vm.query = "zzzznonexistentquery"
+        #expect(vm.footerHints == [
+            FooterShortcutHint(key: "⎋", label: "Back"),
         ])
     }
 
@@ -1554,5 +1564,87 @@ struct CmdBarTests {
         #expect(destSettings.systemHotkey == HotkeyCombo(keyCode: 1, modifiers: 2048))
         #expect(destSettings.audioOutputHotkey == HotkeyCombo(keyCode: 31, modifiers: 2048))
         #expect(destSettings.audioInputHotkey == HotkeyCombo(keyCode: 34, modifiers: 2048))
+    }
+
+    @Test @MainActor func webSearchBuildsEncodedURLsFallsBackInRootSearchAndRoundTripsSettings() throws {
+        // URL encoding handles &, +, #, spaces cleanly across engines
+        let googleURL = try #require(WebSearch.searchURL(for: "c++ & swift #1", engine: .google))
+        #expect(googleURL.absoluteString == "https://www.google.com/search?q=c%2B%2B%20%26%20swift%20%231")
+
+        let ddgURL = try #require(WebSearch.searchURL(for: "hello world", engine: .duckDuckGo))
+        #expect(ddgURL.absoluteString == "https://duckduckgo.com/?q=hello%20world")
+
+        let kagiURL = try #require(WebSearch.searchURL(for: "cmdbar", engine: .kagi))
+        #expect(kagiURL.absoluteString == "https://kagi.com/search?q=cmdbar")
+
+        let customURL = try #require(
+            WebSearch.searchURL(
+                for: "swift",
+                engine: .custom,
+                customTemplate: "https://search.example.com/find?term={query}&lang=en"
+            )
+        )
+        #expect(customURL.absoluteString == "https://search.example.com/find?term=swift&lang=en")
+
+        // Non-http(s) custom schemes are rejected
+        #expect(WebSearch.searchURL(for: "test", engine: .custom, customTemplate: "javascript:alert({query})") == nil)
+        #expect(WebSearch.searchURL(for: "   ", engine: .google) == nil)
+
+        let suiteName = "cmdbar.tests.websearch.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        settings.webSearchEngine = .duckDuckGo
+        let apps = Apps(searchPaths: [])
+        let clipboardStore = ClipboardStore(databasePath: ":memory:")
+        let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
+        let vm = LauncherViewModel(
+            settings: settings,
+            apps: apps,
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor
+        )
+
+        // Web Search sub-view shows empty state until a query is typed
+        vm.enterRootCommand(.webSearch)
+        #expect(vm.results.isEmpty)
+        #expect(vm.emptyStateMessage?.contains("DuckDuckGo") == true)
+
+        vm.query = "macos spotlight"
+        #expect(vm.results.count == 1)
+        #expect(vm.results[0].title == "Search DuckDuckGo for \"macos spotlight\"")
+        #expect(vm.results[0].subtitle == "https://duckduckgo.com/?q=macos%20spotlight")
+        #expect(vm.footerHints == [
+            FooterShortcutHint(key: "↩", label: "Search"),
+            FooterShortcutHint(key: "⌘↩", label: "Copy URL"),
+            FooterShortcutHint(key: "⎋", label: "Back"),
+        ])
+
+        // Root search falls back to Web Search when nothing matches locally
+        vm.exitToRoot()
+        vm.query = "zxqv-unmatched-query-xyz"
+        #expect(vm.results.count == 1)
+        #expect(vm.results[0].category == .webSearch)
+        #expect(vm.results[0].title == "Search DuckDuckGo for \"zxqv-unmatched-query-xyz\"")
+
+        // Root search does NOT show Web Search fallback when local results match
+        vm.query = "timer"
+        #expect(vm.results.allSatisfy { $0.category != .webSearch })
+
+        // Settings round-trip via JSON export/import
+        settings.webSearchEngine = .custom
+        settings.webSearchCustomURLTemplate = "https://kagi.com/search?q={query}"
+        settings.webSearchHotkey = HotkeyCombo(keyCode: 13, modifiers: 2048)
+        let exported = try settings.exportSettingsData()
+
+        let destSuite = "cmdbar.tests.websearch.import.\(UUID().uuidString)"
+        let destDefaults = try #require(UserDefaults(suiteName: destSuite))
+        defer { destDefaults.removePersistentDomain(forName: destSuite) }
+        let destSettings = SettingsStore(defaults: destDefaults)
+        try destSettings.importSettingsData(exported)
+        #expect(destSettings.webSearchEngine == .custom)
+        #expect(destSettings.webSearchCustomURLTemplate == "https://kagi.com/search?q={query}")
+        #expect(destSettings.webSearchHotkey == HotkeyCombo(keyCode: 13, modifiers: 2048))
     }
 }

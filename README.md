@@ -42,6 +42,11 @@ dependencies.
   quick presets) with a live countdown in the menu bar, pause/resume/cancel
   controls in CmdBar, an optional direct toggle shortcut, and a macOS
   notification + sound when finished
+- **Web Search**: Quick web search in your default browser with configurable
+  search engine (**Google**, **DuckDuckGo**, **Bing**, **Yahoo**, **Ecosia**,
+  **Kagi**, or **Custom** `{query}` URL template), automatic root-search
+  fallback when no local results match, `⌘↩` Copy URL, and an optional direct
+  toggle shortcut in **Settings → Web Search**
 - **Emoji**: Fuzzy search across 1,800+ standard Unicode emojis by name,
   category, keywords, or `:shortcode:`, with recently used emojis pinned at the
   top, configurable default skin tone, auto-paste support (`↩` / `⌘↩`), and an
