@@ -1264,4 +1264,20 @@ struct CmdBarTests {
         reloaded.clearEmojiUsage()
         #expect(reloaded.emojiUsage.isEmpty)
     }
+
+    @Test func displayPreferenceDefaultsToPrimaryAndPersists() throws {
+        let suiteName = "cmdbar.tests.display.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        #expect(settings.displayPreference == .primary)
+
+        settings.displayPreference = .activeWindow
+        let reloaded = SettingsStore(defaults: defaults)
+        #expect(reloaded.displayPreference == .activeWindow)
+
+        reloaded.displayPreference = .mouse
+        #expect(SettingsStore(defaults: defaults).displayPreference == .mouse)
+    }
 }

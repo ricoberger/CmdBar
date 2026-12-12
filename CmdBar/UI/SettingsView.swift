@@ -48,7 +48,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
 
     var keywords: [String] {
         switch self {
-        case .general: return ["general", "hotkey", "shortcut", "launch", "login", "startup", "update", "version", "accessibility", "full disk access", "permissions", "paste", "auto-paste"]
+        case .general: return ["general", "hotkey", "shortcut", "launch", "login", "startup", "update", "version", "accessibility", "full disk access", "permissions", "paste", "auto-paste", "display", "screen", "monitor"]
         case .apps: return ["app", "apps", "applications", "index", "refresh", "paths", "folders", "shortcut", "hotkey"]
         case .files: return ["files", "file", "folder", "folders", "find", "fzf", "fd", "paths", "exclude", "exclusions", "index", "refresh", "shortcut", "hotkey"]
         case .generator: return ["generator", "generate", "random", "string", "password", "hex", "pin", "lorem", "ipsum", "words", "lowercase", "uppercase", "digits", "symbols", "ambiguous", "length"]
@@ -650,6 +650,12 @@ struct SettingsView: View {
                 ))
 
                 Toggle("Auto-paste on Enter", isOn: $settings.autoPasteOnSelect)
+
+                Picker("Display", selection: $settings.displayPreference) {
+                    ForEach(DisplayPreference.allCases) { pref in
+                        Text(pref.title).tag(pref)
+                    }
+                }
             }
 
             Section("Updates") {
