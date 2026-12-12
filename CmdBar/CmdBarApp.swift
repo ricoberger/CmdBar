@@ -369,6 +369,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private func hideLauncher(restorePreviousApp: Bool = false) {
         removeKeyMonitor()
         viewModel.cancelActiveScriptRun()
+        viewModel.clearUninstallState()
         panel?.orderOut(nil)
         if restorePreviousApp {
             viewModel.previousApp?.activate(options: [])

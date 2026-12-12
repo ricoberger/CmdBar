@@ -179,6 +179,8 @@ struct SearchResult: Identifiable {
         switch kind {
         case .clipboard, .activeTimer:
             return true
+        case .app(let app):
+            return app.isUninstallable
         default:
             return false
         }
