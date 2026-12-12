@@ -238,11 +238,12 @@ struct CmdBarTests {
             clipboardMonitor: clipboardMonitor
         )
 
-        // Root overview shows exactly the 12 root commands (alphabetical, Settings last)
+        // Root overview shows exactly the 13 root commands (alphabetical, Settings last)
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 12)
+        #expect(vm.results.count == 13)
         #expect(vm.results.map(\.title) == [
             "Apps",
+            "Calendar",
             "Clipboard",
             "Emoji",
             "Files",
@@ -271,10 +272,10 @@ struct CmdBarTests {
         #expect(vm.results.count == 1)
         #expect(vm.results[0].category == .clipboard)
 
-        // Exiting returns to the 12 root commands
+        // Exiting returns to the 13 root commands
         vm.exitToRoot()
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 12)
+        #expect(vm.results.count == 13)
     }
 
     // MARK: - Apps Settings & Custom Search Paths
@@ -1757,5 +1758,77 @@ struct CmdBarTests {
         #expect(reopened.entryCount == 0)
         #expect(reopened.indexData.isEmpty)
         #expect(!fm.fileExists(atPath: indexURL.path))
+    }
+
+    @Test @MainActor func calendarRangeMeetingLinksAndSettingsRoundTrip() throws {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 0)!
+        let now = try #require(cal.date(from: DateComponents(year: 2026, month: 12, day: 12, hour: 15, minute: 30)))
+
+        let today = CalendarRange.today.dateInterval(relativeTo: now, calendar: cal)
+        #expect(today.duration == 86_400)
+        #expect(cal.component(.day, from: today.start) == 12)
+
+        let tomorrow = CalendarRange.tomorrow.dateInterval(relativeTo: now, calendar: cal)
+        #expect(tomorrow.duration == 86_400)
+        #expect(cal.component(.day, from: tomorrow.start) == 13)
+
+        let week = CalendarRange.next7Days.dateInterval(relativeTo: now, calendar: cal)
+        #expect(week.duration == 7 * 86_400)
+
+        // Meeting URL extraction prefers known video-call hosts
+        let zoomURL = CalendarManager.extractMeetingURL(
+            eventURL: URL(string: "https://example.com/agenda"),
+            location: "Room 4B",
+            notes: "Join at https://company.zoom.us/j/123456789"
+        )
+        #expect(zoomURL?.absoluteString == "https://company.zoom.us/j/123456789")
+
+        let fallbackURL = CalendarManager.extractMeetingURL(
+            eventURL: URL(string: "https://example.com/agenda"),
+            location: nil,
+            notes: "No video call"
+        )
+        #expect(fallbackURL?.absoluteString == "https://example.com/agenda")
+
+        let noURL = CalendarManager.extractMeetingURL(
+            eventURL: URL(string: "javascript:alert(1)"),
+            location: "Office",
+            notes: nil
+        )
+        #expect(noURL == nil)
+
+        // Subtitle formatting
+        let allDayEvent = CalendarEventItem(
+            id: "1",
+            eventIdentifier: "1",
+            title: "Offsite",
+            startDate: today.start,
+            endDate: today.end,
+            isAllDay: true,
+            calendarTitle: "Work",
+            location: "Berlin",
+            meetingURL: nil
+        )
+        #expect(allDayEvent.formattedSubtitle(relativeTo: now, calendar: cal) == "Today · All day · Berlin")
+
+        // Settings persistence & JSON round-trip
+        let suiteName = "cmdbar.tests.calendar.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        #expect(settings.calendarRange == .next7Days)
+        settings.calendarRange = .next14Days
+        settings.calendarHotkey = HotkeyCombo(keyCode: 8, modifiers: 2048)
+        let exported = try settings.exportSettingsData()
+
+        let destSuite = "cmdbar.tests.calendar.import.\(UUID().uuidString)"
+        let destDefaults = try #require(UserDefaults(suiteName: destSuite))
+        defer { destDefaults.removePersistentDomain(forName: destSuite) }
+        let destSettings = SettingsStore(defaults: destDefaults)
+        try destSettings.importSettingsData(exported)
+        #expect(destSettings.calendarRange == .next14Days)
+        #expect(destSettings.calendarHotkey == HotkeyCombo(keyCode: 8, modifiers: 2048))
     }
 }

@@ -168,6 +168,7 @@ nonisolated enum DisplayPreference: String, CaseIterable, Identifiable, Codable,
 nonisolated struct SettingsSnapshot: Codable, Equatable, Sendable {
     var hotkey: HotkeyCombo?
     var appsHotkey: HotkeyCombo?
+    var calendarHotkey: HotkeyCombo?
     var clipboardHotkey: HotkeyCombo?
     var windowSwitcherHotkey: HotkeyCombo?
     var safariTabsHotkey: HotkeyCombo?
@@ -202,6 +203,7 @@ nonisolated struct SettingsSnapshot: Codable, Equatable, Sendable {
     var displayPreference: DisplayPreference?
     var webSearchEngine: WebSearchEngine?
     var webSearchCustomURLTemplate: String?
+    var calendarRange: CalendarRange?
     var disabledRootCommands: [String]?
 }
 
@@ -215,6 +217,14 @@ final class SettingsStore {
 
     var appsHotkey: HotkeyCombo? {
         didSet { saveOptionalCodable(appsHotkey, forKey: Keys.appsHotkey); onHotkeysChanged?() }
+    }
+
+    var calendarHotkey: HotkeyCombo? {
+        didSet { saveOptionalCodable(calendarHotkey, forKey: Keys.calendarHotkey); onHotkeysChanged?() }
+    }
+
+    var calendarRange: CalendarRange {
+        didSet { defaults.set(calendarRange.rawValue, forKey: Keys.calendarRange) }
     }
 
     var clipboardHotkey: HotkeyCombo? {
@@ -450,6 +460,8 @@ final class SettingsStore {
     private enum Keys {
         static let hotkey = "cmdbar.hotkey"
         static let appsHotkey = "cmdbar.appsHotkey"
+        static let calendarHotkey = "cmdbar.calendarHotkey"
+        static let calendarRange = "cmdbar.calendarRange"
         static let clipboardHotkey = "cmdbar.clipboardHotkey"
         static let windowSwitcherHotkey = "cmdbar.windowSwitcherHotkey"
         static let safariTabsHotkey = "cmdbar.safariTabsHotkey"
@@ -489,6 +501,8 @@ final class SettingsStore {
         self.defaults = defaults
         self.hotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.hotkey) ?? .defaultHotkey
         self.appsHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.appsHotkey)
+        self.calendarHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.calendarHotkey)
+        self.calendarRange = defaults.string(forKey: Keys.calendarRange).flatMap(CalendarRange.init(rawValue:)) ?? .next7Days
         self.clipboardHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.clipboardHotkey)
         self.windowSwitcherHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.windowSwitcherHotkey)
         self.safariTabsHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.safariTabsHotkey)
@@ -581,6 +595,7 @@ final class SettingsStore {
         SettingsSnapshot(
             hotkey: hotkey,
             appsHotkey: appsHotkey,
+            calendarHotkey: calendarHotkey,
             clipboardHotkey: clipboardHotkey,
             windowSwitcherHotkey: windowSwitcherHotkey,
             safariTabsHotkey: safariTabsHotkey,
@@ -611,6 +626,7 @@ final class SettingsStore {
             displayPreference: displayPreference,
             webSearchEngine: webSearchEngine,
             webSearchCustomURLTemplate: webSearchCustomURLTemplate,
+            calendarRange: calendarRange,
             disabledRootCommands: disabledRootCommands.sorted()
         )
     }
@@ -629,6 +645,7 @@ final class SettingsStore {
     func applySnapshot(_ snapshot: SettingsSnapshot) {
         if let v = snapshot.hotkey { hotkey = v }
         appsHotkey = snapshot.appsHotkey
+        calendarHotkey = snapshot.calendarHotkey
         clipboardHotkey = snapshot.clipboardHotkey
         windowSwitcherHotkey = snapshot.windowSwitcherHotkey
         safariTabsHotkey = snapshot.safariTabsHotkey
@@ -675,6 +692,7 @@ final class SettingsStore {
         if let v = snapshot.displayPreference { displayPreference = v }
         if let v = snapshot.webSearchEngine { webSearchEngine = v }
         if let v = snapshot.webSearchCustomURLTemplate { webSearchCustomURLTemplate = v }
+        if let v = snapshot.calendarRange { calendarRange = v }
         if let v = snapshot.disabledRootCommands {
             disabledRootCommands = Set(v.filter { $0 != RootCommand.settings.rawValue })
         }

@@ -3,6 +3,7 @@ import Foundation
 
 enum RootCommand: String, CaseIterable, Identifiable {
     case apps
+    case calendar
     case clipboard
     case emoji
     case files
@@ -20,6 +21,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .apps: return "Apps"
+        case .calendar: return "Calendar"
         case .files: return "Files"
         case .generator: return "Generator"
         case .clipboard: return "Clipboard"
@@ -37,6 +39,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
     var subtitle: String {
         switch self {
         case .apps: return "Browse and launch installed applications"
+        case .calendar: return "View upcoming events and create new events"
         case .files: return "Fuzzy search files and folders"
         case .generator: return "Generate random strings, PINs, UUIDs, hex, and Lorem Ipsum"
         case .clipboard: return "Search copied text and files"
@@ -54,6 +57,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
     var symbolName: String {
         switch self {
         case .apps: return "square.grid.2x2"
+        case .calendar: return "calendar"
         case .files: return "folder"
         case .generator: return "key"
         case .clipboard: return "clipboard"
@@ -71,6 +75,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
     var searchPlaceholder: String {
         switch self {
         case .apps: return "Search apps…"
+        case .calendar: return "Search events…"
         case .files: return "Search files and folders…"
         case .generator: return "Search generators…"
         case .clipboard: return "Search clipboard…"
@@ -88,6 +93,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
     var keywords: [String] {
         switch self {
         case .apps: return ["apps", "applications", "launcher"]
+        case .calendar: return ["calendar", "events", "schedule", "meetings", "agenda", "today", "tomorrow"]
         case .files: return ["files", "file", "folder", "folders", "find", "fzf", "fd", "finder", "documents", "downloads"]
         case .generator: return ["generator", "generate", "random", "string", "password", "pw", "uuid", "hex", "pin", "lorem", "ipsum"]
         case .clipboard: return ["clipboard", "clip", "history", "paste", "copy"]
@@ -109,6 +115,7 @@ enum ResultCategory: String, CaseIterable {
     case calculator = "Calculator"
     case generator = "Generator"
     case app = "App"
+    case calendar = "Calendar"
     case file = "File"
     case openWindow = "Window"
     case windowAction = "Layout"
@@ -138,6 +145,7 @@ enum SearchResultKind {
     case safariReadingListItem(SafariReadingListItem)
     case calculator(CalculatorResult)
     case app(AppItem)
+    case calendarEvent(CalendarEventItem)
     case file(FileEntry)
     case windowAction(WindowLayoutAction)
     case openWindow(OpenWindowItem)

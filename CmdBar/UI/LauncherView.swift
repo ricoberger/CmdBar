@@ -4,6 +4,7 @@ import SwiftUI
 struct LauncherView: View {
     @Bindable var viewModel: LauncherViewModel
     @FocusState private var isSearchFocused: Bool
+    @FocusState private var isNewEventTitleFocused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
@@ -14,6 +15,8 @@ struct LauncherView: View {
 
             if let app = viewModel.uninstallingApp {
                 appUninstallView(app: app)
+            } else if viewModel.isCreatingCalendarEvent {
+                calendarCreateEventView
             } else if let preview = viewModel.activeGeneratorPreview {
                 generatorPreviewView(preview: preview)
             } else if viewModel.results.isEmpty {
@@ -94,9 +97,192 @@ struct LauncherView: View {
                 }
                 .buttonStyle(.plain)
             }
+
+            if viewModel.activeRootCommand == .calendar && !viewModel.isCreatingCalendarEvent {
+                Menu {
+                    ForEach(CalendarRange.allCases) { range in
+                        Button {
+                            viewModel.activeCalendarRange = range
+                        } label: {
+                            if viewModel.activeCalendarRange == range {
+                                Label(range.title, systemImage: "checkmark")
+                            } else {
+                                Text(range.title)
+                            }
+                        }
+                    }
+                } label: {
+                    Text(viewModel.activeCalendarRange.title)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.primary)
+                }
+                .menuStyle(.borderlessButton)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Color.primary.opacity(0.08), in: Capsule())
+                .fixedSize()
+            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
+    }
+
+    private var calendarCreateEventView: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            calendarFormRow("Title") {
+                TextField("Event title", text: $viewModel.newEventTitle)
+                    .textFieldStyle(.roundedBorder)
+                    .focused($isNewEventTitleFocused)
+            }
+
+            calendarFormRow("Calendar") {
+                if !viewModel.calendarOptions.isEmpty {
+                    Picker("", selection: $viewModel.newEventCalendarID) {
+                        ForEach(viewModel.calendarOptions) { option in
+                            Text(option.title).tag(option.id)
+                        }
+                    }
+                    .labelsHidden()
+                    .focusable()
+                    .onKeyPress(.upArrow) {
+                        stepCalendarSelection(by: -1)
+                        return .handled
+                    }
+                    .onKeyPress(.downArrow) {
+                        stepCalendarSelection(by: 1)
+                        return .handled
+                    }
+                    .frame(maxWidth: 240, alignment: .leading)
+                }
+                Spacer()
+            }
+
+            calendarFormRow("Date") {
+                HStack(spacing: 12) {
+                    DatePicker(
+                        "",
+                        selection: $viewModel.newEventStartDate,
+                        displayedComponents: viewModel.newEventIsAllDay ? [.date] : [.date, .hourAndMinute]
+                    )
+                    .labelsHidden()
+                    .onChange(of: viewModel.newEventStartDate) { _, newStart in
+                        if viewModel.newEventEndDate <= newStart {
+                            viewModel.newEventEndDate = newStart.addingTimeInterval(3600)
+                        }
+                    }
+
+                    if !viewModel.newEventIsAllDay {
+                        Text("–")
+                            .font(.system(size: 13))
+                            .foregroundStyle(.secondary)
+                        DatePicker(
+                            "",
+                            selection: $viewModel.newEventEndDate,
+                            displayedComponents: [.date, .hourAndMinute]
+                        )
+                        .labelsHidden()
+                    }
+
+                    Toggle("All-day", isOn: $viewModel.newEventIsAllDay)
+                        .toggleStyle(.checkbox)
+                        .focusable()
+                        .onKeyPress(.space) {
+                            viewModel.newEventIsAllDay.toggle()
+                            return .handled
+                        }
+
+                    Spacer()
+                }
+            }
+
+            calendarFormRow("Location") {
+                TextField("Add location (optional)", text: $viewModel.newEventLocation)
+                    .textFieldStyle(.roundedBorder)
+            }
+
+            calendarFormRow("Notes", alignTop: true) {
+                ZStack(alignment: .topLeading) {
+                    TextEditor(text: $viewModel.newEventNotes)
+                        .font(.system(size: 13))
+                        .scrollContentBackground(.hidden)
+                        .padding(6)
+
+                    if viewModel.newEventNotes.isEmpty {
+                        Text("Add notes (optional)")
+                            .font(.system(size: 13))
+                            .foregroundStyle(.tertiary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 8)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Color(nsColor: .textBackgroundColor).opacity(0.6))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.16), lineWidth: 1)
+                )
+            }
+
+            if let error = viewModel.newEventErrorMessage {
+                calendarFormRow("") {
+                    Text(error)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onAppear {
+            DispatchQueue.main.async {
+                isNewEventTitleFocused = true
+            }
+        }
+    }
+
+    private func stepCalendarSelection(by delta: Int) {
+        let options = viewModel.calendarOptions
+        guard !options.isEmpty else { return }
+        let currentIndex = options.firstIndex(where: { $0.id == viewModel.newEventCalendarID }) ?? 0
+        let nextIndex = (currentIndex + delta + options.count) % options.count
+        viewModel.newEventCalendarID = options[nextIndex].id
+    }
+
+    private func calendarFormRow<Content: View>(
+        _ label: String,
+        alignTop: Bool = false,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        HStack(alignment: alignTop ? .top : .center, spacing: 12) {
+            Text(label)
+                .font(.system(size: 13))
+                .foregroundStyle(.secondary)
+                .frame(width: 68, alignment: .trailing)
+                .padding(.top, alignTop ? 6 : 0)
+
+            content()
+        }
+    }
+
+    private func calendarDayHeader(at index: Int) -> String? {
+        guard viewModel.activeRootCommand == .calendar,
+              viewModel.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              case .calendarEvent(let event) = viewModel.results[index].kind
+        else {
+            return nil
+        }
+        let currentDay = event.daySectionTitle()
+        if index > 0, case .calendarEvent(let previousEvent) = viewModel.results[index - 1].kind {
+            if previousEvent.daySectionTitle() == currentDay {
+                return nil
+            }
+        }
+        return currentDay
     }
 
     private var resultsList: some View {
@@ -104,14 +290,30 @@ struct LauncherView: View {
             ScrollView {
                 LazyVStack(spacing: 2) {
                     ForEach(Array(viewModel.results.enumerated()), id: \.element.id) { index, result in
-                        ResultRowView(
-                            result: result,
-                            isSelected: index == viewModel.selectedIndex,
-                            onSelect: {
-                                viewModel.selectedIndex = index
-                                viewModel.execute(result)
+                        VStack(alignment: .leading, spacing: 2) {
+                            if let dayHeader = calendarDayHeader(at: index) {
+                                HStack(spacing: 8) {
+                                    Text(dayHeader)
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(.secondary)
+                                    Rectangle()
+                                        .fill(Color.primary.opacity(0.10))
+                                        .frame(height: 1)
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.top, index == 0 ? 2 : 8)
+                                .padding(.bottom, 2)
                             }
-                        )
+
+                            ResultRowView(
+                                result: result,
+                                isSelected: index == viewModel.selectedIndex,
+                                onSelect: {
+                                    viewModel.selectedIndex = index
+                                    viewModel.execute(result)
+                                }
+                            )
+                        }
                         .id(result.id)
                     }
                 }

@@ -16,6 +16,12 @@ dependencies.
   search paths, with an optional direct toggle shortcut, manual index refresh,
   and AppCleaner-style `⌘⌫` uninstall (lists the `.app` and related
   `~/Library/…` files with sizes and checkboxes before moving them to Trash)
+- **Calendar**: View and search upcoming Apple Calendar events via `EventKit`
+  with an inline range dropdown in the search bar (**Today**, **Tomorrow**,
+  **Next 7 Days**, **Next 14 Days**, **Next 30 Days**; press `⇥` / `⇧⇥` to cycle
+  ranges), `↩` Open in Calendar, `⌘↩` Join Meeting (for events with a meeting
+  link), `⌘N` to create a new event in-panel, and an optional direct toggle
+  shortcut in **Settings → Calendar**
 - **Files**: fzf-style full-path fuzzy finder for files and folders (including
   hidden files) across configurable directories (default: Documents, Downloads,
   Desktop, iCloud Drive) with configurable exclusions (`.git`, `.DS_Store`,
