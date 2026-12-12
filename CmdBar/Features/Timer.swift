@@ -171,6 +171,12 @@ final class TimerManager {
             .min { $0.remainingSeconds < $1.remainingSeconds }
     }
 
+    /// Prefers the shortest running timer, falling back to the shortest paused timer
+    /// so paused timers remain visible in the menu bar.
+    var menuBarTimer: TimerItem? {
+        shortestActiveTimer ?? timers.min { $0.remainingSeconds < $1.remainingSeconds }
+    }
+
     @discardableResult
     func startTimer(duration: TimeInterval, label: String?) -> TimerItem {
         let clamped = max(1, floor(duration))

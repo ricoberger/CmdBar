@@ -260,10 +260,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     private func updateStatusBarTimerTitle() {
         guard let button = statusItem?.button else { return }
-        if settings.showTimerInMenuBar, let active = timerManager.shortestActiveTimer {
+        if settings.showTimerInMenuBar, let timer = timerManager.menuBarTimer {
             let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+            let text = timer.isPaused
+                ? " ⏸ \(timer.formattedRemaining)"
+                : " \(timer.formattedRemaining)"
             button.attributedTitle = NSAttributedString(
-                string: " \(active.formattedRemaining)",
+                string: text,
                 attributes: [.font: font]
             )
         } else {

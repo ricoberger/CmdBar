@@ -3,14 +3,14 @@ import Foundation
 
 enum RootCommand: String, CaseIterable, Identifiable {
     case apps
+    case clipboard
+    case emoji
     case files
     case generator
-    case clipboard
-    case windows
     case safari
-    case timer
-    case emoji
     case scripts
+    case timer
+    case windows
     case settings
 
     var id: String { rawValue }

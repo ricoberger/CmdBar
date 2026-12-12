@@ -197,9 +197,9 @@ struct CmdBarTests {
 
         #expect(Windows.targetFrame(for: .maximize, in: visible) == visible)
 
-        // Default center: 65% width (975) x 75% height (675), centered in (0, 25, 1500, 900)
+        // Default center: 75% width (1125) x 75% height (675), centered in (0, 25, 1500, 900)
         let defaultCentered = Windows.targetFrame(for: .center, in: visible)
-        #expect(defaultCentered == CGRect(x: 262, y: 137, width: 975, height: 675))
+        #expect(defaultCentered == CGRect(x: 187, y: 137, width: 1125, height: 675))
 
         // Custom center: 50% x 50%
         let customCentered = Windows.targetFrame(
@@ -238,19 +238,19 @@ struct CmdBarTests {
             clipboardMonitor: clipboardMonitor
         )
 
-        // Root overview shows exactly the 10 root commands
+        // Root overview shows exactly the 10 root commands (alphabetical, Settings last)
         #expect(vm.activeRootCommand == nil)
         #expect(vm.results.count == 10)
         #expect(vm.results.map(\.title) == [
             "Apps",
+            "Clipboard",
+            "Emoji",
             "Files",
             "Generator",
-            "Clipboard",
-            "Windows",
             "Safari",
-            "Timer",
-            "Emoji",
             "Scripts",
+            "Timer",
+            "Windows",
             "Settings",
         ])
 
@@ -350,7 +350,7 @@ struct CmdBarTests {
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
         let settings = SettingsStore(defaults: defaults)
-        #expect(settings.windowCenterWidthPercent == 65)
+        #expect(settings.windowCenterWidthPercent == 75)
         #expect(settings.windowCenterHeightPercent == 75)
 
         let switcherCombo = HotkeyCombo(keyCode: 13, modifiers: 2048)
@@ -574,16 +574,16 @@ struct CmdBarTests {
         #expect(vm.results.first?.category == .calculator)
         #expect(vm.results.first?.title == "42")
         #expect(vm.results.first?.subtitle == "= 21 * 2")
-        #expect(settings.autoPasteOnSelect == false)
-        #expect(vm.footerHints == [
-            FooterShortcutHint(key: "↩", label: "Copy"),
-            FooterShortcutHint(key: "⎋", label: "Close"),
-        ])
-
-        settings.autoPasteOnSelect = true
+        #expect(settings.autoPasteOnSelect == true)
         #expect(vm.footerHints == [
             FooterShortcutHint(key: "↩", label: "Paste"),
             FooterShortcutHint(key: "⌘↩", label: "Copy"),
+            FooterShortcutHint(key: "⎋", label: "Close"),
+        ])
+
+        settings.autoPasteOnSelect = false
+        #expect(vm.footerHints == [
+            FooterShortcutHint(key: "↩", label: "Copy"),
             FooterShortcutHint(key: "⎋", label: "Close"),
         ])
     }
@@ -804,14 +804,18 @@ struct CmdBarTests {
             FooterShortcutHint(key: "⎋", label: "Close"),
         ])
 
-        // Pause via Enter toggles to Resume
+        // Pause via Enter toggles to Resume and keeps timer visible in menu bar
         vm.executeSelected()
         #expect(timerManager.timers.first?.isPaused == true)
+        #expect(timerManager.shortestActiveTimer == nil)
+        #expect(timerManager.menuBarTimer?.isPaused == true)
+        #expect(timerManager.menuBarTimer?.label == "Tea")
         #expect(vm.footerHints.first == FooterShortcutHint(key: "↩", label: "Resume"))
 
         // Cancel via Cmd+Backspace removes timer
         vm.deleteSelectedClipboardEntry()
         #expect(timerManager.timers.isEmpty)
+        #expect(timerManager.menuBarTimer == nil)
         #expect(vm.results.first?.category == .command)
     }
 
@@ -861,7 +865,8 @@ struct CmdBarTests {
         #expect(vm.activeGeneratorPreview?.value.split(separator: " ").count == 25)
         #expect(vm.activeGeneratorPreview?.label == "Generator: Lorem Ipsum (25 words)")
         #expect(vm.footerHints == [
-            FooterShortcutHint(key: "↩", label: "Copy"),
+            FooterShortcutHint(key: "↩", label: "Paste"),
+            FooterShortcutHint(key: "⌘↩", label: "Copy"),
             FooterShortcutHint(key: "⎋", label: "Back"),
         ])
 
@@ -1123,9 +1128,10 @@ struct CmdBarTests {
         )
 
         vm.query = "inbox"
-        #expect(vm.results.first?.title == "Demo Inbox")
+        #expect(vm.results.first?.title == "Script: Demo Inbox")
 
         vm.enterScriptSource(demoSource)
+        #expect(vm.breadcrumbTitle == "Script: Demo Inbox")
         for _ in 0..<50 where vm.isLoadingScript {
             try await Task.sleep(for: .milliseconds(20))
         }

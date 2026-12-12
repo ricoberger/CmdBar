@@ -140,7 +140,7 @@ struct Windows {
     nonisolated static func targetFrame(
         for action: WindowLayoutAction,
         in visibleRect: CGRect,
-        centerWidthPercent: Int = 65,
+        centerWidthPercent: Int = 75,
         centerHeightPercent: Int = 75
     ) -> CGRect {
         let x = visibleRect.origin.x
@@ -217,7 +217,7 @@ struct Windows {
     static func applyLayout(
         _ action: WindowLayoutAction,
         to targetApp: NSRunningApplication?,
-        centerWidthPercent: Int = 65,
+        centerWidthPercent: Int = 75,
         centerHeightPercent: Int = 75
     ) -> Bool {
         guard isAccessibilityTrusted() else {

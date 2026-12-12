@@ -54,9 +54,9 @@ dependencies.
   percentages (`15% of 200`, `200 * 15%`), constants (`pi`/`π`, `e`), and
   functions (`sqrt`, `abs`, `round`, `floor`, `ceil`, `sin`, `cos`, `tan`,
   `log`, `ln`)
-- **Auto-paste on Enter**: Optional global setting (off by default) to
-  automatically send `⌘V` into the previously focused app for Clipboard,
-  Generator, and Calculator results (`⌘↩` always copies only)
+- **Auto-paste on Enter**: Enabled by default (configurable in **Settings →
+  General**) to automatically send `⌘V` into the previously focused app for
+  Clipboard, Generator, Emoji, and Calculator results (`⌘↩` always copies only)
 - **Native macOS Settings**: System Settings-style sidebar window (`⌘,`) for
   configuring shortcuts, permissions, app paths, generator defaults, clipboard
   retention, and window layouts
