@@ -256,7 +256,7 @@ private final class ScriptMenuBarItem: NSObject, NSMenuDelegate {
     }
 
     private func setupStatusItem() {
-        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.menu = menu
         statusItem = item
         updateButtonAppearance()
@@ -264,19 +264,15 @@ private final class ScriptMenuBarItem: NSObject, NSMenuDelegate {
 
     private func updateButtonAppearance() {
         guard let button = statusItem?.button else { return }
-        let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium, scale: .medium)
+        let config = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium, scale: .medium)
         let image = (NSImage(systemSymbolName: source.symbolName, accessibilityDescription: source.title)
             ?? NSImage(systemSymbolName: "terminal", accessibilityDescription: source.title))?
             .withSymbolConfiguration(config)
         image?.isTemplate = true
         button.image = image
-        button.imagePosition = .imageLeading
-
-        let font = NSFont.systemFont(ofSize: 12, weight: .medium)
-        button.attributedTitle = NSAttributedString(
-            string: " \(source.title)",
-            attributes: [.font: font]
-        )
+        button.imagePosition = .imageOnly
+        button.title = ""
+        button.toolTip = source.title
     }
 
     private func fetch() {

@@ -100,7 +100,7 @@ within the first 40 lines):
 | `@cmdbar.subtitle` | Script path  | Subtitle shown under **Scripts** and in root search                                         |
 | `@cmdbar.icon`     | `terminal`   | SF Symbol name                                                                              |
 | `@cmdbar.keywords` | _(none)_     | Comma-separated hidden search terms matched in root search                                  |
-| `@cmdbar.menubar`  | `false`     | Set to `true` to show the script's icon and title in the menu bar (runs on click) |
+| `@cmdbar.menubar`  | `false`     | Set to `true` to show the script's icon in the menu bar (runs on click) |
 
 ### JSON Output Format
 
