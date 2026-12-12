@@ -5,14 +5,14 @@ import SwiftUI
 private enum SettingsSection: String, CaseIterable, Identifiable {
     case general
     case apps
+    case clipboard
+    case emoji
     case files
     case generator
-    case clipboard
-    case windows
     case safari
-    case timer
-    case emoji
     case scripts
+    case timer
+    case windows
 
     var id: String { rawValue }
 
@@ -219,7 +219,7 @@ struct SettingsView: View {
             if !scripts.sources.isEmpty {
                 Section("Script Shortcuts") {
                     ForEach(scripts.sources) { source in
-                        LabeledContent("Toggle \(source.title)") {
+                        LabeledContent("Toggle \(source.displayTitle)") {
                             OptionalHotkeyRecorderView(hotkey: scriptHotkeyBinding(for: source))
                         }
                     }

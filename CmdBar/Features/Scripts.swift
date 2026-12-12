@@ -71,6 +71,10 @@ nonisolated struct ScriptSource: Identifiable, Equatable, Sendable {
     let symbolName: String
     let keywords: [String]
 
+    var displayTitle: String {
+        "Script: \(title)"
+    }
+
     var searchPlaceholder: String {
         "Search \(title)…"
     }

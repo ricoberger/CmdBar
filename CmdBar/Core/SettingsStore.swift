@@ -410,7 +410,7 @@ final class SettingsStore {
         self.windowLayoutHotkeys = Self.loadCodable([String: HotkeyCombo].self, from: defaults, forKey: Keys.windowLayoutHotkeys) ?? [:]
 
         let storedCenterW = defaults.integer(forKey: Keys.windowCenterWidthPercent)
-        self.windowCenterWidthPercent = (30...95).contains(storedCenterW) ? storedCenterW : 65
+        self.windowCenterWidthPercent = (30...95).contains(storedCenterW) ? storedCenterW : 75
 
         let storedCenterH = defaults.integer(forKey: Keys.windowCenterHeightPercent)
         self.windowCenterHeightPercent = (30...95).contains(storedCenterH) ? storedCenterH : 75
@@ -424,7 +424,7 @@ final class SettingsStore {
         if defaults.object(forKey: Keys.autoPasteOnSelect) != nil {
             self.autoPasteOnSelect = defaults.bool(forKey: Keys.autoPasteOnSelect)
         } else {
-            self.autoPasteOnSelect = false
+            self.autoPasteOnSelect = true
         }
     }
 

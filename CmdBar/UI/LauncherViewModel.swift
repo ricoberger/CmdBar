@@ -111,7 +111,7 @@ final class LauncherViewModel {
             return safariSub.title
         }
         if let script = activeScriptSource {
-            return script.title
+            return script.displayTitle
         }
         if activeRootCommand == .windows && windowSwitcherOnly {
             return "Window: Switch"
@@ -1134,11 +1134,15 @@ final class LauncherViewModel {
 
         // 6. Custom Scripts
         for source in scripts.sources {
-            if let s = FuzzyMatcher.bestScore(query: trimmed, primary: source.title, keywords: source.keywords + [source.id]) {
+            if let s = FuzzyMatcher.bestScore(
+                query: trimmed,
+                primary: source.title,
+                keywords: source.keywords + [source.id, "script", "scripts"]
+            ) {
                 scored.append(
                     SearchResult(
                         id: "script-source-\(source.id)",
-                        title: source.title,
+                        title: source.displayTitle,
                         subtitle: source.subtitle,
                         category: .script,
                         symbolName: source.symbolName,
@@ -1277,7 +1281,7 @@ final class LauncherViewModel {
             return scripts.sources.enumerated().map { idx, source in
                 SearchResult(
                     id: "script-source-\(source.id)",
-                    title: source.title,
+                    title: source.displayTitle,
                     subtitle: source.subtitle,
                     category: .script,
                     symbolName: source.symbolName,
@@ -1289,12 +1293,16 @@ final class LauncherViewModel {
         }
 
         return scripts.sources.compactMap { source in
-            guard let s = FuzzyMatcher.bestScore(query: trimmed, primary: source.title, keywords: source.keywords + [source.id]) else {
+            guard let s = FuzzyMatcher.bestScore(
+                query: trimmed,
+                primary: source.title,
+                keywords: source.keywords + [source.id, "script", "scripts"]
+            ) else {
                 return nil
             }
             return SearchResult(
                 id: "script-source-\(source.id)",
-                title: source.title,
+                title: source.displayTitle,
                 subtitle: source.subtitle,
                 category: .script,
                 symbolName: source.symbolName,
