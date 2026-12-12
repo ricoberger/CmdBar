@@ -1280,4 +1280,52 @@ struct CmdBarTests {
         reloaded.displayPreference = .mouse
         #expect(SettingsStore(defaults: defaults).displayPreference == .mouse)
     }
+
+    @Test func settingsExportImportRoundTripsAndNormalizesHomePaths() throws {
+        let srcSuite = "cmdbar.tests.export.\(UUID().uuidString)"
+        let dstSuite = "cmdbar.tests.import.\(UUID().uuidString)"
+        let srcDefaults = try #require(UserDefaults(suiteName: srcSuite))
+        let dstDefaults = try #require(UserDefaults(suiteName: dstSuite))
+        defer {
+            srcDefaults.removePersistentDomain(forName: srcSuite)
+            dstDefaults.removePersistentDomain(forName: dstSuite)
+        }
+
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let source = SettingsStore(defaults: srcDefaults)
+        source.autoPasteOnSelect = false
+        source.displayPreference = .activeWindow
+        source.windowCenterWidthPercent = 80
+        source.windowCenterHeightPercent = 70
+        source.emojiSkinTone = .medium
+        source.timerPresets = ["10m", "25m Focus"]
+        source.showTimerInMenuBar = false
+        source.clipboardRetentionDays = 14
+        source.scriptsDirectoryPath = "\(home)/.config/cmdbar/scripts"
+        source.fileSearchPaths = ["\(home)/Documents", "/tmp"]
+        source.filesHotkey = HotkeyCombo(keyCode: 3, modifiers: 2048)
+        source.scriptSourceHotkeys["inbox"] = HotkeyCombo(keyCode: 34, modifiers: 2048)
+
+        let data = try source.exportSettingsData()
+        let jsonString = try #require(String(data: data, encoding: .utf8))
+        #expect(jsonString.contains("~/.config/cmdbar/scripts"))
+        #expect(jsonString.contains("~/Documents"))
+        #expect(!jsonString.contains(home))
+
+        let destination = SettingsStore(defaults: dstDefaults)
+        try destination.importSettingsData(data)
+
+        #expect(destination.autoPasteOnSelect == false)
+        #expect(destination.displayPreference == .activeWindow)
+        #expect(destination.windowCenterWidthPercent == 80)
+        #expect(destination.windowCenterHeightPercent == 70)
+        #expect(destination.emojiSkinTone == .medium)
+        #expect(destination.timerPresets == ["10m", "25m Focus"])
+        #expect(destination.showTimerInMenuBar == false)
+        #expect(destination.clipboardRetentionDays == 14)
+        #expect(destination.scriptsDirectoryPath == "\(home)/.config/cmdbar/scripts")
+        #expect(destination.fileSearchPaths == ["\(home)/Documents", "/tmp"])
+        #expect(destination.filesHotkey == HotkeyCombo(keyCode: 3, modifiers: 2048))
+        #expect(destination.scriptSourceHotkeys["inbox"] == HotkeyCombo(keyCode: 34, modifiers: 2048))
+    }
 }

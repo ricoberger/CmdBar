@@ -2,7 +2,7 @@ import Carbon.HIToolbox
 import Foundation
 import Observation
 
-struct HotkeyCombo: Equatable, Codable, Sendable {
+nonisolated struct HotkeyCombo: Equatable, Codable, Sendable {
     var keyCode: UInt32
     var modifiers: UInt32 // Carbon modifier flags (cmdKey, optionKey, controlKey, shiftKey)
 
@@ -163,6 +163,39 @@ nonisolated enum DisplayPreference: String, CaseIterable, Identifiable, Codable,
         case .activeWindow: return "Active Window Display"
         }
     }
+}
+
+nonisolated struct SettingsSnapshot: Codable, Equatable, Sendable {
+    var hotkey: HotkeyCombo?
+    var appsHotkey: HotkeyCombo?
+    var clipboardHotkey: HotkeyCombo?
+    var windowSwitcherHotkey: HotkeyCombo?
+    var safariTabsHotkey: HotkeyCombo?
+    var safariBookmarksHotkey: HotkeyCombo?
+    var safariReadingListHotkey: HotkeyCombo?
+    var timerHotkey: HotkeyCombo?
+    var emojiHotkey: HotkeyCombo?
+    var filesHotkey: HotkeyCombo?
+    var scriptsHotkey: HotkeyCombo?
+
+    var windowLayoutHotkeys: [String: HotkeyCombo]?
+    var scriptSourceHotkeys: [String: HotkeyCombo]?
+
+    var windowCenterWidthPercent: Int?
+    var windowCenterHeightPercent: Int?
+
+    var appSearchPaths: [String]?
+    var fileSearchPaths: [String]?
+    var fileExclusions: [String]?
+    var scriptsDirectoryPath: String?
+
+    var generatorOptions: GeneratorOptions?
+    var clipboardRetentionDays: Int?
+    var showTimerInMenuBar: Bool?
+    var timerPresets: [String]?
+    var emojiSkinTone: EmojiSkinTone?
+    var autoPasteOnSelect: Bool?
+    var displayPreference: DisplayPreference?
 }
 
 @Observable
@@ -473,6 +506,110 @@ final class SettingsStore {
     func clearEmojiUsage() {
         emojiUsage = [:]
         defaults.removeObject(forKey: Keys.legacyRecentEmojis)
+    }
+
+    // MARK: - Export & Import
+
+    func makeSnapshot() -> SettingsSnapshot {
+        SettingsSnapshot(
+            hotkey: hotkey,
+            appsHotkey: appsHotkey,
+            clipboardHotkey: clipboardHotkey,
+            windowSwitcherHotkey: windowSwitcherHotkey,
+            safariTabsHotkey: safariTabsHotkey,
+            safariBookmarksHotkey: safariBookmarksHotkey,
+            safariReadingListHotkey: safariReadingListHotkey,
+            timerHotkey: timerHotkey,
+            emojiHotkey: emojiHotkey,
+            filesHotkey: filesHotkey,
+            scriptsHotkey: scriptsHotkey,
+            windowLayoutHotkeys: windowLayoutHotkeys,
+            scriptSourceHotkeys: scriptSourceHotkeys,
+            windowCenterWidthPercent: windowCenterWidthPercent,
+            windowCenterHeightPercent: windowCenterHeightPercent,
+            appSearchPaths: appSearchPaths.map(Self.abbreviateHomePath),
+            fileSearchPaths: fileSearchPaths.map(Self.abbreviateHomePath),
+            fileExclusions: fileExclusions,
+            scriptsDirectoryPath: Self.abbreviateHomePath(scriptsDirectoryPath),
+            generatorOptions: generatorOptions,
+            clipboardRetentionDays: clipboardRetentionDays,
+            showTimerInMenuBar: showTimerInMenuBar,
+            timerPresets: timerPresets,
+            emojiSkinTone: emojiSkinTone,
+            autoPasteOnSelect: autoPasteOnSelect,
+            displayPreference: displayPreference
+        )
+    }
+
+    func exportSettingsData() throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        return try encoder.encode(makeSnapshot())
+    }
+
+    func importSettingsData(_ data: Data) throws {
+        let snapshot = try JSONDecoder().decode(SettingsSnapshot.self, from: data)
+        applySnapshot(snapshot)
+    }
+
+    func applySnapshot(_ snapshot: SettingsSnapshot) {
+        if let v = snapshot.hotkey { hotkey = v }
+        appsHotkey = snapshot.appsHotkey
+        clipboardHotkey = snapshot.clipboardHotkey
+        windowSwitcherHotkey = snapshot.windowSwitcherHotkey
+        safariTabsHotkey = snapshot.safariTabsHotkey
+        safariBookmarksHotkey = snapshot.safariBookmarksHotkey
+        safariReadingListHotkey = snapshot.safariReadingListHotkey
+        timerHotkey = snapshot.timerHotkey
+        emojiHotkey = snapshot.emojiHotkey
+        filesHotkey = snapshot.filesHotkey
+        scriptsHotkey = snapshot.scriptsHotkey
+
+        if let v = snapshot.windowLayoutHotkeys { windowLayoutHotkeys = v }
+        if let v = snapshot.scriptSourceHotkeys { scriptSourceHotkeys = v }
+
+        if let v = snapshot.windowCenterWidthPercent, (30...95).contains(v) {
+            windowCenterWidthPercent = v
+        }
+        if let v = snapshot.windowCenterHeightPercent, (30...95).contains(v) {
+            windowCenterHeightPercent = v
+        }
+
+        if let v = snapshot.appSearchPaths {
+            appSearchPaths = v.map(Self.expandHomePath)
+        }
+        if let v = snapshot.fileSearchPaths {
+            fileSearchPaths = v.map(Self.expandHomePath)
+        }
+        if let v = snapshot.fileExclusions {
+            fileExclusions = v
+        }
+        if let v = snapshot.scriptsDirectoryPath, !v.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            scriptsDirectoryPath = Self.expandHomePath(v)
+        }
+
+        if let v = snapshot.generatorOptions { generatorOptions = v }
+        if let v = snapshot.clipboardRetentionDays, v > 0 { clipboardRetentionDays = v }
+        if let v = snapshot.showTimerInMenuBar { showTimerInMenuBar = v }
+        if let v = snapshot.timerPresets { timerPresets = v }
+        if let v = snapshot.emojiSkinTone { emojiSkinTone = v }
+        if let v = snapshot.autoPasteOnSelect { autoPasteOnSelect = v }
+        if let v = snapshot.displayPreference { displayPreference = v }
+    }
+
+    nonisolated static func abbreviateHomePath(_ path: String) -> String {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        if path == home {
+            return "~"
+        }
+        if path.hasPrefix(home + "/") {
+            return "~" + path.dropFirst(home.count)
+        }
+        return path
+    }
+
+    nonisolated static func expandHomePath(_ path: String) -> String {
+        (path as NSString).expandingTildeInPath
     }
 
     private func saveCodable<T: Encodable>(_ value: T, forKey key: String) {
