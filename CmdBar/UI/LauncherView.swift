@@ -5,6 +5,7 @@ struct LauncherView: View {
     @Bindable var viewModel: LauncherViewModel
     @FocusState private var isSearchFocused: Bool
     @FocusState private var isNewEventTitleFocused: Bool
+    @FocusState private var isNewNoteTitleFocused: Bool
     @FocusState private var isNewReminderTitleFocused: Bool
 
     var body: some View {
@@ -18,6 +19,8 @@ struct LauncherView: View {
                 appUninstallView(app: app)
             } else if viewModel.isCreatingCalendarEvent {
                 calendarCreateEventView
+            } else if viewModel.isCreatingNote {
+                noteCreateView
             } else if viewModel.isCreatingReminder {
                 reminderCreateView
             } else if let preview = viewModel.activeGeneratorPreview {
@@ -116,6 +119,41 @@ struct LauncherView: View {
                     }
                 } label: {
                     Text(viewModel.activeCalendarRange.title)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.primary)
+                }
+                .menuStyle(.borderlessButton)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Color.primary.opacity(0.08), in: Capsule())
+                .fixedSize()
+            } else if viewModel.activeRootCommand == .notes && !viewModel.isCreatingNote && !viewModel.noteFolders.isEmpty {
+                Menu {
+                    Button {
+                        viewModel.activeNotesFolderName = nil
+                    } label: {
+                        if viewModel.activeNotesFolderName == nil {
+                            Label("All Folders", systemImage: "checkmark")
+                        } else {
+                            Text("All Folders")
+                        }
+                    }
+
+                    Divider()
+
+                    ForEach(viewModel.noteFolders) { folder in
+                        Button {
+                            viewModel.activeNotesFolderName = folder.name
+                        } label: {
+                            if viewModel.activeNotesFolderName == folder.name {
+                                Label(folder.name, systemImage: "checkmark")
+                            } else {
+                                Text(folder.name)
+                            }
+                        }
+                    }
+                } label: {
+                    Text(viewModel.activeNotesFolderName ?? "All Folders")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(.primary)
                 }
@@ -287,6 +325,89 @@ struct LauncherView: View {
         image.unlockFocus()
         image.isTemplate = false
         return image
+    }
+
+    private func stepNoteFolderSelection(by delta: Int) {
+        let folders = viewModel.noteFolders
+        guard !folders.isEmpty else { return }
+        let currentIndex = folders.firstIndex(where: { $0.name == viewModel.newNoteFolderName }) ?? 0
+        let nextIndex = (currentIndex + delta + folders.count) % folders.count
+        viewModel.newNoteFolderName = folders[nextIndex].name
+    }
+
+    private var noteCreateView: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            calendarFormRow("Title") {
+                TextField("Note title", text: $viewModel.newNoteTitle)
+                    .textFieldStyle(.roundedBorder)
+                    .focused($isNewNoteTitleFocused)
+            }
+
+            if !viewModel.noteFolders.isEmpty {
+                calendarFormRow("Folder") {
+                    Picker("", selection: $viewModel.newNoteFolderName) {
+                        ForEach(viewModel.noteFolders) { folder in
+                            Text(folder.name).tag(folder.name)
+                        }
+                    }
+                    .labelsHidden()
+                    .focusable()
+                    .onKeyPress(.upArrow) {
+                        stepNoteFolderSelection(by: -1)
+                        return .handled
+                    }
+                    .onKeyPress(.downArrow) {
+                        stepNoteFolderSelection(by: 1)
+                        return .handled
+                    }
+                    .frame(maxWidth: 240, alignment: .leading)
+                    Spacer()
+                }
+            }
+
+            calendarFormRow("Body", alignTop: true) {
+                ZStack(alignment: .topLeading) {
+                    TextEditor(text: $viewModel.newNoteBody)
+                        .font(.system(size: 13))
+                        .scrollContentBackground(.hidden)
+                        .padding(6)
+
+                    if viewModel.newNoteBody.isEmpty {
+                        Text("Write note content (optional)")
+                            .font(.system(size: 13))
+                            .foregroundStyle(.tertiary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 8)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Color(nsColor: .textBackgroundColor).opacity(0.6))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.16), lineWidth: 1)
+                )
+            }
+
+            if let error = viewModel.newNoteErrorMessage {
+                calendarFormRow("") {
+                    Text(error)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onAppear {
+            DispatchQueue.main.async {
+                isNewNoteTitleFocused = true
+            }
+        }
     }
 
     private func stepReminderListSelection(by delta: Int) {

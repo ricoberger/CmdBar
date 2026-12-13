@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import SQLite3
 import Testing
 @testable import CmdBar
 
@@ -238,9 +239,9 @@ struct CmdBarTests {
             clipboardMonitor: clipboardMonitor
         )
 
-        // Root overview shows exactly the 14 root commands (alphabetical, Settings last)
+        // Root overview shows exactly the 15 root commands (alphabetical, Settings last)
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 14)
+        #expect(vm.results.count == 15)
         #expect(vm.results.map(\.title) == [
             "Apps",
             "Calendar",
@@ -248,6 +249,7 @@ struct CmdBarTests {
             "Emoji",
             "Files",
             "Generator",
+            "Notes",
             "Reminders",
             "Safari",
             "Scripts",
@@ -273,10 +275,10 @@ struct CmdBarTests {
         #expect(vm.results.count == 1)
         #expect(vm.results[0].category == .clipboard)
 
-        // Exiting returns to the 14 root commands
+        // Exiting returns to the 15 root commands
         vm.exitToRoot()
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 14)
+        #expect(vm.results.count == 15)
     }
 
     // MARK: - Apps Settings & Custom Search Paths
@@ -1963,5 +1965,93 @@ struct CmdBarTests {
         #expect(destSettings.remindersFilter == .today)
         #expect(destSettings.showRemindersInMenuBar == true)
         #expect(destSettings.remindersHotkey == HotkeyCombo(keyCode: 15, modifiers: 2048))
+    }
+
+    @Test @MainActor func notesSQLiteReaderHTMLAndSettingsRoundTrip() throws {
+        let tmpDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cmdbar-notes-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        let dbURL = tmpDir.appendingPathComponent("NoteStore.sqlite")
+        var db: OpaquePointer?
+        #expect(sqlite3_open(dbURL.path, &db) == SQLITE_OK)
+        defer { sqlite3_close(db) }
+
+        let setupSQL = """
+            CREATE TABLE Z_PRIMARYKEY (Z_ENT INTEGER PRIMARY KEY, Z_NAME VARCHAR);
+            INSERT INTO Z_PRIMARYKEY VALUES (12, 'ICNote'), (15, 'ICFolder');
+            CREATE TABLE ZICCLOUDSYNCINGOBJECT (
+                Z_PK INTEGER PRIMARY KEY,
+                Z_ENT INTEGER,
+                ZIDENTIFIER VARCHAR,
+                ZTITLE1 VARCHAR,
+                ZTITLE2 VARCHAR,
+                ZSNIPPET VARCHAR,
+                ZFOLDER INTEGER,
+                ZFOLDERTYPE INTEGER,
+                ZMODIFICATIONDATE1 REAL,
+                ZISPINNED INTEGER,
+                ZISPASSWORDPROTECTED INTEGER,
+                ZMARKEDFORDELETION INTEGER,
+                ZNEEDSINITIALFETCHFROMCLOUD INTEGER
+            );
+            INSERT INTO ZICCLOUDSYNCINGOBJECT (Z_PK, Z_ENT, ZIDENTIFIER, ZTITLE2, ZFOLDERTYPE, ZMARKEDFORDELETION, ZNEEDSINITIALFETCHFROMCLOUD) VALUES
+                (1, 15, 'F-NOTES', 'Notes', 0, 0, 0),
+                (2, 15, 'F-WORK', 'Work', 0, 0, 0),
+                (3, 15, 'F-TRASH', 'Recently Deleted', 1, 0, 0),
+                (4, 15, 'F-SMART', 'Smart Folder', 2, 0, 0),
+                (5, 15, 'F-GHOST', 'Old Deleted Folder', 0, 0, 1);
+            INSERT INTO ZICCLOUDSYNCINGOBJECT (Z_PK, Z_ENT, ZIDENTIFIER, ZTITLE1, ZSNIPPET, ZFOLDER, ZMODIFICATIONDATE1, ZISPINNED, ZISPASSWORDPROTECTED, ZMARKEDFORDELETION, ZNEEDSINITIALFETCHFROMCLOUD) VALUES
+                (10, 12, 'N-PINNED', 'Pinned Note', 'Important body', 2, 700000000, 1, 0, 0, 0),
+                (11, 12, 'N-RECENT', 'Recent Note', 'Latest snippet', 1, 800000000, 0, 0, 0, 0),
+                (12, 12, 'N-DELETED', 'Deleted Note', 'Gone', 1, 850000000, 0, 0, 1, 0),
+                (13, 12, 'N-TRASH', 'Trashed Note', 'In trash', 3, 860000000, 0, 0, 0, 0);
+            """
+        #expect(sqlite3_exec(db, setupSQL, nil, nil, nil) == SQLITE_OK)
+
+        let manager = NotesManager(databasePath: dbURL.path)
+        let loaded = manager.loadNotesAndFolders()
+        guard case .success(let notes, let folders) = loaded else {
+            Issue.record("Expected NotesManager.loadNotesAndFolders to succeed")
+            return
+        }
+
+        // Excludes Recently Deleted folder and deleted/trashed notes; pinned sorts first
+        #expect(folders.map(\.name) == ["Notes", "Work"])
+        #expect(notes.map(\.identifier) == ["N-PINNED", "N-RECENT"])
+        #expect(notes[0].isPinned == true)
+        #expect(notes[0].folderName == "Work")
+
+        // Deep link URL
+        #expect(
+            NotesManager.noteURL(identifier: "N-PINNED")?.absoluteString
+                == "applenotes://showNote?identifier=N-PINNED"
+        )
+
+        // HTML body escaping & basic Markdown formatting
+        let html = NotesManager.buildHTMLBody(
+            title: "A & B <1>",
+            body: "## Tasks\n- **Bold** & *italic* `code`\nLine \"2\""
+        )
+        #expect(
+            html == "<div><h1>A &amp; B &lt;1&gt;</h1></div><div><br></div><div><h2>Tasks</h2></div><ul><li><b>Bold</b> &amp; <i>italic</i> <tt>code</tt></li></ul><div>Line &quot;2&quot;</div>"
+        )
+
+        // Settings JSON round-trip
+        let suiteName = "cmdbar.tests.notes.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        settings.notesHotkey = HotkeyCombo(keyCode: 45, modifiers: 2048)
+        let exported = try settings.exportSettingsData()
+
+        let destSuite = "cmdbar.tests.notes.import.\(UUID().uuidString)"
+        let destDefaults = try #require(UserDefaults(suiteName: destSuite))
+        defer { destDefaults.removePersistentDomain(forName: destSuite) }
+        let destSettings = SettingsStore(defaults: destDefaults)
+        try destSettings.importSettingsData(exported)
+        #expect(destSettings.notesHotkey == HotkeyCombo(keyCode: 45, modifiers: 2048))
     }
 }

@@ -33,6 +33,11 @@ dependencies.
   Lorem Ipsum (by word count) generator (`SecRandomCopyBytes` with rejection
   sampling), configurable default lengths/word count and character sets, inline
   numeric length/word-count override, and `⌘R` regeneration
+- **Notes**: Search Apple Notes via read-only `SQLite3` (`NoteStore.sqlite`,
+  requires Full Disk Access) with an inline folder dropdown (`⇥` / `⇧⇥` to cycle
+  folders), `↩` Open in Notes (`applenotes://`), `⌘N` to create a new note
+  in-panel via AppleScript, and an optional direct toggle shortcut in
+  **Settings → Notes**
 - **Reminders**: View, complete, delete, and create Apple Reminders via
   `EventKit` with an inline filter dropdown in the search bar (**All**,
   **Today**, **Scheduled**, **Completed**; press `⇥` / `⇧⇥` to cycle filters),

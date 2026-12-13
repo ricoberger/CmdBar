@@ -67,6 +67,7 @@ final class LauncherViewModel {
     let updateCheckService: UpdateCheckService
     let timerManager: TimerManager
     let calendarManager: CalendarManager
+    let notesManager: NotesManager
     let remindersManager: RemindersManager
 
     private(set) var calendarEvents: [CalendarEventItem] = []
@@ -93,6 +94,21 @@ final class LauncherViewModel {
     private(set) var reminderListOptions: [ReminderListOption] = []
     private(set) var isLoadingReminders: Bool = false
     private(set) var isCreatingReminder: Bool = false
+
+    private(set) var notes: [NoteItem] = []
+    private(set) var noteFolders: [NoteFolderOption] = []
+    private(set) var isCreatingNote: Bool = false
+    var activeNotesFolderName: String? = nil {
+        didSet {
+            guard activeNotesFolderName != oldValue, activeRootCommand == .notes else { return }
+            selectedIndex = 0
+            rebuildResults()
+        }
+    }
+    var newNoteTitle: String = ""
+    var newNoteFolderName: String = ""
+    var newNoteBody: String = ""
+    var newNoteErrorMessage: String?
     var activeRemindersFilter: ReminderFilter = .all {
         didSet {
             guard activeRemindersFilter != oldValue, activeRootCommand == .reminders else { return }
@@ -137,6 +153,7 @@ final class LauncherViewModel {
         updateCheckService: UpdateCheckService = UpdateCheckService(),
         timerManager: TimerManager = TimerManager(enableNotifications: false),
         calendarManager: CalendarManager = CalendarManager(),
+        notesManager: NotesManager = NotesManager(),
         remindersManager: RemindersManager = RemindersManager()
     ) {
         self.settings = settings
@@ -149,6 +166,7 @@ final class LauncherViewModel {
         self.updateCheckService = updateCheckService
         self.timerManager = timerManager
         self.calendarManager = calendarManager
+        self.notesManager = notesManager
         self.remindersManager = remindersManager
         self.activeCalendarRange = settings.calendarRange
         self.activeRemindersFilter = settings.remindersFilter
@@ -163,6 +181,7 @@ final class LauncherViewModel {
             || activeScriptSource != nil
             || uninstallingApp != nil
             || isCreatingCalendarEvent
+            || isCreatingNote
             || isCreatingReminder
     }
 
@@ -170,6 +189,7 @@ final class LauncherViewModel {
         activeGeneratorSubcommand?.acceptsLength == false
             || uninstallingApp != nil
             || isCreatingCalendarEvent
+            || isCreatingNote
             || isCreatingReminder
     }
 
@@ -187,6 +207,9 @@ final class LauncherViewModel {
         }
         if isCreatingCalendarEvent {
             return "New Event"
+        }
+        if isCreatingNote {
+            return "New Note"
         }
         if isCreatingReminder {
             return "New Reminder"
@@ -236,6 +259,12 @@ final class LauncherViewModel {
             return hints
         }
 
+        if isCreatingNote {
+            hints.append(FooterShortcutHint(key: "⌘↩", label: "Create"))
+            hints.append(FooterShortcutHint(key: "⎋", label: "Cancel"))
+            return hints
+        }
+
         if isCreatingReminder {
             hints.append(FooterShortcutHint(key: "⌘↩", label: "Create"))
             hints.append(FooterShortcutHint(key: "⎋", label: "Cancel"))
@@ -278,6 +307,8 @@ final class LauncherViewModel {
                 if event.meetingURL != nil {
                     hints.append(FooterShortcutHint(key: "⌘↩", label: "Join"))
                 }
+            case .note:
+                hints.append(FooterShortcutHint(key: "↩", label: "Open"))
             case .reminder(let item):
                 hints.append(FooterShortcutHint(key: "↩", label: "Open"))
                 hints.append(FooterShortcutHint(key: "⌘↩", label: item.isCompleted ? "Uncomplete" : "Complete"))
@@ -332,6 +363,10 @@ final class LauncherViewModel {
             hints.append(FooterShortcutHint(key: "⌘N", label: "New"))
         }
 
+        if activeRootCommand == .notes && !isCreatingNote {
+            hints.append(FooterShortcutHint(key: "⌘N", label: "New"))
+        }
+
         if activeRootCommand == .reminders && !isCreatingReminder && remindersManager.accessState == .authorized {
             hints.append(FooterShortcutHint(key: "⌘N", label: "New"))
         }
@@ -346,6 +381,9 @@ final class LauncherViewModel {
         }
         if isCreatingCalendarEvent {
             return "Create a new calendar event"
+        }
+        if isCreatingNote {
+            return "Create a new note"
         }
         if isCreatingReminder {
             return "Create a new reminder"
@@ -408,6 +446,8 @@ final class LauncherViewModel {
         self.isLoadingScript = false
         self.isCreatingCalendarEvent = false
         self.newEventErrorMessage = nil
+        self.isCreatingNote = false
+        self.newNoteErrorMessage = nil
         self.isCreatingReminder = false
         self.newReminderErrorMessage = nil
         self.remindersTask?.cancel()
@@ -444,6 +484,9 @@ final class LauncherViewModel {
         } else if self.activeRootCommand == .calendar {
             activeCalendarRange = settings.calendarRange
             loadCalendarData()
+        } else if self.activeRootCommand == .notes {
+            activeNotesFolderName = nil
+            loadNotesData()
         } else if self.activeRootCommand == .reminders {
             activeRemindersFilter = settings.remindersFilter
             loadRemindersData()
@@ -491,6 +534,9 @@ final class LauncherViewModel {
         } else if command == .calendar {
             activeCalendarRange = settings.calendarRange
             loadCalendarData()
+        } else if command == .notes {
+            activeNotesFolderName = nil
+            loadNotesData()
         } else if command == .reminders {
             activeRemindersFilter = settings.remindersFilter
             loadRemindersData()
@@ -887,6 +933,81 @@ final class LauncherViewModel {
         }
     }
 
+    func cycleNotesFolder(by delta: Int) {
+        guard activeRootCommand == .notes && !isCreatingNote, !noteFolders.isEmpty else { return }
+        let choices: [String?] = [nil] + noteFolders.map(\.name)
+        let currentIndex = choices.firstIndex(of: activeNotesFolderName) ?? 0
+        let nextIndex = (currentIndex + delta + choices.count) % choices.count
+        activeNotesFolderName = choices[nextIndex]
+    }
+
+    func loadNotesData() {
+        switch notesManager.loadNotesAndFolders() {
+        case .success(let loadedNotes, let loadedFolders):
+            notes = loadedNotes
+            noteFolders = loadedFolders
+            emptyStateMessage = nil
+            emptyStateActionTitle = nil
+            emptyStateAction = nil
+
+        case .permissionDenied:
+            notes = []
+            noteFolders = []
+            emptyStateMessage = "Full Disk Access is required to search Apple Notes."
+            emptyStateActionTitle = "Open Full Disk Access Settings"
+            emptyStateAction = {
+                Safari.openFullDiskAccessSettings()
+            }
+
+        case .failure(let message):
+            notes = []
+            noteFolders = []
+            emptyStateMessage = message
+            emptyStateActionTitle = nil
+            emptyStateAction = nil
+        }
+    }
+
+    func beginCreateNote() {
+        guard activeRootCommand == .notes else { return }
+        newNoteTitle = ""
+        newNoteFolderName = activeNotesFolderName
+            ?? noteFolders.first(where: { $0.name == "Notes" })?.name
+            ?? noteFolders.first?.name
+            ?? ""
+        newNoteBody = ""
+        newNoteErrorMessage = nil
+        isCreatingNote = true
+        statusMessage = nil
+    }
+
+    func saveNewNote() {
+        guard isCreatingNote else { return }
+        do {
+            try notesManager.createNote(
+                title: newNoteTitle,
+                body: newNoteBody,
+                folderName: newNoteFolderName.isEmpty ? nil : newNoteFolderName
+            )
+            let createdTitle = newNoteTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+            isCreatingNote = false
+            newNoteErrorMessage = nil
+            selectedIndex = 0
+            statusMessage = "Created \"\(createdTitle)\""
+            loadNotesData()
+            rebuildResults()
+            // Notes.app flushes SQLite WAL shortly after AppleScript returns
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                guard let self, self.activeRootCommand == .notes, !self.isCreatingNote else { return }
+                self.loadNotesData()
+                self.rebuildResults()
+            }
+        } catch {
+            newNoteErrorMessage = error.localizedDescription
+        }
+    }
+
     func cycleRemindersFilter(by delta: Int) {
         guard activeRootCommand == .reminders && !isCreatingReminder else { return }
         let all = ReminderFilter.allCases
@@ -1006,6 +1127,14 @@ final class LauncherViewModel {
             isCreatingCalendarEvent = false
             newEventErrorMessage = nil
             loadCalendarData()
+            rebuildResults()
+            return
+        }
+
+        if isCreatingNote {
+            isCreatingNote = false
+            newNoteErrorMessage = nil
+            loadNotesData()
             rebuildResults()
             return
         }
@@ -1133,6 +1262,8 @@ final class LauncherViewModel {
         audioDevices = []
         isCreatingCalendarEvent = false
         newEventErrorMessage = nil
+        isCreatingNote = false
+        newNoteErrorMessage = nil
         isCreatingReminder = false
         newReminderErrorMessage = nil
         remindersTask?.cancel()
@@ -1381,6 +1512,10 @@ final class LauncherViewModel {
             } else {
                 CalendarManager.openInCalendar(event: event)
             }
+
+        case .note(let note):
+            onDismiss?()
+            NotesManager.openInNotes(note: note)
 
         case .reminder(let item):
             if copyOnly {
@@ -1849,6 +1984,8 @@ final class LauncherViewModel {
             return buildAppsResults(query: trimmed)
         case .calendar:
             return buildCalendarResults(query: trimmed)
+        case .notes:
+            return buildNotesResults(query: trimmed)
         case .reminders:
             return buildRemindersResults(query: trimmed)
         case .files:
@@ -2424,6 +2561,69 @@ final class LauncherViewModel {
 
     private func buildFilesResults(query trimmed: String) -> [SearchResult] {
         mapFileMatches(Files.search(indexData: files.indexData, query: trimmed, limit: 50))
+    }
+
+    private func buildNotesResults(query trimmed: String) -> [SearchResult] {
+        if emptyStateActionTitle != nil {
+            return []
+        }
+
+        let filtered = activeNotesFolderName.map { folder in
+            notes.filter { $0.folderName == folder }
+        } ?? notes
+
+        if filtered.isEmpty {
+            if let folder = activeNotesFolderName {
+                emptyStateMessage = "No notes in \"\(folder)\"."
+            } else {
+                emptyStateMessage = "No notes found."
+            }
+            return []
+        }
+
+        let now = Date()
+        if trimmed.isEmpty {
+            return filtered.enumerated().map { idx, note in
+                SearchResult(
+                    id: "note-\(note.id)",
+                    title: note.title,
+                    subtitle: note.formattedSubtitle(relativeTo: now),
+                    category: .notes,
+                    symbolName: note.isLocked ? "lock" : (note.isPinned ? "pin" : "note.text"),
+                    badge: note.folderName,
+                    appIcon: nil,
+                    kind: .note(note),
+                    score: 10_000 - idx
+                )
+            }
+        }
+
+        var scored: [SearchResult] = []
+        for note in filtered {
+            if let s = FuzzyMatcher.bestScore(
+                query: trimmed,
+                primary: note.title,
+                keywords: note.searchKeywords
+            ) {
+                scored.append(
+                    SearchResult(
+                        id: "note-\(note.id)",
+                        title: note.title,
+                        subtitle: note.formattedSubtitle(relativeTo: now),
+                        category: .notes,
+                        symbolName: note.isLocked ? "lock" : (note.isPinned ? "pin" : "note.text"),
+                        badge: note.folderName,
+                        appIcon: nil,
+                        kind: .note(note),
+                        score: s
+                    )
+                )
+            }
+        }
+        return scored.sorted { lhs, rhs in
+            if lhs.score != rhs.score { return lhs.score > rhs.score }
+            return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+        }
     }
 
     private func buildRemindersResults(query trimmed: String) -> [SearchResult] {
