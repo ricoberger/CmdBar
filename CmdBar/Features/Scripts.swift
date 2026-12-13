@@ -122,22 +122,107 @@ nonisolated struct ScriptItem: Identifiable, Equatable, Sendable {
     }
 }
 
+nonisolated enum ScriptFormFieldType: String, Codable, Equatable, Sendable {
+    case text
+    case textarea
+    case select
+    case toggle
+    case datetime
+}
+
+nonisolated struct ScriptFormOption: Identifiable, Codable, Equatable, Sendable {
+    let id: String
+    let title: String
+
+    init(id: String, title: String) {
+        self.id = id
+        self.title = title
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let rawID = try container.decode(String.self, forKey: .id)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawTitle = try container.decodeIfPresent(String.self, forKey: .title)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        self.id = rawID
+        self.title = (rawTitle?.isEmpty == false ? rawTitle! : rawID)
+    }
+}
+
+nonisolated enum ScriptFormDefaultValue: Equatable, Sendable {
+    case string(String)
+    case bool(Bool)
+}
+
+nonisolated struct ScriptFormField: Identifiable, Equatable, Sendable {
+    let id: String
+    let label: String
+    let type: ScriptFormFieldType
+    let placeholder: String?
+    let defaultValue: ScriptFormDefaultValue?
+    let options: [ScriptFormOption]
+
+    init(
+        id: String,
+        label: String,
+        type: ScriptFormFieldType,
+        placeholder: String? = nil,
+        defaultValue: ScriptFormDefaultValue? = nil,
+        options: [ScriptFormOption] = []
+    ) {
+        self.id = id
+        self.label = label
+        self.type = type
+        self.placeholder = placeholder
+        self.defaultValue = defaultValue
+        self.options = options
+    }
+}
+
+nonisolated struct ScriptForm: Equatable, Sendable {
+    let title: String?
+    let submitLabel: String
+    let command: [String]
+    let fields: [ScriptFormField]
+
+    init(
+        title: String? = nil,
+        submitLabel: String = "Create",
+        command: [String],
+        fields: [ScriptFormField]
+    ) {
+        self.title = title
+        self.submitLabel = submitLabel
+        self.command = command
+        self.fields = fields
+    }
+}
+
+nonisolated enum ScriptFormSubmitResult: Equatable, Sendable {
+    case success
+    case failure(String)
+}
+
 nonisolated struct ScriptResponse: Equatable, Sendable {
     let items: [ScriptItem]
     let filters: [ScriptFilter]
     let filterMode: ScriptFilterMode
     let selectedFilter: String?
+    let form: ScriptForm?
 
     init(
         items: [ScriptItem],
         filters: [ScriptFilter] = [],
         filterMode: ScriptFilterMode = .client,
-        selectedFilter: String? = nil
+        selectedFilter: String? = nil,
+        form: ScriptForm? = nil
     ) {
         self.items = items
         self.filters = filters
         self.filterMode = filterMode
         self.selectedFilter = selectedFilter
+        self.form = form
     }
 }
 
@@ -196,10 +281,47 @@ private nonisolated struct RawScriptItem: Decodable {
     let secondaryAction: ScriptAction?
 }
 
+private nonisolated struct RawScriptFormField: Decodable {
+    let id: String
+    let label: String?
+    let type: ScriptFormFieldType
+    let placeholder: String?
+    let defaultValue: ScriptFormDefaultValue?
+    let options: [ScriptFormOption]?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, label, type, placeholder, defaultValue, options
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decode(String.self, forKey: .id)
+        self.label = try container.decodeIfPresent(String.self, forKey: .label)
+        self.type = try container.decode(ScriptFormFieldType.self, forKey: .type)
+        self.placeholder = try container.decodeIfPresent(String.self, forKey: .placeholder)
+        self.options = try container.decodeIfPresent([ScriptFormOption].self, forKey: .options)
+        if let boolVal = try? container.decodeIfPresent(Bool.self, forKey: .defaultValue) {
+            self.defaultValue = .bool(boolVal)
+        } else if let strVal = try? container.decodeIfPresent(String.self, forKey: .defaultValue) {
+            self.defaultValue = .string(strVal)
+        } else {
+            self.defaultValue = nil
+        }
+    }
+}
+
+private nonisolated struct RawScriptForm: Decodable {
+    let title: String?
+    let submitLabel: String?
+    let command: [String]
+    let fields: [RawScriptFormField]
+}
+
 private nonisolated struct RawScriptResponse: Decodable {
     let filters: [ScriptFilter]?
     let filterMode: ScriptFilterMode?
     let selectedFilter: String?
+    let form: RawScriptForm?
     let items: [RawScriptItem]
 }
 
@@ -247,6 +369,20 @@ final class Scripts {
             source: source,
             refresh: refresh,
             filter: filter,
+            timeout: timeout,
+            envCache: envCache
+        )
+    }
+
+    func submitForm(
+        command: [String],
+        payload: Data,
+        timeout: TimeInterval = 30
+    ) async -> ScriptFormSubmitResult {
+        let envCache = self.envCache
+        return await Self.executeFormCommand(
+            command: command,
+            payload: payload,
             timeout: timeout,
             envCache: envCache
         )
@@ -443,11 +579,60 @@ final class Scripts {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let normalizedSelected = (selectedFilter?.isEmpty == false) ? selectedFilter : nil
 
+        let form: ScriptForm?
+        if let rawForm = rawResponse.form, !rawForm.command.isEmpty {
+            var seenFieldIDs = Set<String>()
+            var fields: [ScriptFormField] = []
+            for rawField in rawForm.fields {
+                let fieldID = rawField.id.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !fieldID.isEmpty, seenFieldIDs.insert(fieldID).inserted else { continue }
+                let trimmedLabel = rawField.label?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let label = (trimmedLabel?.isEmpty == false) ? trimmedLabel! : fieldID
+                let trimmedPlaceholder = rawField.placeholder?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let placeholder = (trimmedPlaceholder?.isEmpty == false) ? trimmedPlaceholder : nil
+
+                var seenOptionIDs = Set<String>()
+                var options: [ScriptFormOption] = []
+                for opt in rawField.options ?? [] {
+                    if seenOptionIDs.insert(opt.id).inserted {
+                        options.append(opt)
+                    }
+                }
+
+                fields.append(
+                    ScriptFormField(
+                        id: fieldID,
+                        label: label,
+                        type: rawField.type,
+                        placeholder: placeholder,
+                        defaultValue: rawField.defaultValue,
+                        options: options
+                    )
+                )
+            }
+
+            if !fields.isEmpty {
+                let trimmedTitle = rawForm.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let trimmedSubmit = rawForm.submitLabel?.trimmingCharacters(in: .whitespacesAndNewlines)
+                form = ScriptForm(
+                    title: (trimmedTitle?.isEmpty == false) ? trimmedTitle : nil,
+                    submitLabel: (trimmedSubmit?.isEmpty == false) ? trimmedSubmit! : "Create",
+                    command: rawForm.command,
+                    fields: fields
+                )
+            } else {
+                form = nil
+            }
+        } else {
+            form = nil
+        }
+
         return ScriptResponse(
             items: items,
             filters: filters,
             filterMode: rawResponse.filterMode ?? .client,
-            selectedFilter: normalizedSelected
+            selectedFilter: normalizedSelected,
+            form: form
         )
     }
 
@@ -557,6 +742,109 @@ final class Scripts {
                     } catch {
                         continuation.resume(returning: .failure("Invalid JSON output: \(error.localizedDescription)"))
                     }
+                }
+            }
+        } onCancel: {
+            state.cancel()
+        }
+    }
+
+    private nonisolated static func executeFormCommand(
+        command: [String],
+        payload: Data,
+        timeout: TimeInterval,
+        envCache: ShellEnvironmentCache
+    ) async -> ScriptFormSubmitResult {
+        guard !command.isEmpty else {
+            return .failure("Form command is empty.")
+        }
+        let state = ProcessHolder()
+
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let env = envCache.resolve()
+                    let process = Process()
+                    process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+                    process.arguments = command
+                    process.environment = env
+
+                    let stdinPipe = Pipe()
+                    let stdoutPipe = Pipe()
+                    let stderrPipe = Pipe()
+                    process.standardInput = stdinPipe
+                    process.standardOutput = stdoutPipe
+                    process.standardError = stderrPipe
+
+                    guard state.setProcessIfNotCancelled(process) else {
+                        continuation.resume(returning: .failure("Cancelled"))
+                        return
+                    }
+
+                    do {
+                        try process.run()
+                    } catch {
+                        continuation.resume(returning: .failure("Failed to run form command: \(error.localizedDescription)"))
+                        return
+                    }
+
+                    let timeoutWork = DispatchWorkItem {
+                        if process.isRunning {
+                            state.markTimedOut()
+                            process.terminate()
+                        }
+                    }
+                    DispatchQueue.global(qos: .utility).asyncAfter(
+                        deadline: .now() + timeout,
+                        execute: timeoutWork
+                    )
+
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        if !payload.isEmpty {
+                            try? stdinPipe.fileHandleForWriting.write(contentsOf: payload)
+                        }
+                        try? stdinPipe.fileHandleForWriting.close()
+                    }
+
+                    let ioGroup = DispatchGroup()
+                    var stderrData = Data()
+
+                    ioGroup.enter()
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        _ = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
+                        ioGroup.leave()
+                    }
+
+                    ioGroup.enter()
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        stderrData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
+                        ioGroup.leave()
+                    }
+
+                    process.waitUntilExit()
+                    timeoutWork.cancel()
+                    ioGroup.wait()
+
+                    if state.isCancelled {
+                        continuation.resume(returning: .failure("Cancelled"))
+                        return
+                    }
+
+                    if state.didTimeOut {
+                        continuation.resume(returning: .failure("Form command timed out after \(Int(timeout))s."))
+                        return
+                    }
+
+                    let status = process.terminationStatus
+                    if status != 0 {
+                        let errText = String(data: stderrData, encoding: .utf8)?
+                            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                        let msg = errText.isEmpty ? "Command exited with status \(status)." : errText
+                        continuation.resume(returning: .failure(msg))
+                        return
+                    }
+
+                    continuation.resume(returning: .success)
                 }
             }
         } onCancel: {

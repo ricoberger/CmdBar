@@ -7,6 +7,7 @@ struct LauncherView: View {
     @FocusState private var isNewEventTitleFocused: Bool
     @FocusState private var isNewNoteTitleFocused: Bool
     @FocusState private var isNewReminderTitleFocused: Bool
+    @FocusState private var focusedScriptFormFieldID: String?
     @FocusState private var isTranslatorInputFocused: Bool
 
     var body: some View {
@@ -24,6 +25,8 @@ struct LauncherView: View {
                 noteCreateView
             } else if viewModel.isCreatingReminder {
                 reminderCreateView
+            } else if viewModel.isShowingScriptForm, let form = viewModel.scriptForm {
+                scriptFormView(form: form)
             } else if viewModel.activeRootCommand == .translator {
                 translatorView
             } else if let preview = viewModel.activeGeneratorPreview {
@@ -193,7 +196,9 @@ struct LauncherView: View {
                 .padding(.vertical, 4)
                 .background(Color.primary.opacity(0.08), in: Capsule())
                 .fixedSize()
-            } else if viewModel.activeScriptSource != nil && !viewModel.scriptFilters.isEmpty {
+            } else if viewModel.activeScriptSource != nil
+                && !viewModel.isShowingScriptForm
+                && !viewModel.scriptFilters.isEmpty {
                 Menu {
                     ForEach(viewModel.scriptFilters) { filter in
                         Button {
@@ -437,6 +442,156 @@ struct LauncherView: View {
         .onAppear {
             DispatchQueue.main.async {
                 isNewNoteTitleFocused = true
+            }
+        }
+    }
+
+    private func stepScriptSelectField(_ field: ScriptFormField, by delta: Int) {
+        let options = field.options
+        guard !options.isEmpty else { return }
+        let current = viewModel.scriptFormStringValues[field.id] ?? options[0].id
+        let currentIndex = options.firstIndex(where: { $0.id == current }) ?? 0
+        let nextIndex = (currentIndex + delta + options.count) % options.count
+        viewModel.scriptFormStringValues[field.id] = options[nextIndex].id
+    }
+
+    private func scriptFormView(form: ScriptForm) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(form.fields) { field in
+                    scriptFormFieldRow(field)
+                }
+
+                if let error = viewModel.scriptFormErrorMessage {
+                    calendarFormRow("") {
+                        Text(error)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 16)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .disabled(viewModel.isSubmittingScriptForm)
+        .onAppear {
+            DispatchQueue.main.async {
+                focusedScriptFormFieldID = form.fields.first(where: {
+                    $0.type == .text || $0.type == .textarea
+                })?.id
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func scriptFormFieldRow(_ field: ScriptFormField) -> some View {
+        switch field.type {
+        case .text:
+            calendarFormRow(field.label) {
+                TextField(
+                    field.placeholder ?? "",
+                    text: Binding(
+                        get: { viewModel.scriptFormStringValues[field.id] ?? "" },
+                        set: { viewModel.scriptFormStringValues[field.id] = $0 }
+                    )
+                )
+                .textFieldStyle(.roundedBorder)
+                .focused($focusedScriptFormFieldID, equals: field.id)
+            }
+
+        case .textarea:
+            calendarFormRow(field.label, alignTop: true) {
+                let textBinding = Binding<String>(
+                    get: { viewModel.scriptFormStringValues[field.id] ?? "" },
+                    set: { viewModel.scriptFormStringValues[field.id] = $0 }
+                )
+                ZStack(alignment: .topLeading) {
+                    TextEditor(text: textBinding)
+                        .font(.system(size: 13))
+                        .scrollContentBackground(.hidden)
+                        .padding(6)
+                        .focused($focusedScriptFormFieldID, equals: field.id)
+
+                    if let placeholder = field.placeholder, textBinding.wrappedValue.isEmpty {
+                        Text(placeholder)
+                            .font(.system(size: 13))
+                            .foregroundStyle(.tertiary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 8)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .frame(maxWidth: .infinity, minHeight: 96, maxHeight: 160)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Color(nsColor: .textBackgroundColor).opacity(0.6))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.16), lineWidth: 1)
+                )
+            }
+
+        case .select:
+            calendarFormRow(field.label) {
+                Picker(
+                    "",
+                    selection: Binding(
+                        get: { viewModel.scriptFormStringValues[field.id] ?? field.options.first?.id ?? "" },
+                        set: { viewModel.scriptFormStringValues[field.id] = $0 }
+                    )
+                ) {
+                    ForEach(field.options) { option in
+                        Text(option.title).tag(option.id)
+                    }
+                }
+                .labelsHidden()
+                .focusable()
+                .onKeyPress(.upArrow) {
+                    stepScriptSelectField(field, by: -1)
+                    return .handled
+                }
+                .onKeyPress(.downArrow) {
+                    stepScriptSelectField(field, by: 1)
+                    return .handled
+                }
+                .frame(maxWidth: 280, alignment: .leading)
+                Spacer()
+            }
+
+        case .toggle:
+            calendarFormRow(field.label) {
+                Toggle(
+                    field.placeholder ?? "",
+                    isOn: Binding(
+                        get: { viewModel.scriptFormBoolValues[field.id] ?? false },
+                        set: { viewModel.scriptFormBoolValues[field.id] = $0 }
+                    )
+                )
+                .toggleStyle(.checkbox)
+                .focusable()
+                .onKeyPress(.space) {
+                    let current = viewModel.scriptFormBoolValues[field.id] ?? false
+                    viewModel.scriptFormBoolValues[field.id] = !current
+                    return .handled
+                }
+                Spacer()
+            }
+
+        case .datetime:
+            calendarFormRow(field.label) {
+                DatePicker(
+                    "",
+                    selection: Binding(
+                        get: { viewModel.scriptFormDateValues[field.id] ?? Date() },
+                        set: { viewModel.scriptFormDateValues[field.id] = $0 }
+                    ),
+                    displayedComponents: [.date, .hourAndMinute]
+                )
+                .labelsHidden()
+                Spacer()
             }
         }
     }
