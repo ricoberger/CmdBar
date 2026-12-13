@@ -1,0 +1,449 @@
+import AppKit
+import EventKit
+import Foundation
+import Observation
+
+nonisolated enum CalendarRange: String, CaseIterable, Codable, Identifiable, Hashable, Sendable {
+    case today
+    case tomorrow
+    case next7Days
+    case next14Days
+    case next30Days
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .today: return "Today"
+        case .tomorrow: return "Tomorrow"
+        case .next7Days: return "Next 7 Days"
+        case .next14Days: return "Next 14 Days"
+        case .next30Days: return "Next 30 Days"
+        }
+    }
+
+    func dateInterval(relativeTo now: Date = Date(), calendar: Calendar = .current) -> DateInterval {
+        let startOfToday = calendar.startOfDay(for: now)
+        switch self {
+        case .today:
+            let end = calendar.date(byAdding: .day, value: 1, to: startOfToday) ?? startOfToday.addingTimeInterval(86_400)
+            return DateInterval(start: startOfToday, end: end)
+        case .tomorrow:
+            let start = calendar.date(byAdding: .day, value: 1, to: startOfToday) ?? startOfToday.addingTimeInterval(86_400)
+            let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86_400)
+            return DateInterval(start: start, end: end)
+        case .next7Days:
+            let end = calendar.date(byAdding: .day, value: 7, to: startOfToday) ?? startOfToday.addingTimeInterval(7 * 86_400)
+            return DateInterval(start: startOfToday, end: end)
+        case .next14Days:
+            let end = calendar.date(byAdding: .day, value: 14, to: startOfToday) ?? startOfToday.addingTimeInterval(14 * 86_400)
+            return DateInterval(start: startOfToday, end: end)
+        case .next30Days:
+            let end = calendar.date(byAdding: .day, value: 30, to: startOfToday) ?? startOfToday.addingTimeInterval(30 * 86_400)
+            return DateInterval(start: startOfToday, end: end)
+        }
+    }
+}
+
+nonisolated struct CalendarRGBColor: Hashable, Sendable {
+    let red: Double
+    let green: Double
+    let blue: Double
+}
+
+nonisolated struct CalendarEventItem: Identifiable, Hashable, Sendable {
+    let id: String
+    let eventIdentifier: String
+    let calendarItemIdentifier: String
+    let title: String
+    let startDate: Date
+    let endDate: Date
+    let isAllDay: Bool
+    let calendarTitle: String
+    let calendarColor: CalendarRGBColor?
+    let location: String?
+    let meetingURL: URL?
+
+    init(
+        id: String,
+        eventIdentifier: String,
+        calendarItemIdentifier: String,
+        title: String,
+        startDate: Date,
+        endDate: Date,
+        isAllDay: Bool,
+        calendarTitle: String,
+        calendarColor: CalendarRGBColor? = nil,
+        location: String?,
+        meetingURL: URL?
+    ) {
+        self.id = id
+        self.eventIdentifier = eventIdentifier
+        self.calendarItemIdentifier = calendarItemIdentifier
+        self.title = title
+        self.startDate = startDate
+        self.endDate = endDate
+        self.isAllDay = isAllDay
+        self.calendarTitle = calendarTitle
+        self.calendarColor = calendarColor
+        self.location = location
+        self.meetingURL = meetingURL
+    }
+
+    func daySectionTitle(relativeTo now: Date = Date(), calendar: Calendar = .current) -> String {
+        if calendar.isDate(startDate, inSameDayAs: now) {
+            return "Today"
+        } else if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now),
+                  calendar.isDate(startDate, inSameDayAs: tomorrow) {
+            return "Tomorrow"
+        } else {
+            let df = DateFormatter()
+            df.calendar = calendar
+            df.setLocalizedDateFormatFromTemplate("EEE, MMM d")
+            return df.string(from: startDate)
+        }
+    }
+
+    func formattedSubtitle(
+        relativeTo now: Date = Date(),
+        calendar: Calendar = .current,
+        includeDay: Bool = true
+    ) -> String {
+        let timeLabel: String
+        if isAllDay {
+            timeLabel = "All day"
+        } else {
+            let tf = DateFormatter()
+            tf.calendar = calendar
+            tf.timeStyle = .short
+            tf.dateStyle = .none
+            timeLabel = "\(tf.string(from: startDate)) – \(tf.string(from: endDate))"
+        }
+
+        var parts: [String] = []
+        if includeDay {
+            parts.append(daySectionTitle(relativeTo: now, calendar: calendar))
+        }
+        parts.append(timeLabel)
+        if let location = location?.trimmingCharacters(in: .whitespacesAndNewlines), !location.isEmpty {
+            parts.append(location)
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    func searchKeywords(relativeTo now: Date = Date(), calendar: Calendar = .current) -> [String] {
+        var terms: [String] = [calendarTitle]
+        if let location, !location.isEmpty {
+            terms.append(location)
+        }
+        if calendar.isDate(startDate, inSameDayAs: now) {
+            terms.append("today")
+        } else if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now),
+                  calendar.isDate(startDate, inSameDayAs: tomorrow) {
+            terms.append("tomorrow")
+        }
+        let weekdayFormatter = DateFormatter()
+        weekdayFormatter.calendar = calendar
+        weekdayFormatter.dateFormat = "EEEE"
+        terms.append(weekdayFormatter.string(from: startDate))
+        if meetingURL != nil {
+            terms.append("meeting")
+        }
+        return terms
+    }
+}
+
+nonisolated struct CalendarOption: Identifiable, Hashable, Sendable {
+    let id: String
+    let title: String
+    let isDefault: Bool
+    let color: CalendarRGBColor?
+}
+
+nonisolated enum CalendarAccessState: Equatable, Sendable {
+    case authorized
+    case notDetermined
+    case denied
+}
+
+enum CalendarError: LocalizedError {
+    case accessDenied
+    case emptyTitle
+    case invalidDateRange
+    case calendarNotFound
+
+    var errorDescription: String? {
+        switch self {
+        case .accessDenied: return "Calendar access is not granted."
+        case .emptyTitle: return "Please enter an event title."
+        case .invalidDateRange: return "End time must be after start time."
+        case .calendarNotFound: return "No writable calendar is available."
+        }
+    }
+}
+
+@Observable
+final class CalendarManager {
+    @ObservationIgnored private lazy var eventStore = EKEventStore()
+
+    var accessState: CalendarAccessState {
+        Self.currentAccessState()
+    }
+
+    nonisolated static func currentAccessState() -> CalendarAccessState {
+        switch EKEventStore.authorizationStatus(for: .event) {
+        case .fullAccess, .authorized:
+            return .authorized
+        case .notDetermined:
+            return .notDetermined
+        default:
+            return .denied
+        }
+    }
+
+    func requestAccess() async -> Bool {
+        if accessState == .authorized {
+            return true
+        }
+        do {
+            return try await eventStore.requestFullAccessToEvents()
+        } catch {
+            return false
+        }
+    }
+
+    func fetchEvents(range: CalendarRange, now: Date = Date()) -> [CalendarEventItem] {
+        guard accessState == .authorized else { return [] }
+        let interval = range.dateInterval(relativeTo: now)
+        let predicate = eventStore.predicateForEvents(
+            withStart: interval.start,
+            end: interval.end,
+            calendars: nil
+        )
+        let rawEvents = eventStore.events(matching: predicate)
+
+        var seenIDs: Set<String> = []
+        return rawEvents
+            .filter { event in
+                // Hide events the current user declined, matching Apple Calendar's default
+                if let attendees = event.attendees,
+                   attendees.contains(where: { $0.isCurrentUser && $0.participantStatus == .declined }) {
+                    return false
+                }
+                return true
+            }
+            .sorted { lhs, rhs in
+                if lhs.isAllDay != rhs.isAllDay,
+                   Calendar.current.isDate(lhs.startDate, inSameDayAs: rhs.startDate) {
+                    return lhs.isAllDay
+                }
+                if lhs.startDate != rhs.startDate {
+                    return lhs.startDate < rhs.startDate
+                }
+                return (lhs.title ?? "").localizedCaseInsensitiveCompare(rhs.title ?? "") == .orderedAscending
+            }
+            .compactMap { event in
+                let calendarID = event.calendar?.calendarIdentifier ?? ""
+                let eventID = event.eventIdentifier ?? UUID().uuidString
+                let start = event.startDate ?? now
+                let end = event.endDate ?? start
+                let uniqueID = "\(calendarID)-\(eventID)-\(Int(start.timeIntervalSince1970))"
+                guard seenIDs.insert(uniqueID).inserted else { return nil }
+                let calendarRGB: CalendarRGBColor? = event.calendar?.color?
+                    .usingColorSpace(.sRGB)
+                    .map { CalendarRGBColor(red: $0.redComponent, green: $0.greenComponent, blue: $0.blueComponent) }
+                return CalendarEventItem(
+                    id: uniqueID,
+                    eventIdentifier: eventID,
+                    calendarItemIdentifier: event.calendarItemIdentifier,
+                    title: (event.title?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 } ?? "Untitled Event",
+                    startDate: start,
+                    endDate: end,
+                    isAllDay: event.isAllDay,
+                    calendarTitle: event.calendar?.title ?? "Calendar",
+                    calendarColor: calendarRGB,
+                    location: event.location,
+                    meetingURL: Self.extractMeetingURL(
+                        eventURL: event.url,
+                        location: event.location,
+                        notes: event.notes
+                    )
+                )
+            }
+    }
+
+    func writableCalendars() -> [CalendarOption] {
+        guard accessState == .authorized else { return [] }
+        let defaultID = eventStore.defaultCalendarForNewEvents?.calendarIdentifier
+        return eventStore.calendars(for: .event)
+            .filter { $0.allowsContentModifications }
+            .sorted { lhs, rhs in
+                let lhsDefault = lhs.calendarIdentifier == defaultID
+                let rhsDefault = rhs.calendarIdentifier == defaultID
+                if lhsDefault != rhsDefault { return lhsDefault }
+                return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+            }
+            .map { cal in
+                let rgb: CalendarRGBColor? = cal.color?
+                    .usingColorSpace(.sRGB)
+                    .map { CalendarRGBColor(red: $0.redComponent, green: $0.greenComponent, blue: $0.blueComponent) }
+                return CalendarOption(
+                    id: cal.calendarIdentifier,
+                    title: cal.title,
+                    isDefault: cal.calendarIdentifier == defaultID,
+                    color: rgb
+                )
+            }
+    }
+
+    func createEvent(
+        title: String,
+        startDate: Date,
+        endDate: Date,
+        isAllDay: Bool,
+        calendarID: String?,
+        location: String?,
+        notes: String?
+    ) throws {
+        guard accessState == .authorized else {
+            throw CalendarError.accessDenied
+        }
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedTitle.isEmpty else {
+            throw CalendarError.emptyTitle
+        }
+        if !isAllDay && endDate <= startDate {
+            throw CalendarError.invalidDateRange
+        }
+
+        let targetCalendar: EKCalendar?
+        if let calendarID, let specific = eventStore.calendar(withIdentifier: calendarID) {
+            targetCalendar = specific
+        } else {
+            targetCalendar = eventStore.defaultCalendarForNewEvents
+                ?? eventStore.calendars(for: .event).first(where: \.allowsContentModifications)
+        }
+        guard let targetCalendar else {
+            throw CalendarError.calendarNotFound
+        }
+
+        let event = EKEvent(eventStore: eventStore)
+        event.title = trimmedTitle
+        event.isAllDay = isAllDay
+        if isAllDay {
+            let startOfDay = Calendar.current.startOfDay(for: startDate)
+            event.startDate = startOfDay
+            event.endDate = Calendar.current.date(byAdding: .day, value: 1, to: startOfDay) ?? startOfDay.addingTimeInterval(86_400)
+        } else {
+            event.startDate = startDate
+            event.endDate = endDate
+        }
+        event.calendar = targetCalendar
+        if let loc = location?.trimmingCharacters(in: .whitespacesAndNewlines), !loc.isEmpty {
+            event.location = loc
+        }
+        if let noteText = notes?.trimmingCharacters(in: .whitespacesAndNewlines), !noteText.isEmpty {
+            event.notes = noteText
+        }
+
+        try eventStore.save(event, span: .thisEvent, commit: true)
+    }
+
+    nonisolated static func menuBarEvent(
+        from todayEvents: [CalendarEventItem],
+        now: Date = Date()
+    ) -> CalendarEventItem? {
+        let timedRemaining = todayEvents.filter { !$0.isAllDay && $0.endDate > now }
+        // Prefer currently running event, otherwise the earliest upcoming timed event
+        if let running = timedRemaining.first(where: { $0.startDate <= now }) {
+            return running
+        }
+        return timedRemaining.first
+    }
+
+    nonisolated static func calendarEventURL(event: CalendarEventItem) -> URL? {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
+        let dateStamp = formatter.string(from: event.startDate)
+        guard let encodedID = event.calendarItemIdentifier.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else {
+            return nil
+        }
+        return URL(string: "ical://ekevent/\(dateStamp)/\(encodedID)?method=show&options=more")
+    }
+
+    static func openInCalendar(event: CalendarEventItem) {
+        if let url = calendarEventURL(event: event), NSWorkspace.shared.open(url) {
+            return
+        }
+        if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.iCal") {
+            let config = NSWorkspace.OpenConfiguration()
+            config.activates = true
+            NSWorkspace.shared.openApplication(at: appURL, configuration: config)
+        }
+    }
+
+    static func joinMeeting(event: CalendarEventItem) {
+        guard let url = event.meetingURL else { return }
+        NSWorkspace.shared.open(url)
+    }
+
+    static func openCalendarPrivacySettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    private nonisolated static let meetingHostSuffixes: [String] = [
+        "zoom.us",
+        "meet.google.com",
+        "teams.microsoft.com",
+        "teams.live.com",
+        "webex.com",
+        "facetime.apple.com",
+        "whereby.com",
+        "meet.jit.si",
+        "around.co",
+        "discord.gg",
+    ]
+
+    nonisolated static func extractMeetingURL(
+        eventURL: URL?,
+        location: String?,
+        notes: String?
+    ) -> URL? {
+        let candidates = [location, notes].compactMap { $0 }.flatMap(extractHTTPURLs(from:))
+        if let preferred = candidates.first(where: isMeetingHost) {
+            return preferred
+        }
+        if let eventURL, isHTTPScheme(eventURL) {
+            return eventURL
+        }
+        return nil
+    }
+
+    private nonisolated static func isHTTPScheme(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased() else { return false }
+        return scheme == "http" || scheme == "https"
+    }
+
+    private nonisolated static func isMeetingHost(_ url: URL) -> Bool {
+        guard let host = url.host?.lowercased() else { return false }
+        return meetingHostSuffixes.contains { suffix in
+            host == suffix || host.hasSuffix("." + suffix)
+        }
+    }
+
+    private nonisolated static func extractHTTPURLs(from text: String) -> [URL] {
+        guard !text.isEmpty,
+              let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+        else {
+            return []
+        }
+        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        return detector.matches(in: text, options: [], range: range)
+            .compactMap(\.url)
+            .filter(isHTTPScheme)
+    }
+}

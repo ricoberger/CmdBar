@@ -17,6 +17,7 @@ struct CmdBarApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     private var statusItem: NSStatusItem?
     private var timerMenuBar: TimerMenuBarController?
+    private var calendarMenuBar: CalendarMenuBarController?
     private var scriptMenuBar: ScriptMenuBarController?
     private var panel: FloatingPanel?
     private var settingsWindow: NSWindow?
@@ -25,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private let settings = SettingsStore()
     private let updateCheckService = UpdateCheckService()
     private let timerManager = TimerManager()
+    private let calendarManager = CalendarManager()
     private let emojiCatalog = EmojiCatalog()
     private var apps: Apps!
     private var files: Files!
@@ -50,6 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         static let openAudioOutput: UInt32 = 13
         static let openAudioInput: UInt32 = 14
         static let openWebSearch: UInt32 = 15
+        static let openCalendar: UInt32 = 16
         static let windowLayoutBase: UInt32 = 100
         static let scriptSourceBase: UInt32 = 200
     }
@@ -79,7 +82,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             clipboardStore: clipboardStore,
             clipboardMonitor: clipboardMonitor,
             updateCheckService: updateCheckService,
-            timerManager: timerManager
+            timerManager: timerManager,
+            calendarManager: calendarManager
         )
         viewModel.onDismiss = { [weak self] in
             self?.hideLauncher()
@@ -128,6 +132,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 self.files.clear()
             }
             self.timerMenuBar?.update()
+            self.calendarMenuBar?.update()
             self.scriptMenuBar?.sync()
             if self.panel?.isVisible == true {
                 if let active = self.viewModel.activeRootCommand, !self.settings.isCommandEnabled(active) {
@@ -153,6 +158,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         settings.onTimerDisplayChanged = { [weak self] in
             self?.timerMenuBar?.update()
         }
+        settings.onCalendarDisplayChanged = { [weak self] in
+            self?.calendarMenuBar?.update()
+        }
 
         updateCheckService.checkForUpdate()
     }
@@ -160,6 +168,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     func applicationWillTerminate(_ notification: Notification) {
         timerManager.stop()
         timerMenuBar?.removeStatusItem()
+        calendarMenuBar?.removeStatusItem()
         scriptMenuBar?.stopAll()
         clipboardMonitor?.stop()
         hotkeyManager?.unregisterAll()
@@ -184,6 +193,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         if settings.isCommandEnabled(.apps), let appsHotkey = settings.appsHotkey {
             hotkeyManager.register(id: HotkeyID.openApps, hotkey: appsHotkey) { [weak self] in
                 self?.toggleLauncher(rootCommand: .apps)
+            }
+        }
+
+        if settings.isCommandEnabled(.calendar), let calendarHotkey = settings.calendarHotkey {
+            hotkeyManager.register(id: HotkeyID.openCalendar, hotkey: calendarHotkey) { [weak self] in
+                self?.toggleLauncher(rootCommand: .calendar)
             }
         }
 
@@ -334,6 +349,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         timerController.update()
         self.timerMenuBar = timerController
 
+        let calendarController = CalendarMenuBarController(
+            settings: settings,
+            calendarManager: calendarManager,
+            onOpenCalendar: { [weak self] in
+                self?.showLauncher(rootCommand: .calendar)
+            }
+        )
+        calendarController.update()
+        self.calendarMenuBar = calendarController
+
         let scriptController = ScriptMenuBarController(
             scripts: scripts,
             settings: settings,
@@ -450,6 +475,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
             let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
 
+            // When creating a new calendar event, let text fields & date pickers handle
+            // normal typing/arrows/Return, while intercepting Esc and Cmd+Return.
+            if self.viewModel.isCreatingCalendarEvent {
+                switch Int(event.keyCode) {
+                case kVK_Escape:
+                    self.viewModel.navigateBack()
+                    return nil
+                case kVK_Return, kVK_ANSI_KeypadEnter where mods.contains(.command):
+                    if mods.contains(.command) {
+                        self.viewModel.saveNewCalendarEvent()
+                        return nil
+                    }
+                    return event
+                default:
+                    return event
+                }
+            }
+
             switch Int(event.keyCode) {
             case kVK_Escape:
                 if self.viewModel.isInSubView {
@@ -521,6 +564,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             case kVK_Delete where mods.contains(.command) || mods.contains(.control):
                 if self.viewModel.selectedResult?.isDeletable == true {
                     self.viewModel.deleteSelectedClipboardEntry()
+                    return nil
+                }
+                return event
+
+            case kVK_Tab where mods.isEmpty || mods == .shift:
+                if self.viewModel.activeRootCommand == .calendar && !self.viewModel.isCreatingCalendarEvent {
+                    self.viewModel.cycleCalendarRange(by: mods == .shift ? -1 : 1)
+                    return nil
+                }
+                return event
+
+            case kVK_ANSI_N where mods == .command:
+                if self.viewModel.activeRootCommand == .calendar && !self.viewModel.isCreatingCalendarEvent {
+                    self.viewModel.beginCreateCalendarEvent()
                     return nil
                 }
                 return event

@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 private enum SettingsSection: String, CaseIterable, Identifiable {
     case general
     case apps
+    case calendar
     case clipboard
     case emoji
     case files
@@ -23,6 +24,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         switch self {
         case .general: return "General"
         case .apps: return "Apps"
+        case .calendar: return "Calendar"
         case .files: return "Files"
         case .generator: return "Generator"
         case .clipboard: return "Clipboard"
@@ -40,6 +42,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         switch self {
         case .general: return "gearshape"
         case .apps: return "square.grid.2x2"
+        case .calendar: return "calendar"
         case .files: return "folder"
         case .generator: return "key"
         case .clipboard: return "clipboard"
@@ -57,6 +60,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         switch self {
         case .general: return ["general", "hotkey", "shortcut", "launch", "login", "startup", "update", "version", "accessibility", "full disk access", "permissions", "paste", "auto-paste", "display", "screen", "monitor", "export", "import", "backup"]
         case .apps: return ["app", "apps", "applications", "index", "refresh", "paths", "folders", "shortcut", "hotkey"]
+        case .calendar: return ["calendar", "events", "meetings", "schedule", "range", "today", "shortcut", "hotkey"]
         case .files: return ["files", "file", "folder", "folders", "find", "fzf", "fd", "paths", "exclude", "exclusions", "index", "refresh", "shortcut", "hotkey"]
         case .generator: return ["generator", "generate", "random", "string", "password", "hex", "pin", "lorem", "ipsum", "words", "lowercase", "uppercase", "digits", "symbols", "ambiguous", "length"]
         case .clipboard: return ["clipboard", "history", "retention", "database", "clear", "days", "shortcut", "hotkey"]
@@ -88,6 +92,7 @@ struct SettingsView: View {
     @State private var launchAtLogin: Bool = SMAppService.mainApp.status == .enabled
     @State private var accessibilityGranted: Bool = Windows.isAccessibilityTrusted()
     @State private var fullDiskAccessGranted: Bool = Safari.hasFullDiskAccessForBookmarks()
+    @State private var calendarAccessState: CalendarAccessState = CalendarManager.currentAccessState()
     @State private var backupStatusMessage: String?
     @State private var backupStatusIsError: Bool = false
 
@@ -143,6 +148,8 @@ struct SettingsView: View {
             generalPane
         case .apps:
             appsPane
+        case .calendar:
+            calendarPane
         case .files:
             filesPane
         case .generator:
@@ -188,6 +195,24 @@ struct SettingsView: View {
             .disabled(!settings.isCommandEnabled(command))
         }
         .formStyle(.grouped)
+    }
+
+    private var calendarPane: some View {
+        commandSettingsForm(.calendar) {
+            Section {
+                LabeledContent("Toggle Calendar") {
+                    OptionalHotkeyRecorderView(hotkey: $settings.calendarHotkey)
+                }
+
+                Picker("Default Range", selection: $settings.calendarRange) {
+                    ForEach(CalendarRange.allCases) { range in
+                        Text(range.title).tag(range)
+                    }
+                }
+
+                Toggle("Show in menu bar", isOn: $settings.showCalendarInMenuBar)
+            }
+        }
     }
 
     private var emojiPane: some View {
@@ -858,6 +883,31 @@ struct SettingsView: View {
                         }
                         Button("Recheck") {
                             fullDiskAccessGranted = Safari.hasFullDiskAccessForBookmarks()
+                        }
+                    }
+                }
+
+                LabeledContent("Calendar") {
+                    HStack(spacing: 8) {
+                        let granted = calendarAccessState == .authorized
+                        Image(systemName: granted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                            .foregroundStyle(granted ? .green : .orange)
+                        Text(granted ? "Granted" : "Not Granted")
+                            .foregroundStyle(granted ? .secondary : .primary)
+                        if calendarAccessState == .notDetermined {
+                            Button("Request Access") {
+                                Task {
+                                    _ = await CalendarManager().requestAccess()
+                                    calendarAccessState = CalendarManager.currentAccessState()
+                                }
+                            }
+                        } else {
+                            Button("Open Settings") {
+                                CalendarManager.openCalendarPrivacySettings()
+                            }
+                        }
+                        Button("Recheck") {
+                            calendarAccessState = CalendarManager.currentAccessState()
                         }
                     }
                 }

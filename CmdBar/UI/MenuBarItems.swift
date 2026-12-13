@@ -1,4 +1,5 @@
 import AppKit
+import EventKit
 import Foundation
 import SwiftUI
 
@@ -472,6 +473,246 @@ private struct ScriptMenuItemRowView: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(isHovered ? Color.primary.opacity(0.10) : .clear)
+                .padding(.horizontal, 5)
+        )
+        .contentShape(Rectangle())
+        .onTapGesture {
+            let useSecondary = NSEvent.modifierFlags.contains(.command)
+            onSelect(useSecondary)
+        }
+        .onHover { hovering in
+            isHovered = hovering
+        }
+    }
+}
+
+// MARK: - Calendar Menu Bar Item
+
+final class CalendarMenuBarController: NSObject, NSMenuDelegate {
+    private static let menuRowWidth: CGFloat = 320
+    private static let menuRowHeight: CGFloat = 44
+
+    private var statusItem: NSStatusItem?
+    private let menu = NSMenu()
+    private let settings: SettingsStore
+    private let calendarManager: CalendarManager
+    private let onOpenCalendar: () -> Void
+    private var refreshTimer: Timer?
+    private var eventStoreObserver: NSObjectProtocol?
+
+    init(
+        settings: SettingsStore,
+        calendarManager: CalendarManager,
+        onOpenCalendar: @escaping () -> Void
+    ) {
+        self.settings = settings
+        self.calendarManager = calendarManager
+        self.onOpenCalendar = onOpenCalendar
+        super.init()
+        menu.delegate = self
+    }
+
+    func update() {
+        guard settings.isCommandEnabled(.calendar),
+              settings.showCalendarInMenuBar
+        else {
+            removeStatusItem()
+            return
+        }
+
+        ensureObservers()
+        let item = ensureStatusItem()
+        guard let button = item.button else { return }
+
+        let now = Date()
+        let todayEvents = calendarManager.fetchEvents(range: .today, now: now)
+
+        let config = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium, scale: .medium)
+        let image = NSImage(systemSymbolName: "calendar", accessibilityDescription: "Calendar")?
+            .withSymbolConfiguration(config)
+        image?.isTemplate = true
+        button.image = image
+        button.imagePosition = .imageOnly
+        button.attributedTitle = NSAttributedString(string: "")
+        item.length = NSStatusItem.squareLength
+
+        if let nextEvent = CalendarManager.menuBarEvent(from: todayEvents, now: now) {
+            button.toolTip = "\(nextEvent.title) — \(nextEvent.formattedSubtitle(relativeTo: now, includeDay: false))"
+        } else {
+            button.toolTip = "Calendar"
+        }
+    }
+
+    func removeStatusItem() {
+        refreshTimer?.invalidate()
+        refreshTimer = nil
+        if let eventStoreObserver {
+            NotificationCenter.default.removeObserver(eventStoreObserver)
+            self.eventStoreObserver = nil
+        }
+        if let statusItem {
+            NSStatusBar.system.removeStatusItem(statusItem)
+            self.statusItem = nil
+        }
+    }
+
+    private func ensureStatusItem() -> NSStatusItem {
+        if let statusItem {
+            return statusItem
+        }
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.menu = menu
+        self.statusItem = item
+        return item
+    }
+
+    private func ensureObservers() {
+        if refreshTimer == nil {
+            refreshTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+                Task { @MainActor in
+                    self?.update()
+                }
+            }
+        }
+        if eventStoreObserver == nil {
+            eventStoreObserver = NotificationCenter.default.addObserver(
+                forName: .EKEventStoreChanged,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor in
+                    self?.update()
+                }
+            }
+        }
+    }
+
+    // MARK: - NSMenuDelegate
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+
+        let now = Date()
+        if calendarManager.accessState != .authorized {
+            let item = NSMenuItem(
+                title: "Calendar access not granted",
+                action: nil,
+                keyEquivalent: ""
+            )
+            item.isEnabled = false
+            menu.addItem(item)
+        } else {
+            let events = calendarManager.fetchEvents(range: settings.calendarRange, now: now)
+            if events.isEmpty {
+                let item = NSMenuItem(
+                    title: "No events for \(settings.calendarRange.title.lowercased())",
+                    action: nil,
+                    keyEquivalent: ""
+                )
+                item.isEnabled = false
+                menu.addItem(item)
+            } else {
+                var lastDayHeader: String?
+                for event in events.prefix(25) {
+                    let dayHeader = event.daySectionTitle(relativeTo: now)
+                    if dayHeader != lastDayHeader {
+                        if lastDayHeader != nil {
+                            menu.addItem(.separator())
+                        }
+                        let headerItem = NSMenuItem(title: dayHeader, action: nil, keyEquivalent: "")
+                        headerItem.isEnabled = false
+                        menu.addItem(headerItem)
+                        lastDayHeader = dayHeader
+                    }
+                    menu.addItem(makeEventMenuItem(for: event, now: now))
+                }
+            }
+        }
+
+        menu.addItem(.separator())
+
+        let openItem = NSMenuItem(
+            title: "Open in CmdBar…",
+            action: #selector(handleOpenInCmdBar),
+            keyEquivalent: ""
+        )
+        openItem.target = self
+        menu.addItem(openItem)
+    }
+
+    private func makeEventMenuItem(for event: CalendarEventItem, now: Date) -> NSMenuItem {
+        let menuItem = NSMenuItem()
+        let hostingView = NSHostingView(
+            rootView: CalendarMenuItemRowView(
+                event: event,
+                now: now,
+                onSelect: { [weak self] useSecondary in
+                    guard let self else { return }
+                    self.menu.cancelTracking()
+                    if useSecondary && event.meetingURL != nil {
+                        CalendarManager.joinMeeting(event: event)
+                    } else {
+                        CalendarManager.openInCalendar(event: event)
+                    }
+                }
+            )
+        )
+        hostingView.frame = NSRect(x: 0, y: 0, width: Self.menuRowWidth, height: Self.menuRowHeight)
+        menuItem.view = hostingView
+        return menuItem
+    }
+
+    @objc private func handleOpenInCmdBar() {
+        onOpenCalendar()
+    }
+}
+
+private struct CalendarMenuItemRowView: View {
+    let event: CalendarEventItem
+    let now: Date
+    let onSelect: (Bool) -> Void
+
+    @State private var isHovered = false
+
+    private var subtitleText: String {
+        "\(event.formattedSubtitle(relativeTo: now, includeDay: false)) · \(event.calendarTitle)"
+    }
+
+    private var iconColor: Color {
+        if let rgb = event.calendarColor {
+            return Color(red: rgb.red, green: rgb.green, blue: rgb.blue)
+        }
+        return .secondary
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: event.meetingURL != nil ? "video" : "calendar")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(iconColor)
+                .frame(width: 22, height: 22)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(event.title)
+                    .font(.system(size: 13, weight: .regular))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+
+                Text(subtitleText)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
             }
 
             Spacer(minLength: 0)

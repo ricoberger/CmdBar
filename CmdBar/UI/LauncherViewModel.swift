@@ -66,6 +66,19 @@ final class LauncherViewModel {
     let clipboardMonitor: ClipboardMonitor
     let updateCheckService: UpdateCheckService
     let timerManager: TimerManager
+    let calendarManager: CalendarManager
+
+    private(set) var calendarEvents: [CalendarEventItem] = []
+    private(set) var calendarOptions: [CalendarOption] = []
+    private(set) var isCreatingCalendarEvent: Bool = false
+    var newEventTitle: String = ""
+    var newEventIsAllDay: Bool = false
+    var newEventStartDate: Date = Date()
+    var newEventEndDate: Date = Date().addingTimeInterval(3600)
+    var newEventCalendarID: String = ""
+    var newEventLocation: String = ""
+    var newEventNotes: String = ""
+    var newEventErrorMessage: String?
 
     private(set) var previousApp: NSRunningApplication?
     private var openWindows: [OpenWindowItem] = []
@@ -91,7 +104,8 @@ final class LauncherViewModel {
         clipboardStore: ClipboardStore,
         clipboardMonitor: ClipboardMonitor,
         updateCheckService: UpdateCheckService = UpdateCheckService(),
-        timerManager: TimerManager = TimerManager(enableNotifications: false)
+        timerManager: TimerManager = TimerManager(enableNotifications: false),
+        calendarManager: CalendarManager = CalendarManager()
     ) {
         self.settings = settings
         self.apps = apps
@@ -102,6 +116,7 @@ final class LauncherViewModel {
         self.clipboardMonitor = clipboardMonitor
         self.updateCheckService = updateCheckService
         self.timerManager = timerManager
+        self.calendarManager = calendarManager
         rebuildResults()
     }
 
@@ -112,10 +127,26 @@ final class LauncherViewModel {
             || activeSystemAudioDirection != nil
             || activeScriptSource != nil
             || uninstallingApp != nil
+            || isCreatingCalendarEvent
     }
 
     var isSearchInputDisabled: Bool {
-        activeGeneratorSubcommand?.acceptsLength == false || uninstallingApp != nil
+        activeGeneratorSubcommand?.acceptsLength == false
+            || uninstallingApp != nil
+            || isCreatingCalendarEvent
+    }
+
+    var activeCalendarRange: CalendarRange {
+        get { settings.calendarRange }
+        set {
+            guard settings.calendarRange != newValue else { return }
+            settings.calendarRange = newValue
+            if activeRootCommand == .calendar {
+                loadCalendarData()
+                selectedIndex = 0
+                rebuildResults()
+            }
+        }
     }
 
     var uninstallSelectedCount: Int {
@@ -129,6 +160,9 @@ final class LauncherViewModel {
     var breadcrumbTitle: String? {
         if let app = uninstallingApp {
             return "Uninstall: \(app.name)"
+        }
+        if isCreatingCalendarEvent {
+            return "New Event"
         }
         if let sub = activeGeneratorSubcommand {
             return sub.title
@@ -169,6 +203,12 @@ final class LauncherViewModel {
             return hints
         }
 
+        if isCreatingCalendarEvent {
+            hints.append(FooterShortcutHint(key: "⌘↩", label: "Create Event"))
+            hints.append(FooterShortcutHint(key: "⎋", label: "Cancel"))
+            return hints
+        }
+
         if let selected = selectedResult {
             switch selected.kind {
             case .rootCommand, .generatorSubcommand, .windowSwitcher, .safariSubcommand, .scriptSource:
@@ -199,6 +239,11 @@ final class LauncherViewModel {
                 hints.append(FooterShortcutHint(key: "↩", label: "Open"))
                 if app.isUninstallable {
                     hints.append(FooterShortcutHint(key: "⌘⌫", label: "Uninstall"))
+                }
+            case .calendarEvent(let event):
+                hints.append(FooterShortcutHint(key: "↩", label: "Open in Calendar"))
+                if event.meetingURL != nil {
+                    hints.append(FooterShortcutHint(key: "⌘↩", label: "Join Meeting"))
                 }
             case .safariBookmark, .safariReadingListItem, .updateAvailable:
                 hints.append(FooterShortcutHint(key: "↩", label: "Open"))
@@ -246,6 +291,10 @@ final class LauncherViewModel {
             hints.append(FooterShortcutHint(key: "⌘R", label: "Refresh"))
         }
 
+        if activeRootCommand == .calendar && !isCreatingCalendarEvent && calendarManager.accessState == .authorized {
+            hints.append(FooterShortcutHint(key: "⌘N", label: "New Event"))
+        }
+
         hints.append(FooterShortcutHint(key: "⎋", label: isInSubView ? "Back" : "Close"))
         return hints
     }
@@ -253,6 +302,9 @@ final class LauncherViewModel {
     var searchPlaceholder: String {
         if uninstallingApp != nil {
             return "Review files to move to Trash"
+        }
+        if isCreatingCalendarEvent {
+            return "Create a new calendar event"
         }
         if let sub = activeGeneratorSubcommand {
             switch sub {
@@ -310,6 +362,8 @@ final class LauncherViewModel {
         self.activeScriptSource = nil
         self.scriptItems = []
         self.isLoadingScript = false
+        self.isCreatingCalendarEvent = false
+        self.newEventErrorMessage = nil
         self.enteredGeneratorSubcommandFromRootSearch = false
         self.enteredSystemAudioFromRootSearch = false
         self.enteredScriptSourceFromRootSearch = false
@@ -339,6 +393,8 @@ final class LauncherViewModel {
 
         if let safariSub = self.activeSafariSubcommand {
             loadSafariData(for: safariSub)
+        } else if self.activeRootCommand == .calendar {
+            loadCalendarData()
         } else if self.activeRootCommand == .files {
             files.refreshIfStale()
         } else if self.activeRootCommand == .scripts {
@@ -380,6 +436,8 @@ final class LauncherViewModel {
         } else if command == .clipboard {
             clipboardStore.pruneExpired(retentionDays: settings.clipboardRetentionDays)
             clipboardStore.reloadEntries()
+        } else if command == .calendar {
+            loadCalendarData()
         } else if command == .files {
             files.refreshIfStale()
         } else if command == .scripts {
@@ -677,11 +735,115 @@ final class LauncherViewModel {
         rebuildResults()
     }
 
+    func cycleCalendarRange(by delta: Int) {
+        guard activeRootCommand == .calendar && !isCreatingCalendarEvent else { return }
+        let all = CalendarRange.allCases
+        let currentIndex = all.firstIndex(of: activeCalendarRange) ?? 0
+        let nextIndex = (currentIndex + delta + all.count) % all.count
+        activeCalendarRange = all[nextIndex]
+    }
+
+    func loadCalendarData() {
+        switch calendarManager.accessState {
+        case .authorized:
+            calendarEvents = calendarManager.fetchEvents(range: settings.calendarRange)
+            calendarOptions = calendarManager.writableCalendars()
+            emptyStateMessage = nil
+            emptyStateActionTitle = nil
+            emptyStateAction = nil
+
+        case .notDetermined:
+            calendarEvents = []
+            calendarOptions = []
+            emptyStateMessage = "Calendar access is required to view and create events."
+            emptyStateActionTitle = "Grant Calendar Access"
+            emptyStateAction = { [weak self] in
+                Task { [weak self] in
+                    guard let self else { return }
+                    _ = await self.calendarManager.requestAccess()
+                    self.loadCalendarData()
+                    self.rebuildResults()
+                }
+            }
+
+        case .denied:
+            calendarEvents = []
+            calendarOptions = []
+            emptyStateMessage = "Calendar access is denied in System Settings."
+            emptyStateActionTitle = "Open Calendar Settings"
+            emptyStateAction = {
+                CalendarManager.openCalendarPrivacySettings()
+            }
+        }
+    }
+
+    func beginCreateCalendarEvent() {
+        guard activeRootCommand == .calendar else { return }
+        if calendarManager.accessState != .authorized {
+            loadCalendarData()
+            rebuildResults()
+            return
+        }
+
+        calendarOptions = calendarManager.writableCalendars()
+        let now = Date()
+        let cal = Calendar.current
+        let comps = cal.dateComponents([.year, .month, .day, .hour, .minute], from: now)
+        let truncatedNow = cal.date(from: comps) ?? now
+        let minute = comps.minute ?? 0
+        let minutesToAdd = minute < 30 ? (30 - minute) : (60 - minute)
+        let start = cal.date(byAdding: .minute, value: minutesToAdd, to: truncatedNow) ?? truncatedNow
+        let end = start.addingTimeInterval(3600)
+
+        newEventTitle = ""
+        newEventIsAllDay = false
+        newEventStartDate = start
+        newEventEndDate = end
+        newEventCalendarID = calendarOptions.first(where: \.isDefault)?.id ?? calendarOptions.first?.id ?? ""
+        newEventLocation = ""
+        newEventNotes = ""
+        newEventErrorMessage = nil
+        isCreatingCalendarEvent = true
+        statusMessage = nil
+    }
+
+    func saveNewCalendarEvent() {
+        guard isCreatingCalendarEvent else { return }
+        do {
+            try calendarManager.createEvent(
+                title: newEventTitle,
+                startDate: newEventStartDate,
+                endDate: newEventEndDate,
+                isAllDay: newEventIsAllDay,
+                calendarID: newEventCalendarID.isEmpty ? nil : newEventCalendarID,
+                location: newEventLocation,
+                notes: newEventNotes
+            )
+            let createdTitle = newEventTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+            isCreatingCalendarEvent = false
+            newEventErrorMessage = nil
+            loadCalendarData()
+            selectedIndex = 0
+            statusMessage = "Created \"\(createdTitle)\""
+            rebuildResults()
+        } catch {
+            newEventErrorMessage = error.localizedDescription
+        }
+    }
+
     func navigateBack() {
         statusMessage = nil
         emptyStateMessage = nil
         emptyStateActionTitle = nil
         emptyStateAction = nil
+
+        if isCreatingCalendarEvent {
+            isCreatingCalendarEvent = false
+            newEventErrorMessage = nil
+            loadCalendarData()
+            rebuildResults()
+            return
+        }
 
         if uninstallingApp != nil {
             let wasFromRoot = enteredUninstallFromRootSearch
@@ -796,6 +958,8 @@ final class LauncherViewModel {
         activeSystemAudioDirection = nil
         enteredSystemAudioFromRootSearch = false
         audioDevices = []
+        isCreatingCalendarEvent = false
+        newEventErrorMessage = nil
         activeScriptSource = nil
         scriptItems = []
         enteredGeneratorSubcommandFromRootSearch = false
@@ -1018,6 +1182,14 @@ final class LauncherViewModel {
         case .app(let app):
             onDismiss?()
             apps.launch(app)
+
+        case .calendarEvent(let event):
+            onDismiss?()
+            if copyOnly && event.meetingURL != nil {
+                CalendarManager.joinMeeting(event: event)
+            } else {
+                CalendarManager.openInCalendar(event: event)
+            }
 
         case .file(let entry):
             onDismiss?()
@@ -1464,6 +1636,8 @@ final class LauncherViewModel {
         switch root {
         case .apps:
             return buildAppsResults(query: trimmed)
+        case .calendar:
+            return buildCalendarResults(query: trimmed)
         case .files:
             return buildFilesResults(query: trimmed)
         case .generator:
@@ -2037,6 +2211,61 @@ final class LauncherViewModel {
 
     private func buildFilesResults(query trimmed: String) -> [SearchResult] {
         mapFileMatches(Files.search(indexData: files.indexData, query: trimmed, limit: 50))
+    }
+
+    private func buildCalendarResults(query trimmed: String) -> [SearchResult] {
+        guard calendarManager.accessState == .authorized else {
+            return []
+        }
+
+        let now = Date()
+        if calendarEvents.isEmpty {
+            emptyStateMessage = "No events for \(settings.calendarRange.title.lowercased())."
+            return []
+        }
+
+        if trimmed.isEmpty {
+            return calendarEvents.enumerated().map { idx, event in
+                SearchResult(
+                    id: "cal-\(event.id)",
+                    title: event.title,
+                    subtitle: event.formattedSubtitle(relativeTo: now, includeDay: false),
+                    category: .calendar,
+                    symbolName: event.meetingURL != nil ? "video" : "calendar",
+                    badge: event.calendarTitle,
+                    appIcon: nil,
+                    kind: .calendarEvent(event),
+                    score: 10_000 - idx
+                )
+            }
+        }
+
+        var scored: [SearchResult] = []
+        for event in calendarEvents {
+            if let s = FuzzyMatcher.bestScore(
+                query: trimmed,
+                primary: event.title,
+                keywords: event.searchKeywords(relativeTo: now)
+            ) {
+                scored.append(
+                    SearchResult(
+                        id: "cal-\(event.id)",
+                        title: event.title,
+                        subtitle: event.formattedSubtitle(relativeTo: now),
+                        category: .calendar,
+                        symbolName: event.meetingURL != nil ? "video" : "calendar",
+                        badge: event.calendarTitle,
+                        appIcon: nil,
+                        kind: .calendarEvent(event),
+                        score: s
+                    )
+                )
+            }
+        }
+        return scored.sorted { lhs, rhs in
+            if lhs.score != rhs.score { return lhs.score > rhs.score }
+            return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+        }
     }
 
     private func buildAppsResults(query trimmed: String) -> [SearchResult] {
