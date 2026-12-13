@@ -1,9 +1,11 @@
 import AppKit
+import Observation
 import ServiceManagement
 import SwiftUI
+import Translation
 import UniformTypeIdentifiers
 
-private enum SettingsSection: String, CaseIterable, Identifiable {
+enum SettingsSection: String, CaseIterable, Identifiable {
     case general
     case apps
     case calendar
@@ -17,6 +19,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
     case scripts
     case system
     case timer
+    case translator
     case webSearch
     case windows
 
@@ -35,6 +38,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .windows: return "Windows"
         case .safari: return "Safari"
         case .timer: return "Timer"
+        case .translator: return "Translator"
         case .webSearch: return "Web Search"
         case .emoji: return "Emoji"
         case .scripts: return "Scripts"
@@ -55,6 +59,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .windows: return "macwindow.on.rectangle"
         case .safari: return "safari"
         case .timer: return "timer"
+        case .translator: return "translate"
         case .webSearch: return "globe"
         case .emoji: return "face.smiling"
         case .scripts: return "terminal"
@@ -75,6 +80,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .windows: return ["window", "windows", "switch", "switcher", "layout", "tile", "snap", "center", "width", "height", "half", "third", "maximize", "shortcut", "hotkey"]
         case .safari: return ["safari", "tabs", "bookmarks", "reading list", "browser", "shortcut", "hotkey"]
         case .timer: return ["timer", "countdown", "alarm", "clock", "presets", "menu bar", "shortcut", "hotkey"]
+        case .translator: return ["translate", "translator", "translation", "language", "languages", "pack", "packs", "download", "shortcut", "hotkey"]
         case .webSearch: return ["web", "search", "google", "duckduckgo", "bing", "yahoo", "ecosia", "kagi", "engine", "custom", "url", "shortcut", "hotkey"]
         case .emoji: return ["emoji", "emojis", "smiley", "skin", "tone", "recent", "shortcut", "hotkey"]
         case .scripts: return ["scripts", "script", "commands", "custom", "extensions", "folder", "directory", "shortcut", "hotkey"]
@@ -83,17 +89,26 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
     }
 }
 
+@Observable
+final class SettingsRouter {
+    var selectedSection: SettingsSection? = .general
+}
+
 struct SettingsView: View {
     @Bindable var settings: SettingsStore
+    @Bindable var router: SettingsRouter
     let apps: Apps
     let files: Files
     let scripts: Scripts
     let clipboardStore: ClipboardStore
     let updateCheckService: UpdateCheckService
+    let translatorManager: TranslatorManager
 
-    @State private var selectedSection: SettingsSection? = .general
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var searchText: String = ""
+    @State private var translationDownloadConfig: TranslationSession.Configuration?
+    @State private var downloadingLanguageID: String?
+    @State private var newQuickSwitchLanguageID: String = ""
     @State private var newTimerPreset: String = ""
     @State private var newFileExclusion: String = ""
     @State private var sampleString: String = ""
@@ -121,7 +136,7 @@ struct SettingsView: View {
         } detail: {
             detailView
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .navigationTitle((selectedSection ?? .general).title)
+                .navigationTitle((router.selectedSection ?? .general).title)
         }
         .frame(minWidth: 740, minHeight: 420)
         .onAppear {
@@ -135,7 +150,7 @@ struct SettingsView: View {
     // MARK: - Sidebar
 
     private var sidebar: some View {
-        List(filteredSections, selection: $selectedSection) { section in
+        List(filteredSections, selection: $router.selectedSection) { section in
             Label {
                 Text(section.title)
             } icon: {
@@ -152,7 +167,7 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var detailView: some View {
-        switch selectedSection ?? .general {
+        switch router.selectedSection ?? .general {
         case .general:
             generalPane
         case .apps:
@@ -175,6 +190,8 @@ struct SettingsView: View {
             safariPane
         case .timer:
             timerPane
+        case .translator:
+            translatorPane
         case .emoji:
             emojiPane
         case .scripts:
@@ -516,6 +533,158 @@ struct SettingsView: View {
             }
         }
         .navigationTitle("System")
+    }
+
+    private var translatorPane: some View {
+        commandSettingsForm(.translator) {
+            Section {
+                LabeledContent("Toggle Translator") {
+                    OptionalHotkeyRecorderView(hotkey: $settings.translatorHotkey)
+                }
+
+                Picker("Default Target Language", selection: $settings.translatorDefaultTargetLanguage) {
+                    ForEach(translatorManager.supportedLanguages) { lang in
+                        Text(lang.displayName).tag(lang.identifier)
+                    }
+                }
+
+                Picker("Fallback Target Language", selection: $settings.translatorFallbackTargetLanguage) {
+                    ForEach(translatorManager.supportedLanguages) { lang in
+                        Text(lang.displayName).tag(lang.identifier)
+                    }
+                }
+
+                Toggle("Auto-fill selected text", isOn: $settings.translatorAutoFillSelectedText)
+            }
+
+            Section("Quick Switch Languages") {
+                ForEach(settings.translatorQuickSwitchLanguages, id: \.self) { langID in
+                    let lang = TranslatorLanguage(identifier: langID)
+                    let packStatus = translatorManager.languagePacks.first(where: { $0.id == lang.id })?.status
+                    HStack {
+                        Text(lang.displayName)
+                        Spacer()
+                        if packStatus == .notInstalled {
+                            if downloadingLanguageID == lang.id {
+                                ProgressView()
+                                    .controlSize(.small)
+                            } else {
+                                Button("Download") {
+                                    startLanguagePackDownload(for: lang)
+                                }
+                            }
+                        }
+                        Button {
+                            settings.translatorQuickSwitchLanguages.removeAll { $0 == langID }
+                        } label: {
+                            Image(systemName: "minus.circle")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(settings.translatorQuickSwitchLanguages.count <= 1)
+                        .help("Remove language")
+                    }
+                }
+
+                let availableToAdd = translatorManager.supportedLanguages.filter { lang in
+                    !settings.translatorQuickSwitchLanguages.contains(lang.identifier)
+                }
+                if !availableToAdd.isEmpty {
+                    HStack(spacing: 8) {
+                        Picker("", selection: $newQuickSwitchLanguageID) {
+                            Text("Select language…").tag("")
+                            ForEach(availableToAdd) { lang in
+                                Text(lang.displayName).tag(lang.identifier)
+                            }
+                        }
+                        .labelsHidden()
+
+                        Button("Add") {
+                            guard !newQuickSwitchLanguageID.isEmpty,
+                                  !settings.translatorQuickSwitchLanguages.contains(newQuickSwitchLanguageID)
+                            else { return }
+                            settings.translatorQuickSwitchLanguages.append(newQuickSwitchLanguageID)
+                            newQuickSwitchLanguageID = ""
+                        }
+                        .disabled(newQuickSwitchLanguageID.isEmpty)
+                    }
+                }
+            }
+
+            let uninstalledPacks = translatorManager.languagePacks.filter { $0.status == .notInstalled }
+            if !uninstalledPacks.isEmpty {
+                Section("Language Packs") {
+                    ForEach(uninstalledPacks) { pack in
+                        LabeledContent(pack.language.displayName) {
+                            if downloadingLanguageID == pack.id {
+                                ProgressView()
+                                    .controlSize(.small)
+                            } else {
+                                Button("Download") {
+                                    startLanguagePackDownload(for: pack.language)
+                                }
+                            }
+                        }
+                    }
+
+                    LabeledContent("System Translation Languages") {
+                        Button("Open System Settings") {
+                            TranslatorManager.openSystemTranslationSettings()
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Translator")
+        .task {
+            await refreshTranslatorLanguages()
+        }
+        .onChange(of: settings.translatorDefaultTargetLanguage) { _, _ in
+            Task { await refreshTranslatorLanguages() }
+        }
+        .onChange(of: settings.translatorFallbackTargetLanguage) { _, _ in
+            Task { await refreshTranslatorLanguages() }
+        }
+        .translationTask(translationDownloadConfig) { session in
+            defer {
+                downloadingLanguageID = nil
+                translationDownloadConfig = nil
+            }
+            do {
+                try await session.prepareTranslation()
+            } catch {
+                // System sheet handles cancellation and download errors.
+            }
+            await refreshTranslatorLanguages()
+        }
+    }
+
+    private func refreshTranslatorLanguages() async {
+        let defaultTarget = TranslatorLanguage(identifier: settings.translatorDefaultTargetLanguage)
+        let fallbackTarget = TranslatorLanguage(identifier: settings.translatorFallbackTargetLanguage)
+        await translatorManager.refreshLanguages(
+            referenceTarget: defaultTarget,
+            fallbackTarget: fallbackTarget
+        )
+    }
+
+    private func startLanguagePackDownload(for language: TranslatorLanguage) {
+        let defaultTarget = TranslatorLanguage(identifier: settings.translatorDefaultTargetLanguage)
+        let fallbackTarget = TranslatorLanguage(identifier: settings.translatorFallbackTargetLanguage)
+        let target: TranslatorLanguage
+        if TranslatorLanguage.isSameLanguage(language, defaultTarget) {
+            target = TranslatorLanguage.isSameLanguage(language, fallbackTarget)
+                ? (translatorManager.supportedLanguages.first(where: { !TranslatorLanguage.isSameLanguage($0, language) }) ?? fallbackTarget)
+                : fallbackTarget
+        } else {
+            target = defaultTarget
+        }
+
+        downloadingLanguageID = language.id
+        translationDownloadConfig = TranslationSession.Configuration(
+            source: language.localeLanguage,
+            target: target.localeLanguage
+        )
     }
 
     private var webSearchPane: some View {

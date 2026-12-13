@@ -60,6 +60,13 @@ dependencies.
   quick presets) with a live countdown in the menu bar, pause/resume/cancel
   controls in CmdBar, an optional direct toggle shortcut, and a macOS
   notification + sound when finished
+- **Translator**: On-device dual-pane translator powered by Apple's native
+  `Translation` framework with `NaturalLanguage` auto-detection and bilingual
+  smart target flipping (configurable Default and Fallback target languages),
+  optional auto-fill of selected text from the frontmost app, `⇥` / `⇧⇥` to
+  cycle configured Quick Switch languages, `⌘S` to swap languages, `↩` to
+  copy/auto-paste (`⌘↩` copy only, `⇧↩` newline), and an optional direct toggle
+  shortcut in **Settings → Translator**
 - **Web Search**: Quick web search in your default browser with configurable
   search engine (**Google**, **DuckDuckGo**, **Bing**, **Yahoo**, **Ecosia**,
   **Kagi**, or **Custom** `{query}` URL template), automatic root-search
@@ -87,7 +94,8 @@ dependencies.
   `log`, `ln`)
 - **Auto-paste on Enter**: Enabled by default (configurable in **Settings →
   General**) to automatically send `⌘V` into the previously focused app for
-  Clipboard, Generator, Emoji, and Calculator results (`⌘↩` always copies only)
+  Clipboard, Generator, Emoji, Calculator, and Translator results (`⌘↩` always
+  copies only)
 - **Native macOS Settings**: System Settings-style sidebar window (`⌘,`) for
   configuring shortcuts, permissions, app paths, generator defaults, clipboard
   retention, and window layouts
@@ -183,7 +191,7 @@ CmdBar is a non-sandboxed menu-bar app and uses the following macOS permissions
 (manageable under **Settings → General → Permissions**):
 
 - **Accessibility**: Required for window positioning/sizing, open window search,
-  and synthetic `⌘V` auto-paste.
+  synthetic `⌘V` auto-paste, and reading selected text for Translator auto-fill.
 - **Automation (Safari)**: Prompted automatically when listing or focusing open
   Safari tabs.
 - **Full Disk Access**: Required to read Safari bookmarks from

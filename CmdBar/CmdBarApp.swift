@@ -30,6 +30,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private let calendarManager = CalendarManager()
     private let notesManager = NotesManager()
     private let remindersManager = RemindersManager()
+    private let translatorManager = TranslatorManager()
+    private let settingsRouter = SettingsRouter()
     private let emojiCatalog = EmojiCatalog()
     private var apps: Apps!
     private var files: Files!
@@ -58,6 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         static let openCalendar: UInt32 = 16
         static let openReminders: UInt32 = 17
         static let openNotes: UInt32 = 18
+        static let openTranslator: UInt32 = 19
         static let windowLayoutBase: UInt32 = 100
         static let scriptSourceBase: UInt32 = 200
     }
@@ -90,13 +93,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             timerManager: timerManager,
             calendarManager: calendarManager,
             notesManager: notesManager,
-            remindersManager: remindersManager
+            remindersManager: remindersManager,
+            translatorManager: translatorManager
         )
         viewModel.onDismiss = { [weak self] in
             self?.hideLauncher()
         }
         viewModel.onOpenSettings = { [weak self] in
             self?.openSettings()
+        }
+        viewModel.onOpenTranslatorSettings = { [weak self] in
+            self?.hideLauncher()
+            self?.openSettings(section: .translator)
         }
 
         UNUserNotificationCenter.current().delegate = self
@@ -277,6 +285,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         if settings.isCommandEnabled(.timer), let timerHotkey = settings.timerHotkey {
             hotkeyManager.register(id: HotkeyID.openTimer, hotkey: timerHotkey) { [weak self] in
                 self?.toggleLauncher(rootCommand: .timer)
+            }
+        }
+
+        if settings.isCommandEnabled(.translator), let translatorHotkey = settings.translatorHotkey {
+            hotkeyManager.register(id: HotkeyID.openTranslator, hotkey: translatorHotkey) { [weak self] in
+                self?.toggleLauncher(rootCommand: .translator)
             }
         }
 
@@ -509,6 +523,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
             let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
 
+            // When in Translator view, let the source TextEditor handle normal typing, arrows, and
+            // Shift+Return (newline), while intercepting Esc, Return, Cmd+Return, Tab/Shift+Tab, Cmd+S, and Cmd+,.
+            if self.viewModel.activeRootCommand == .translator {
+                switch Int(event.keyCode) {
+                case kVK_Escape:
+                    self.viewModel.navigateBack()
+                    return nil
+                case kVK_Return, kVK_ANSI_KeypadEnter:
+                    if mods.contains(.shift) {
+                        return event
+                    }
+                    if mods.isEmpty || mods == .command {
+                        self.viewModel.copyTranslation(copyOnly: mods.contains(.command))
+                        return nil
+                    }
+                    return event
+                case kVK_Tab where mods.isEmpty || mods == .shift:
+                    self.viewModel.cycleTranslatorTargetLanguage(by: mods == .shift ? -1 : 1)
+                    return nil
+                case kVK_ANSI_S where mods == .command:
+                    self.viewModel.swapTranslatorLanguages()
+                    return nil
+                case kVK_ANSI_Comma where mods == .command:
+                    self.hideLauncher()
+                    self.openSettings(section: .translator)
+                    return nil
+                default:
+                    return event
+                }
+            }
+
             // When creating a new calendar event, note, or reminder, let text fields & pickers handle
             // normal typing/arrows/Return, while intercepting Esc and Cmd+Return.
             if self.viewModel.isCreatingCalendarEvent || self.viewModel.isCreatingNote || self.viewModel.isCreatingReminder {
@@ -662,7 +707,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     // MARK: - Settings Window
 
-    private func openSettings() {
+    private func openSettings(section: SettingsSection? = nil) {
+        if let section {
+            settingsRouter.selectedSection = section
+        }
         if let window = settingsWindow {
             NSApp.activate(ignoringOtherApps: true)
             window.makeKeyAndOrderFront(nil)
@@ -683,11 +731,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         window.contentView = NSHostingView(
             rootView: SettingsView(
                 settings: settings,
+                router: settingsRouter,
                 apps: apps,
                 files: files,
                 scripts: scripts,
                 clipboardStore: clipboardStore,
-                updateCheckService: updateCheckService
+                updateCheckService: updateCheckService,
+                translatorManager: translatorManager
             )
         )
         self.settingsWindow = window
