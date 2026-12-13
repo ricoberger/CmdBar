@@ -67,10 +67,19 @@ final class LauncherViewModel {
     let updateCheckService: UpdateCheckService
     let timerManager: TimerManager
     let calendarManager: CalendarManager
+    let remindersManager: RemindersManager
 
     private(set) var calendarEvents: [CalendarEventItem] = []
     private(set) var calendarOptions: [CalendarOption] = []
     private(set) var isCreatingCalendarEvent: Bool = false
+    var activeCalendarRange: CalendarRange = .next7Days {
+        didSet {
+            guard activeCalendarRange != oldValue, activeRootCommand == .calendar else { return }
+            loadCalendarData()
+            selectedIndex = 0
+            rebuildResults()
+        }
+    }
     var newEventTitle: String = ""
     var newEventIsAllDay: Bool = false
     var newEventStartDate: Date = Date()
@@ -79,6 +88,28 @@ final class LauncherViewModel {
     var newEventLocation: String = ""
     var newEventNotes: String = ""
     var newEventErrorMessage: String?
+
+    private(set) var reminders: [ReminderItem] = []
+    private(set) var reminderListOptions: [ReminderListOption] = []
+    private(set) var isLoadingReminders: Bool = false
+    private(set) var isCreatingReminder: Bool = false
+    var activeRemindersFilter: ReminderFilter = .all {
+        didSet {
+            guard activeRemindersFilter != oldValue, activeRootCommand == .reminders else { return }
+            loadRemindersData()
+            selectedIndex = 0
+            rebuildResults()
+        }
+    }
+    var newReminderTitle: String = ""
+    var newReminderListID: String = ""
+    var newReminderHasDueDate: Bool = false
+    var newReminderDueDate: Date = Date()
+    var newReminderHasDueTime: Bool = false
+    var newReminderPriority: ReminderPriority = .none
+    var newReminderNotes: String = ""
+    var newReminderErrorMessage: String?
+    private var remindersTask: Task<Void, Never>?
 
     private(set) var previousApp: NSRunningApplication?
     private var openWindows: [OpenWindowItem] = []
@@ -105,7 +136,8 @@ final class LauncherViewModel {
         clipboardMonitor: ClipboardMonitor,
         updateCheckService: UpdateCheckService = UpdateCheckService(),
         timerManager: TimerManager = TimerManager(enableNotifications: false),
-        calendarManager: CalendarManager = CalendarManager()
+        calendarManager: CalendarManager = CalendarManager(),
+        remindersManager: RemindersManager = RemindersManager()
     ) {
         self.settings = settings
         self.apps = apps
@@ -117,6 +149,9 @@ final class LauncherViewModel {
         self.updateCheckService = updateCheckService
         self.timerManager = timerManager
         self.calendarManager = calendarManager
+        self.remindersManager = remindersManager
+        self.activeCalendarRange = settings.calendarRange
+        self.activeRemindersFilter = settings.remindersFilter
         rebuildResults()
     }
 
@@ -128,25 +163,14 @@ final class LauncherViewModel {
             || activeScriptSource != nil
             || uninstallingApp != nil
             || isCreatingCalendarEvent
+            || isCreatingReminder
     }
 
     var isSearchInputDisabled: Bool {
         activeGeneratorSubcommand?.acceptsLength == false
             || uninstallingApp != nil
             || isCreatingCalendarEvent
-    }
-
-    var activeCalendarRange: CalendarRange {
-        get { settings.calendarRange }
-        set {
-            guard settings.calendarRange != newValue else { return }
-            settings.calendarRange = newValue
-            if activeRootCommand == .calendar {
-                loadCalendarData()
-                selectedIndex = 0
-                rebuildResults()
-            }
-        }
+            || isCreatingReminder
     }
 
     var uninstallSelectedCount: Int {
@@ -163,6 +187,9 @@ final class LauncherViewModel {
         }
         if isCreatingCalendarEvent {
             return "New Event"
+        }
+        if isCreatingReminder {
+            return "New Reminder"
         }
         if let sub = activeGeneratorSubcommand {
             return sub.title
@@ -204,7 +231,13 @@ final class LauncherViewModel {
         }
 
         if isCreatingCalendarEvent {
-            hints.append(FooterShortcutHint(key: "⌘↩", label: "Create Event"))
+            hints.append(FooterShortcutHint(key: "⌘↩", label: "Create"))
+            hints.append(FooterShortcutHint(key: "⎋", label: "Cancel"))
+            return hints
+        }
+
+        if isCreatingReminder {
+            hints.append(FooterShortcutHint(key: "⌘↩", label: "Create"))
             hints.append(FooterShortcutHint(key: "⎋", label: "Cancel"))
             return hints
         }
@@ -241,10 +274,14 @@ final class LauncherViewModel {
                     hints.append(FooterShortcutHint(key: "⌘⌫", label: "Uninstall"))
                 }
             case .calendarEvent(let event):
-                hints.append(FooterShortcutHint(key: "↩", label: "Open in Calendar"))
+                hints.append(FooterShortcutHint(key: "↩", label: "Open"))
                 if event.meetingURL != nil {
-                    hints.append(FooterShortcutHint(key: "⌘↩", label: "Join Meeting"))
+                    hints.append(FooterShortcutHint(key: "⌘↩", label: "Join"))
                 }
+            case .reminder(let item):
+                hints.append(FooterShortcutHint(key: "↩", label: "Open"))
+                hints.append(FooterShortcutHint(key: "⌘↩", label: item.isCompleted ? "Uncomplete" : "Complete"))
+                hints.append(FooterShortcutHint(key: "⌘⌫", label: "Delete"))
             case .safariBookmark, .safariReadingListItem, .updateAvailable:
                 hints.append(FooterShortcutHint(key: "↩", label: "Open"))
             case .file:
@@ -292,7 +329,11 @@ final class LauncherViewModel {
         }
 
         if activeRootCommand == .calendar && !isCreatingCalendarEvent && calendarManager.accessState == .authorized {
-            hints.append(FooterShortcutHint(key: "⌘N", label: "New Event"))
+            hints.append(FooterShortcutHint(key: "⌘N", label: "New"))
+        }
+
+        if activeRootCommand == .reminders && !isCreatingReminder && remindersManager.accessState == .authorized {
+            hints.append(FooterShortcutHint(key: "⌘N", label: "New"))
         }
 
         hints.append(FooterShortcutHint(key: "⎋", label: isInSubView ? "Back" : "Close"))
@@ -305,6 +346,9 @@ final class LauncherViewModel {
         }
         if isCreatingCalendarEvent {
             return "Create a new calendar event"
+        }
+        if isCreatingReminder {
+            return "Create a new reminder"
         }
         if let sub = activeGeneratorSubcommand {
             switch sub {
@@ -364,6 +408,10 @@ final class LauncherViewModel {
         self.isLoadingScript = false
         self.isCreatingCalendarEvent = false
         self.newEventErrorMessage = nil
+        self.isCreatingReminder = false
+        self.newReminderErrorMessage = nil
+        self.remindersTask?.cancel()
+        self.remindersTask = nil
         self.enteredGeneratorSubcommandFromRootSearch = false
         self.enteredSystemAudioFromRootSearch = false
         self.enteredScriptSourceFromRootSearch = false
@@ -394,7 +442,11 @@ final class LauncherViewModel {
         if let safariSub = self.activeSafariSubcommand {
             loadSafariData(for: safariSub)
         } else if self.activeRootCommand == .calendar {
+            activeCalendarRange = settings.calendarRange
             loadCalendarData()
+        } else if self.activeRootCommand == .reminders {
+            activeRemindersFilter = settings.remindersFilter
+            loadRemindersData()
         } else if self.activeRootCommand == .files {
             files.refreshIfStale()
         } else if self.activeRootCommand == .scripts {
@@ -437,7 +489,11 @@ final class LauncherViewModel {
             clipboardStore.pruneExpired(retentionDays: settings.clipboardRetentionDays)
             clipboardStore.reloadEntries()
         } else if command == .calendar {
+            activeCalendarRange = settings.calendarRange
             loadCalendarData()
+        } else if command == .reminders {
+            activeRemindersFilter = settings.remindersFilter
+            loadRemindersData()
         } else if command == .files {
             files.refreshIfStale()
         } else if command == .scripts {
@@ -746,7 +802,7 @@ final class LauncherViewModel {
     func loadCalendarData() {
         switch calendarManager.accessState {
         case .authorized:
-            calendarEvents = calendarManager.fetchEvents(range: settings.calendarRange)
+            calendarEvents = calendarManager.fetchEvents(range: activeCalendarRange)
             calendarOptions = calendarManager.writableCalendars()
             emptyStateMessage = nil
             emptyStateActionTitle = nil
@@ -831,6 +887,115 @@ final class LauncherViewModel {
         }
     }
 
+    func cycleRemindersFilter(by delta: Int) {
+        guard activeRootCommand == .reminders && !isCreatingReminder else { return }
+        let all = ReminderFilter.allCases
+        let currentIndex = all.firstIndex(of: activeRemindersFilter) ?? 0
+        let nextIndex = (currentIndex + delta + all.count) % all.count
+        activeRemindersFilter = all[nextIndex]
+    }
+
+    func loadRemindersData() {
+        remindersTask?.cancel()
+        switch remindersManager.accessState {
+        case .authorized:
+            reminderListOptions = remindersManager.writableLists()
+            emptyStateMessage = nil
+            emptyStateActionTitle = nil
+            emptyStateAction = nil
+            isLoadingReminders = true
+            let filter = activeRemindersFilter
+            remindersTask = Task { [weak self] in
+                guard let self else { return }
+                let fetched = await self.remindersManager.fetchReminders(filter: filter)
+                guard !Task.isCancelled else { return }
+                self.isLoadingReminders = false
+                self.reminders = fetched
+                if self.activeRootCommand == .reminders && !self.isCreatingReminder {
+                    self.rebuildResults()
+                }
+            }
+
+        case .notDetermined:
+            reminders = []
+            reminderListOptions = []
+            isLoadingReminders = false
+            emptyStateMessage = "Reminders access is required to view and create reminders."
+            emptyStateActionTitle = "Grant Reminders Access"
+            emptyStateAction = { [weak self] in
+                Task { [weak self] in
+                    guard let self else { return }
+                    _ = await self.remindersManager.requestAccess()
+                    self.loadRemindersData()
+                    self.rebuildResults()
+                }
+            }
+
+        case .denied:
+            reminders = []
+            reminderListOptions = []
+            isLoadingReminders = false
+            emptyStateMessage = "Reminders access is denied in System Settings."
+            emptyStateActionTitle = "Open Reminders Settings"
+            emptyStateAction = {
+                RemindersManager.openRemindersPrivacySettings()
+            }
+        }
+    }
+
+    func beginCreateReminder() {
+        guard activeRootCommand == .reminders else { return }
+        if remindersManager.accessState != .authorized {
+            loadRemindersData()
+            rebuildResults()
+            return
+        }
+
+        reminderListOptions = remindersManager.writableLists()
+        let now = Date()
+        let cal = Calendar.current
+        let comps = cal.dateComponents([.year, .month, .day, .hour, .minute], from: now)
+        let truncatedNow = cal.date(from: comps) ?? now
+        let minute = comps.minute ?? 0
+        let minutesToAdd = minute < 30 ? (30 - minute) : (60 - minute)
+        let defaultDue = cal.date(byAdding: .minute, value: minutesToAdd, to: truncatedNow) ?? truncatedNow
+
+        newReminderTitle = ""
+        newReminderListID = reminderListOptions.first(where: \.isDefault)?.id ?? reminderListOptions.first?.id ?? ""
+        newReminderHasDueDate = false
+        newReminderDueDate = defaultDue
+        newReminderHasDueTime = false
+        newReminderPriority = .none
+        newReminderNotes = ""
+        newReminderErrorMessage = nil
+        isCreatingReminder = true
+        statusMessage = nil
+    }
+
+    func saveNewReminder() {
+        guard isCreatingReminder else { return }
+        do {
+            try remindersManager.createReminder(
+                title: newReminderTitle,
+                hasDueDate: newReminderHasDueDate,
+                dueDate: newReminderDueDate,
+                hasDueTime: newReminderHasDueTime,
+                priority: newReminderPriority,
+                listID: newReminderListID.isEmpty ? nil : newReminderListID,
+                notes: newReminderNotes
+            )
+            let createdTitle = newReminderTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+            isCreatingReminder = false
+            newReminderErrorMessage = nil
+            selectedIndex = 0
+            statusMessage = "Created \"\(createdTitle)\""
+            loadRemindersData()
+            rebuildResults()
+        } catch {
+            newReminderErrorMessage = error.localizedDescription
+        }
+    }
+
     func navigateBack() {
         statusMessage = nil
         emptyStateMessage = nil
@@ -841,6 +1006,14 @@ final class LauncherViewModel {
             isCreatingCalendarEvent = false
             newEventErrorMessage = nil
             loadCalendarData()
+            rebuildResults()
+            return
+        }
+
+        if isCreatingReminder {
+            isCreatingReminder = false
+            newReminderErrorMessage = nil
+            loadRemindersData()
             rebuildResults()
             return
         }
@@ -960,6 +1133,10 @@ final class LauncherViewModel {
         audioDevices = []
         isCreatingCalendarEvent = false
         newEventErrorMessage = nil
+        isCreatingReminder = false
+        newReminderErrorMessage = nil
+        remindersTask?.cancel()
+        remindersTask = nil
         activeScriptSource = nil
         scriptItems = []
         enteredGeneratorSubcommandFromRootSearch = false
@@ -1064,6 +1241,20 @@ final class LauncherViewModel {
             }
         case .app(let app):
             beginUninstall(app)
+        case .reminder(let item):
+            let prevIndex = selectedIndex
+            do {
+                try remindersManager.deleteReminder(identifier: item.calendarItemIdentifier)
+                statusMessage = "Deleted \"\(item.title)\""
+                reminders.removeAll { $0.id == item.id }
+                rebuildResults()
+                if !results.isEmpty {
+                    selectedIndex = min(prevIndex, results.count - 1)
+                }
+                loadRemindersData()
+            } catch {
+                statusMessage = error.localizedDescription
+            }
         default:
             break
         }
@@ -1189,6 +1380,26 @@ final class LauncherViewModel {
                 CalendarManager.joinMeeting(event: event)
             } else {
                 CalendarManager.openInCalendar(event: event)
+            }
+
+        case .reminder(let item):
+            if copyOnly {
+                let prevIndex = selectedIndex
+                do {
+                    let nowCompleted = try remindersManager.toggleComplete(identifier: item.calendarItemIdentifier)
+                    statusMessage = nowCompleted ? "Completed \"\(item.title)\"" : "Marked incomplete"
+                    reminders.removeAll { $0.id == item.id }
+                    rebuildResults()
+                    if !results.isEmpty {
+                        selectedIndex = min(prevIndex, results.count - 1)
+                    }
+                    loadRemindersData()
+                } catch {
+                    statusMessage = error.localizedDescription
+                }
+            } else {
+                onDismiss?()
+                RemindersManager.openInReminders(item: item)
             }
 
         case .file(let entry):
@@ -1638,6 +1849,8 @@ final class LauncherViewModel {
             return buildAppsResults(query: trimmed)
         case .calendar:
             return buildCalendarResults(query: trimmed)
+        case .reminders:
+            return buildRemindersResults(query: trimmed)
         case .files:
             return buildFilesResults(query: trimmed)
         case .generator:
@@ -2213,6 +2426,66 @@ final class LauncherViewModel {
         mapFileMatches(Files.search(indexData: files.indexData, query: trimmed, limit: 50))
     }
 
+    private func buildRemindersResults(query trimmed: String) -> [SearchResult] {
+        guard remindersManager.accessState == .authorized else {
+            return []
+        }
+
+        if isLoadingReminders && reminders.isEmpty {
+            emptyStateMessage = "Loading reminders…"
+            return []
+        }
+
+        let now = Date()
+        if reminders.isEmpty {
+            emptyStateMessage = "No reminders in \(activeRemindersFilter.title.lowercased())."
+            return []
+        }
+
+        if trimmed.isEmpty {
+            return reminders.enumerated().map { idx, item in
+                SearchResult(
+                    id: "rem-\(item.id)",
+                    title: item.title,
+                    subtitle: item.formattedSubtitle(relativeTo: now),
+                    category: .reminders,
+                    symbolName: item.isCompleted ? "checkmark.circle.fill" : "circle",
+                    badge: item.listTitle,
+                    appIcon: nil,
+                    kind: .reminder(item),
+                    score: 10_000 - idx
+                )
+            }
+        }
+
+        var scored: [SearchResult] = []
+        for item in reminders {
+            if let s = FuzzyMatcher.bestScore(
+                query: trimmed,
+                primary: item.title,
+                keywords: item.searchKeywords(relativeTo: now)
+            ) {
+                scored.append(
+                    SearchResult(
+                        id: "rem-\(item.id)",
+                        title: item.title,
+                        subtitle: item.formattedSubtitle(relativeTo: now),
+                        category: .reminders,
+                        symbolName: item.isCompleted ? "checkmark.circle.fill" : "circle",
+                        badge: item.listTitle,
+                        appIcon: nil,
+                        kind: .reminder(item),
+                        score: s
+                    )
+                )
+            }
+        }
+        return scored.sorted { lhs, rhs in
+            if lhs.score != rhs.score { return lhs.score > rhs.score }
+            return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+        }
+    }
+
     private func buildCalendarResults(query trimmed: String) -> [SearchResult] {
         guard calendarManager.accessState == .authorized else {
             return []
@@ -2220,7 +2493,7 @@ final class LauncherViewModel {
 
         let now = Date()
         if calendarEvents.isEmpty {
-            emptyStateMessage = "No events for \(settings.calendarRange.title.lowercased())."
+            emptyStateMessage = "No events for \(activeCalendarRange.title.lowercased())."
             return []
         }
 

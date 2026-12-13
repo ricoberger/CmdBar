@@ -33,6 +33,12 @@ dependencies.
   Lorem Ipsum (by word count) generator (`SecRandomCopyBytes` with rejection
   sampling), configurable default lengths/word count and character sets, inline
   numeric length/word-count override, and `⌘R` regeneration
+- **Reminders**: View, complete, delete, and create Apple Reminders via
+  `EventKit` with an inline filter dropdown in the search bar (**All**,
+  **Today**, **Scheduled**, **Completed**; press `⇥` / `⇧⇥` to cycle filters),
+  list-colored icons, `↩` Open in Reminders, `⌘↩` Complete/Uncomplete, `⌘⌫`
+  Delete, `⌘N` to create a new reminder in-panel, an optional icon-only menu bar
+  item, and an optional direct toggle shortcut in **Settings → Reminders**
 - **Clipboard**: SQLite-backed history of copied text and file URLs with
   configurable retention (default 30 days), deduplication, privacy filtering for
   concealed/transient pasteboard entries, `⌘⌫` deletion, and an optional direct

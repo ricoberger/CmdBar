@@ -5,6 +5,7 @@ struct LauncherView: View {
     @Bindable var viewModel: LauncherViewModel
     @FocusState private var isSearchFocused: Bool
     @FocusState private var isNewEventTitleFocused: Bool
+    @FocusState private var isNewReminderTitleFocused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
@@ -17,6 +18,8 @@ struct LauncherView: View {
                 appUninstallView(app: app)
             } else if viewModel.isCreatingCalendarEvent {
                 calendarCreateEventView
+            } else if viewModel.isCreatingReminder {
+                reminderCreateView
             } else if let preview = viewModel.activeGeneratorPreview {
                 generatorPreviewView(preview: preview)
             } else if viewModel.results.isEmpty {
@@ -113,6 +116,29 @@ struct LauncherView: View {
                     }
                 } label: {
                     Text(viewModel.activeCalendarRange.title)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.primary)
+                }
+                .menuStyle(.borderlessButton)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Color.primary.opacity(0.08), in: Capsule())
+                .fixedSize()
+            } else if viewModel.activeRootCommand == .reminders && !viewModel.isCreatingReminder {
+                Menu {
+                    ForEach(ReminderFilter.allCases) { filter in
+                        Button {
+                            viewModel.activeRemindersFilter = filter
+                        } label: {
+                            if viewModel.activeRemindersFilter == filter {
+                                Label(filter.title, systemImage: "checkmark")
+                            } else {
+                                Text(filter.title)
+                            }
+                        }
+                    }
+                } label: {
+                    Text(viewModel.activeRemindersFilter.title)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(.primary)
                 }
@@ -261,6 +287,153 @@ struct LauncherView: View {
         image.unlockFocus()
         image.isTemplate = false
         return image
+    }
+
+    private func stepReminderListSelection(by delta: Int) {
+        let options = viewModel.reminderListOptions
+        guard !options.isEmpty else { return }
+        let currentIndex = options.firstIndex(where: { $0.id == viewModel.newReminderListID }) ?? 0
+        let nextIndex = (currentIndex + delta + options.count) % options.count
+        viewModel.newReminderListID = options[nextIndex].id
+    }
+
+    private func stepReminderPriority(by delta: Int) {
+        let all = ReminderPriority.allCases
+        let currentIndex = all.firstIndex(of: viewModel.newReminderPriority) ?? 0
+        let nextIndex = (currentIndex + delta + all.count) % all.count
+        viewModel.newReminderPriority = all[nextIndex]
+    }
+
+    private var reminderCreateView: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            calendarFormRow("Title") {
+                TextField("Reminder title", text: $viewModel.newReminderTitle)
+                    .textFieldStyle(.roundedBorder)
+                    .focused($isNewReminderTitleFocused)
+            }
+
+            calendarFormRow("List") {
+                if !viewModel.reminderListOptions.isEmpty {
+                    Picker("", selection: $viewModel.newReminderListID) {
+                        ForEach(viewModel.reminderListOptions) { option in
+                            HStack(spacing: 6) {
+                                if let dot = calendarColorDotImage(option.color) {
+                                    Image(nsImage: dot)
+                                }
+                                Text(option.title)
+                            }
+                            .tag(option.id)
+                        }
+                    }
+                    .labelsHidden()
+                    .focusable()
+                    .onKeyPress(.upArrow) {
+                        stepReminderListSelection(by: -1)
+                        return .handled
+                    }
+                    .onKeyPress(.downArrow) {
+                        stepReminderListSelection(by: 1)
+                        return .handled
+                    }
+                    .frame(maxWidth: 240, alignment: .leading)
+                }
+                Spacer()
+            }
+
+            calendarFormRow("Priority") {
+                Picker("", selection: $viewModel.newReminderPriority) {
+                    ForEach(ReminderPriority.allCases) { priority in
+                        Text(priority.title).tag(priority)
+                    }
+                }
+                .labelsHidden()
+                .focusable()
+                .onKeyPress(.upArrow) {
+                    stepReminderPriority(by: -1)
+                    return .handled
+                }
+                .onKeyPress(.downArrow) {
+                    stepReminderPriority(by: 1)
+                    return .handled
+                }
+                .frame(maxWidth: 160, alignment: .leading)
+                Spacer()
+            }
+
+            calendarFormRow("Due") {
+                HStack(spacing: 12) {
+                    Toggle("Date", isOn: $viewModel.newReminderHasDueDate)
+                        .toggleStyle(.checkbox)
+                        .focusable()
+                        .onKeyPress(.space) {
+                            viewModel.newReminderHasDueDate.toggle()
+                            return .handled
+                        }
+
+                    if viewModel.newReminderHasDueDate {
+                        Toggle("Time", isOn: $viewModel.newReminderHasDueTime)
+                            .toggleStyle(.checkbox)
+                            .focusable()
+                            .onKeyPress(.space) {
+                                viewModel.newReminderHasDueTime.toggle()
+                                return .handled
+                            }
+
+                        DatePicker(
+                            "",
+                            selection: $viewModel.newReminderDueDate,
+                            displayedComponents: viewModel.newReminderHasDueTime ? [.date, .hourAndMinute] : [.date]
+                        )
+                        .labelsHidden()
+                    }
+
+                    Spacer()
+                }
+            }
+
+            calendarFormRow("Notes", alignTop: true) {
+                ZStack(alignment: .topLeading) {
+                    TextEditor(text: $viewModel.newReminderNotes)
+                        .font(.system(size: 13))
+                        .scrollContentBackground(.hidden)
+                        .padding(6)
+
+                    if viewModel.newReminderNotes.isEmpty {
+                        Text("Add notes (optional)")
+                            .font(.system(size: 13))
+                            .foregroundStyle(.tertiary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 8)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Color(nsColor: .textBackgroundColor).opacity(0.6))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.16), lineWidth: 1)
+                )
+            }
+
+            if let error = viewModel.newReminderErrorMessage {
+                calendarFormRow("") {
+                    Text(error)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onAppear {
+            DispatchQueue.main.async {
+                isNewReminderTitleFocused = true
+            }
+        }
     }
 
     private func stepCalendarSelection(by delta: Int) {
@@ -531,6 +704,8 @@ struct LauncherView: View {
                 Text(status)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
             } else if let preview = viewModel.activeGeneratorPreview {
                 Text(preview.label)
                     .font(.caption.weight(.medium))
@@ -560,6 +735,8 @@ struct LauncherView: View {
                     Label("Enable Accessibility for Window & Auto-Paste", systemImage: "exclamationmark.triangle.fill")
                         .font(.caption)
                         .foregroundStyle(.orange)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                 }
                 .buttonStyle(.plain)
             } else {
@@ -590,7 +767,9 @@ struct LauncherView: View {
             Text(label)
                 .font(.caption2)
                 .foregroundStyle(.secondary)
+                .lineLimit(1)
         }
+        .fixedSize(horizontal: true, vertical: false)
     }
 }
 
@@ -752,6 +931,9 @@ private struct ResultRowView: View {
 
     private var symbolForegroundColor: Color {
         if case .calendarEvent(let event) = result.kind, let rgb = event.calendarColor {
+            return Color(red: rgb.red, green: rgb.green, blue: rgb.blue)
+        }
+        if case .reminder(let item) = result.kind, let rgb = item.listColor {
             return Color(red: rgb.red, green: rgb.green, blue: rgb.blue)
         }
         if let color = result.symbolColor {

@@ -238,9 +238,9 @@ struct CmdBarTests {
             clipboardMonitor: clipboardMonitor
         )
 
-        // Root overview shows exactly the 13 root commands (alphabetical, Settings last)
+        // Root overview shows exactly the 14 root commands (alphabetical, Settings last)
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 13)
+        #expect(vm.results.count == 14)
         #expect(vm.results.map(\.title) == [
             "Apps",
             "Calendar",
@@ -248,6 +248,7 @@ struct CmdBarTests {
             "Emoji",
             "Files",
             "Generator",
+            "Reminders",
             "Safari",
             "Scripts",
             "System",
@@ -272,10 +273,10 @@ struct CmdBarTests {
         #expect(vm.results.count == 1)
         #expect(vm.results[0].category == .clipboard)
 
-        // Exiting returns to the 13 root commands
+        // Exiting returns to the 14 root commands
         vm.exitToRoot()
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 13)
+        #expect(vm.results.count == 14)
     }
 
     // MARK: - Apps Settings & Custom Search Paths
@@ -1879,5 +1880,88 @@ struct CmdBarTests {
         #expect(destSettings.calendarRange == .next14Days)
         #expect(destSettings.showCalendarInMenuBar == true)
         #expect(destSettings.calendarHotkey == HotkeyCombo(keyCode: 8, modifiers: 2048))
+    }
+
+    @Test @MainActor func remindersSortingFormattingURLAndSettingsRoundTrip() throws {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 0)!
+        let now = try #require(cal.date(from: DateComponents(year: 2026, month: 12, day: 12, hour: 15, minute: 30)))
+        let yesterday = try #require(cal.date(byAdding: .day, value: -1, to: cal.startOfDay(for: now)))
+        let tomorrow = try #require(cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: now)))
+
+        let overdue = ReminderItem(
+            id: "r1",
+            calendarItemIdentifier: "REM-1",
+            title: "Pay rent",
+            dueDate: yesterday,
+            hasDueTime: false,
+            priority: .high,
+            listTitle: "Personal"
+        )
+        let upcoming = ReminderItem(
+            id: "r2",
+            calendarItemIdentifier: "REM-2",
+            title: "Buy milk",
+            dueDate: tomorrow,
+            hasDueTime: false,
+            priority: .none,
+            listTitle: "Groceries"
+        )
+        let undatedHigh = ReminderItem(
+            id: "r3",
+            calendarItemIdentifier: "REM-3",
+            title: "Review PR",
+            priority: .high,
+            listTitle: "Work"
+        )
+        let undatedNone = ReminderItem(
+            id: "r4",
+            calendarItemIdentifier: "REM-4",
+            title: "Clean desk",
+            priority: .none,
+            listTitle: "Personal"
+        )
+
+        #expect(overdue.isOverdue(relativeTo: now, calendar: cal))
+        #expect(!upcoming.isOverdue(relativeTo: now, calendar: cal))
+        #expect(overdue.formattedSubtitle(relativeTo: now, calendar: cal).contains("Overdue"))
+        #expect(overdue.formattedSubtitle(relativeTo: now, calendar: cal).contains("High priority"))
+        #expect(undatedNone.formattedSubtitle(relativeTo: now, calendar: cal) == "Personal")
+
+        let sorted = RemindersManager.sortReminders([undatedNone, upcoming, undatedHigh, overdue], filter: .all)
+        #expect(sorted.map(\.id) == ["r1", "r2", "r3", "r4"])
+
+        #expect(
+            RemindersManager.reminderURL(identifier: "REM-1")?.absoluteString
+                == "x-apple-reminderkit://REMCDReminder/REM-1"
+        )
+
+        // Priority mapping
+        #expect(ReminderPriority(eventKitPriority: 1) == .high)
+        #expect(ReminderPriority(eventKitPriority: 5) == .medium)
+        #expect(ReminderPriority(eventKitPriority: 9) == .low)
+        #expect(ReminderPriority(eventKitPriority: 0) == .none)
+
+        // Settings persistence & JSON round-trip
+        let suiteName = "cmdbar.tests.reminders.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        #expect(settings.remindersFilter == .all)
+        #expect(settings.showRemindersInMenuBar == false)
+        settings.remindersFilter = .today
+        settings.showRemindersInMenuBar = true
+        settings.remindersHotkey = HotkeyCombo(keyCode: 15, modifiers: 2048)
+        let exported = try settings.exportSettingsData()
+
+        let destSuite = "cmdbar.tests.reminders.import.\(UUID().uuidString)"
+        let destDefaults = try #require(UserDefaults(suiteName: destSuite))
+        defer { destDefaults.removePersistentDomain(forName: destSuite) }
+        let destSettings = SettingsStore(defaults: destDefaults)
+        try destSettings.importSettingsData(exported)
+        #expect(destSettings.remindersFilter == .today)
+        #expect(destSettings.showRemindersInMenuBar == true)
+        #expect(destSettings.remindersHotkey == HotkeyCombo(keyCode: 15, modifiers: 2048))
     }
 }

@@ -18,6 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private var statusItem: NSStatusItem?
     private var timerMenuBar: TimerMenuBarController?
     private var calendarMenuBar: CalendarMenuBarController?
+    private var remindersMenuBar: RemindersMenuBarController?
     private var scriptMenuBar: ScriptMenuBarController?
     private var panel: FloatingPanel?
     private var settingsWindow: NSWindow?
@@ -27,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private let updateCheckService = UpdateCheckService()
     private let timerManager = TimerManager()
     private let calendarManager = CalendarManager()
+    private let remindersManager = RemindersManager()
     private let emojiCatalog = EmojiCatalog()
     private var apps: Apps!
     private var files: Files!
@@ -53,6 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         static let openAudioInput: UInt32 = 14
         static let openWebSearch: UInt32 = 15
         static let openCalendar: UInt32 = 16
+        static let openReminders: UInt32 = 17
         static let windowLayoutBase: UInt32 = 100
         static let scriptSourceBase: UInt32 = 200
     }
@@ -83,7 +86,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             clipboardMonitor: clipboardMonitor,
             updateCheckService: updateCheckService,
             timerManager: timerManager,
-            calendarManager: calendarManager
+            calendarManager: calendarManager,
+            remindersManager: remindersManager
         )
         viewModel.onDismiss = { [weak self] in
             self?.hideLauncher()
@@ -133,6 +137,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             }
             self.timerMenuBar?.update()
             self.calendarMenuBar?.update()
+            self.remindersMenuBar?.update()
             self.scriptMenuBar?.sync()
             if self.panel?.isVisible == true {
                 if let active = self.viewModel.activeRootCommand, !self.settings.isCommandEnabled(active) {
@@ -161,6 +166,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         settings.onCalendarDisplayChanged = { [weak self] in
             self?.calendarMenuBar?.update()
         }
+        settings.onRemindersDisplayChanged = { [weak self] in
+            self?.remindersMenuBar?.update()
+        }
 
         updateCheckService.checkForUpdate()
     }
@@ -169,6 +177,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         timerManager.stop()
         timerMenuBar?.removeStatusItem()
         calendarMenuBar?.removeStatusItem()
+        remindersMenuBar?.removeStatusItem()
         scriptMenuBar?.stopAll()
         clipboardMonitor?.stop()
         hotkeyManager?.unregisterAll()
@@ -199,6 +208,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         if settings.isCommandEnabled(.calendar), let calendarHotkey = settings.calendarHotkey {
             hotkeyManager.register(id: HotkeyID.openCalendar, hotkey: calendarHotkey) { [weak self] in
                 self?.toggleLauncher(rootCommand: .calendar)
+            }
+        }
+
+        if settings.isCommandEnabled(.reminders), let remindersHotkey = settings.remindersHotkey {
+            hotkeyManager.register(id: HotkeyID.openReminders, hotkey: remindersHotkey) { [weak self] in
+                self?.toggleLauncher(rootCommand: .reminders)
             }
         }
 
@@ -359,6 +374,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         calendarController.update()
         self.calendarMenuBar = calendarController
 
+        let remindersController = RemindersMenuBarController(
+            settings: settings,
+            remindersManager: remindersManager,
+            onOpenReminders: { [weak self] in
+                self?.showLauncher(rootCommand: .reminders)
+            }
+        )
+        remindersController.update()
+        self.remindersMenuBar = remindersController
+
         let scriptController = ScriptMenuBarController(
             scripts: scripts,
             settings: settings,
@@ -475,16 +500,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
             let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
 
-            // When creating a new calendar event, let text fields & date pickers handle
+            // When creating a new calendar event or reminder, let text fields & pickers handle
             // normal typing/arrows/Return, while intercepting Esc and Cmd+Return.
-            if self.viewModel.isCreatingCalendarEvent {
+            if self.viewModel.isCreatingCalendarEvent || self.viewModel.isCreatingReminder {
                 switch Int(event.keyCode) {
                 case kVK_Escape:
                     self.viewModel.navigateBack()
                     return nil
                 case kVK_Return, kVK_ANSI_KeypadEnter where mods.contains(.command):
                     if mods.contains(.command) {
-                        self.viewModel.saveNewCalendarEvent()
+                        if self.viewModel.isCreatingCalendarEvent {
+                            self.viewModel.saveNewCalendarEvent()
+                        } else {
+                            self.viewModel.saveNewReminder()
+                        }
                         return nil
                     }
                     return event
@@ -573,11 +602,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                     self.viewModel.cycleCalendarRange(by: mods == .shift ? -1 : 1)
                     return nil
                 }
+                if self.viewModel.activeRootCommand == .reminders && !self.viewModel.isCreatingReminder {
+                    self.viewModel.cycleRemindersFilter(by: mods == .shift ? -1 : 1)
+                    return nil
+                }
                 return event
 
             case kVK_ANSI_N where mods == .command:
                 if self.viewModel.activeRootCommand == .calendar && !self.viewModel.isCreatingCalendarEvent {
                     self.viewModel.beginCreateCalendarEvent()
+                    return nil
+                }
+                if self.viewModel.activeRootCommand == .reminders && !self.viewModel.isCreatingReminder {
+                    self.viewModel.beginCreateReminder()
                     return nil
                 }
                 return event

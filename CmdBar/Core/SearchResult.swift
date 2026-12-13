@@ -8,6 +8,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
     case emoji
     case files
     case generator
+    case reminders
     case safari
     case scripts
     case system
@@ -24,6 +25,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .calendar: return "Calendar"
         case .files: return "Files"
         case .generator: return "Generator"
+        case .reminders: return "Reminders"
         case .clipboard: return "Clipboard"
         case .windows: return "Windows"
         case .safari: return "Safari"
@@ -42,6 +44,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .calendar: return "View upcoming events and create new events"
         case .files: return "Fuzzy search files and folders"
         case .generator: return "Generate random strings, PINs, UUIDs, hex, and Lorem Ipsum"
+        case .reminders: return "View, complete, and create reminders"
         case .clipboard: return "Search copied text and files"
         case .windows: return "Switch open windows and snap window layouts"
         case .safari: return "Search open Safari tabs, bookmarks, and Reading List"
@@ -60,6 +63,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .calendar: return "calendar"
         case .files: return "folder"
         case .generator: return "key"
+        case .reminders: return "checklist"
         case .clipboard: return "clipboard"
         case .windows: return "macwindow.on.rectangle"
         case .safari: return "safari"
@@ -78,6 +82,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .calendar: return "Search events…"
         case .files: return "Search files and folders…"
         case .generator: return "Search generators…"
+        case .reminders: return "Search reminders…"
         case .clipboard: return "Search clipboard…"
         case .windows: return "Search window layouts…"
         case .safari: return "Search Safari…"
@@ -96,6 +101,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .calendar: return ["calendar", "events", "schedule", "meetings", "agenda", "today", "tomorrow"]
         case .files: return ["files", "file", "folder", "folders", "find", "fzf", "fd", "finder", "documents", "downloads"]
         case .generator: return ["generator", "generate", "random", "string", "password", "pw", "uuid", "hex", "pin", "lorem", "ipsum"]
+        case .reminders: return ["reminders", "reminder", "tasks", "todo", "todos", "checklist"]
         case .clipboard: return ["clipboard", "clip", "history", "paste", "copy"]
         case .windows: return ["window", "windows", "win", "switcher", "layout", "tile", "snap", "resize"]
         case .safari: return ["safari", "browser", "tabs", "bookmarks", "reading", "web"]
@@ -116,6 +122,7 @@ enum ResultCategory: String, CaseIterable {
     case generator = "Generator"
     case app = "App"
     case calendar = "Calendar"
+    case reminders = "Reminders"
     case file = "File"
     case openWindow = "Window"
     case windowAction = "Layout"
@@ -146,6 +153,7 @@ enum SearchResultKind {
     case calculator(CalculatorResult)
     case app(AppItem)
     case calendarEvent(CalendarEventItem)
+    case reminder(ReminderItem)
     case file(FileEntry)
     case windowAction(WindowLayoutAction)
     case openWindow(OpenWindowItem)
@@ -202,7 +210,7 @@ struct SearchResult: Identifiable {
 
     var isDeletable: Bool {
         switch kind {
-        case .clipboard, .activeTimer:
+        case .clipboard, .activeTimer, .reminder:
             return true
         case .app(let app):
             return app.isUninstallable
