@@ -180,6 +180,7 @@ nonisolated struct SettingsSnapshot: Codable, Equatable, Sendable {
     var audioOutputHotkey: HotkeyCombo?
     var audioInputHotkey: HotkeyCombo?
     var timerHotkey: HotkeyCombo?
+    var translatorHotkey: HotkeyCombo?
     var webSearchHotkey: HotkeyCombo?
     var emojiHotkey: HotkeyCombo?
     var filesHotkey: HotkeyCombo?
@@ -209,6 +210,10 @@ nonisolated struct SettingsSnapshot: Codable, Equatable, Sendable {
     var webSearchCustomURLTemplate: String?
     var calendarRange: CalendarRange?
     var remindersFilter: ReminderFilter?
+    var translatorDefaultTargetLanguage: String?
+    var translatorFallbackTargetLanguage: String?
+    var translatorQuickSwitchLanguages: [String]?
+    var translatorAutoFillSelectedText: Bool?
     var disabledRootCommands: [String]?
 }
 
@@ -292,6 +297,26 @@ final class SettingsStore {
 
     var timerHotkey: HotkeyCombo? {
         didSet { saveOptionalCodable(timerHotkey, forKey: Keys.timerHotkey); onHotkeysChanged?() }
+    }
+
+    var translatorHotkey: HotkeyCombo? {
+        didSet { saveOptionalCodable(translatorHotkey, forKey: Keys.translatorHotkey); onHotkeysChanged?() }
+    }
+
+    var translatorDefaultTargetLanguage: String {
+        didSet { defaults.set(translatorDefaultTargetLanguage, forKey: Keys.translatorDefaultTargetLanguage) }
+    }
+
+    var translatorFallbackTargetLanguage: String {
+        didSet { defaults.set(translatorFallbackTargetLanguage, forKey: Keys.translatorFallbackTargetLanguage) }
+    }
+
+    var translatorQuickSwitchLanguages: [String] {
+        didSet { defaults.set(translatorQuickSwitchLanguages, forKey: Keys.translatorQuickSwitchLanguages) }
+    }
+
+    var translatorAutoFillSelectedText: Bool {
+        didSet { defaults.set(translatorAutoFillSelectedText, forKey: Keys.translatorAutoFillSelectedText) }
     }
 
     var webSearchHotkey: HotkeyCombo? {
@@ -509,6 +534,11 @@ final class SettingsStore {
         static let audioOutputHotkey = "cmdbar.audioOutputHotkey"
         static let audioInputHotkey = "cmdbar.audioInputHotkey"
         static let timerHotkey = "cmdbar.timerHotkey"
+        static let translatorHotkey = "cmdbar.translatorHotkey"
+        static let translatorDefaultTargetLanguage = "cmdbar.translatorDefaultTargetLanguage"
+        static let translatorFallbackTargetLanguage = "cmdbar.translatorFallbackTargetLanguage"
+        static let translatorQuickSwitchLanguages = "cmdbar.translatorQuickSwitchLanguages"
+        static let translatorAutoFillSelectedText = "cmdbar.translatorAutoFillSelectedText"
         static let webSearchHotkey = "cmdbar.webSearchHotkey"
         static let webSearchEngine = "cmdbar.webSearchEngine"
         static let webSearchCustomURLTemplate = "cmdbar.webSearchCustomURLTemplate"
@@ -555,6 +585,33 @@ final class SettingsStore {
         self.audioOutputHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.audioOutputHotkey)
         self.audioInputHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.audioInputHotkey)
         self.timerHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.timerHotkey)
+        self.translatorHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.translatorHotkey)
+        let defaultTarget = defaults.string(forKey: Keys.translatorDefaultTargetLanguage) ?? "en"
+        self.translatorDefaultTargetLanguage = defaultTarget
+        let fallbackTarget: String
+        if let storedFallback = defaults.string(forKey: Keys.translatorFallbackTargetLanguage), !storedFallback.isEmpty {
+            fallbackTarget = storedFallback
+        } else {
+            let preferredNonEnglish = Locale.preferredLanguages
+                .map { TranslatorLanguage(identifier: $0) }
+                .first { !TranslatorLanguage.isSameLanguage($0, .english) }
+            fallbackTarget = preferredNonEnglish?.identifier ?? "de"
+        }
+        self.translatorFallbackTargetLanguage = fallbackTarget
+        if let storedQuickSwitch = defaults.stringArray(forKey: Keys.translatorQuickSwitchLanguages), !storedQuickSwitch.isEmpty {
+            self.translatorQuickSwitchLanguages = storedQuickSwitch
+        } else {
+            var initial = [defaultTarget]
+            if fallbackTarget != defaultTarget {
+                initial.append(fallbackTarget)
+            }
+            self.translatorQuickSwitchLanguages = initial
+        }
+        if defaults.object(forKey: Keys.translatorAutoFillSelectedText) != nil {
+            self.translatorAutoFillSelectedText = defaults.bool(forKey: Keys.translatorAutoFillSelectedText)
+        } else {
+            self.translatorAutoFillSelectedText = true
+        }
         self.webSearchHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.webSearchHotkey)
         self.webSearchEngine = defaults.string(forKey: Keys.webSearchEngine).flatMap(WebSearchEngine.init(rawValue:)) ?? .google
         self.webSearchCustomURLTemplate = defaults.string(forKey: Keys.webSearchCustomURLTemplate) ?? ""
@@ -650,6 +707,7 @@ final class SettingsStore {
             audioOutputHotkey: audioOutputHotkey,
             audioInputHotkey: audioInputHotkey,
             timerHotkey: timerHotkey,
+            translatorHotkey: translatorHotkey,
             webSearchHotkey: webSearchHotkey,
             emojiHotkey: emojiHotkey,
             filesHotkey: filesHotkey,
@@ -675,6 +733,10 @@ final class SettingsStore {
             webSearchCustomURLTemplate: webSearchCustomURLTemplate,
             calendarRange: calendarRange,
             remindersFilter: remindersFilter,
+            translatorDefaultTargetLanguage: translatorDefaultTargetLanguage,
+            translatorFallbackTargetLanguage: translatorFallbackTargetLanguage,
+            translatorQuickSwitchLanguages: translatorQuickSwitchLanguages,
+            translatorAutoFillSelectedText: translatorAutoFillSelectedText,
             disabledRootCommands: disabledRootCommands.sorted()
         )
     }
@@ -705,6 +767,7 @@ final class SettingsStore {
         audioOutputHotkey = snapshot.audioOutputHotkey
         audioInputHotkey = snapshot.audioInputHotkey
         timerHotkey = snapshot.timerHotkey
+        translatorHotkey = snapshot.translatorHotkey
         webSearchHotkey = snapshot.webSearchHotkey
         emojiHotkey = snapshot.emojiHotkey
         filesHotkey = snapshot.filesHotkey
@@ -746,6 +809,18 @@ final class SettingsStore {
         if let v = snapshot.webSearchCustomURLTemplate { webSearchCustomURLTemplate = v }
         if let v = snapshot.calendarRange { calendarRange = v }
         if let v = snapshot.remindersFilter { remindersFilter = v }
+        if let v = snapshot.translatorDefaultTargetLanguage, !v.isEmpty {
+            translatorDefaultTargetLanguage = v
+        }
+        if let v = snapshot.translatorFallbackTargetLanguage, !v.isEmpty {
+            translatorFallbackTargetLanguage = v
+        }
+        if let v = snapshot.translatorQuickSwitchLanguages, !v.isEmpty {
+            translatorQuickSwitchLanguages = v
+        }
+        if let v = snapshot.translatorAutoFillSelectedText {
+            translatorAutoFillSelectedText = v
+        }
         if let v = snapshot.disabledRootCommands {
             disabledRootCommands = Set(v.filter { $0 != RootCommand.settings.rawValue })
         }

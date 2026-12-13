@@ -69,6 +69,35 @@ final class LauncherViewModel {
     let calendarManager: CalendarManager
     let notesManager: NotesManager
     let remindersManager: RemindersManager
+    let translatorManager: TranslatorManager
+
+    var translatorInputText: String = "" {
+        didSet {
+            guard translatorInputText != oldValue else { return }
+            scheduleTranslation(debounce: true)
+        }
+    }
+    var translatorSourceLanguage: TranslatorLanguage? = nil {
+        didSet {
+            guard translatorSourceLanguage != oldValue else { return }
+            scheduleTranslation(debounce: false)
+        }
+    }
+    var translatorTargetLanguage: TranslatorLanguage = .english {
+        didSet {
+            guard translatorTargetLanguage != oldValue else { return }
+            scheduleTranslation(debounce: false)
+        }
+    }
+    private(set) var translatorDetectedLanguage: TranslatorLanguage?
+    private(set) var translatorEffectiveTarget: TranslatorLanguage?
+    private(set) var translatorOutputText: String = ""
+    private(set) var isTranslating: Bool = false
+    private(set) var translatorErrorMessage: String?
+    private(set) var translatorMissingPackPair: (source: TranslatorLanguage, target: TranslatorLanguage)?
+    private var translationTask: Task<Void, Never>?
+    private var translatorLanguageRefreshTask: Task<Void, Never>?
+    private var suppressTranslationSchedule: Bool = false
 
     private(set) var calendarEvents: [CalendarEventItem] = []
     private(set) var calendarOptions: [CalendarOption] = []
@@ -141,6 +170,7 @@ final class LauncherViewModel {
 
     var onDismiss: (() -> Void)?
     var onOpenSettings: (() -> Void)?
+    var onOpenTranslatorSettings: (() -> Void)?
 
     init(
         settings: SettingsStore,
@@ -154,7 +184,8 @@ final class LauncherViewModel {
         timerManager: TimerManager = TimerManager(enableNotifications: false),
         calendarManager: CalendarManager = CalendarManager(),
         notesManager: NotesManager = NotesManager(),
-        remindersManager: RemindersManager = RemindersManager()
+        remindersManager: RemindersManager = RemindersManager(),
+        translatorManager: TranslatorManager = TranslatorManager()
     ) {
         self.settings = settings
         self.apps = apps
@@ -168,8 +199,10 @@ final class LauncherViewModel {
         self.calendarManager = calendarManager
         self.notesManager = notesManager
         self.remindersManager = remindersManager
+        self.translatorManager = translatorManager
         self.activeCalendarRange = settings.calendarRange
         self.activeRemindersFilter = settings.remindersFilter
+        self.translatorTargetLanguage = TranslatorLanguage(identifier: settings.translatorDefaultTargetLanguage)
         rebuildResults()
     }
 
@@ -186,7 +219,8 @@ final class LauncherViewModel {
     }
 
     var isSearchInputDisabled: Bool {
-        activeGeneratorSubcommand?.acceptsLength == false
+        activeRootCommand == .translator
+            || activeGeneratorSubcommand?.acceptsLength == false
             || uninstallingApp != nil
             || isCreatingCalendarEvent
             || isCreatingNote
@@ -268,6 +302,22 @@ final class LauncherViewModel {
         if isCreatingReminder {
             hints.append(FooterShortcutHint(key: "⌘↩", label: "Create"))
             hints.append(FooterShortcutHint(key: "⎋", label: "Cancel"))
+            return hints
+        }
+
+        if activeRootCommand == .translator {
+            if !translatorOutputText.isEmpty {
+                hints.append(FooterShortcutHint(
+                    key: "↩",
+                    label: settings.autoPasteOnSelect ? "Paste" : "Copy"
+                ))
+                if settings.autoPasteOnSelect {
+                    hints.append(FooterShortcutHint(key: "⌘↩", label: "Copy"))
+                }
+            }
+            hints.append(FooterShortcutHint(key: "⇥", label: "Language"))
+            hints.append(FooterShortcutHint(key: "⌘S", label: "Swap"))
+            hints.append(FooterShortcutHint(key: "⎋", label: "Back"))
             return hints
         }
 
@@ -494,6 +544,8 @@ final class LauncherViewModel {
             files.refreshIfStale()
         } else if self.activeRootCommand == .scripts {
             scripts.refresh()
+        } else if self.activeRootCommand == .translator {
+            enterTranslator()
         }
         rebuildResults()
     }
@@ -544,6 +596,8 @@ final class LauncherViewModel {
             files.refreshIfStale()
         } else if command == .scripts {
             scripts.refresh()
+        } else if command == .translator {
+            enterTranslator()
         }
 
         if query.isEmpty {
@@ -1241,6 +1295,9 @@ final class LauncherViewModel {
         }
 
         guard activeRootCommand != nil else { return }
+        if activeRootCommand == .translator {
+            clearTranslatorState()
+        }
         activeRootCommand = nil
         windowSwitcherOnly = false
         if query.isEmpty {
@@ -1255,6 +1312,7 @@ final class LauncherViewModel {
     func exitToRoot() {
         cancelActiveScriptRun()
         clearUninstallState()
+        clearTranslatorState()
         activeGeneratorSubcommand = nil
         activeSafariSubcommand = nil
         activeSystemAudioDirection = nil
@@ -2000,6 +2058,8 @@ final class LauncherViewModel {
             return buildSafariResults(query: trimmed)
         case .timer:
             return buildTimerResults(query: trimmed)
+        case .translator:
+            return []
         case .emoji:
             return buildEmojiResults(query: trimmed)
         case .scripts:
@@ -3028,5 +3088,228 @@ final class LauncherViewModel {
             return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
         }
         return items
+    }
+
+    // MARK: - Translator
+
+    var translatorSourceLabel: String {
+        if let source = translatorSourceLanguage {
+            return source.displayName
+        }
+        if let detected = translatorDetectedLanguage {
+            return "Auto (\(detected.displayName))"
+        }
+        return "Auto-Detect"
+    }
+
+    var translatorDisplayedTargetLanguage: TranslatorLanguage {
+        translatorEffectiveTarget ?? translatorTargetLanguage
+    }
+
+    private func enterTranslator() {
+        translationTask?.cancel()
+        translationTask = nil
+
+        let defaultTarget = TranslatorLanguage(identifier: settings.translatorDefaultTargetLanguage)
+        let fallbackTarget = TranslatorLanguage(identifier: settings.translatorFallbackTargetLanguage)
+
+        suppressTranslationSchedule = true
+        translatorSourceLanguage = nil
+        translatorTargetLanguage = defaultTarget
+        translatorDetectedLanguage = nil
+        translatorEffectiveTarget = nil
+        translatorOutputText = ""
+        translatorErrorMessage = nil
+        translatorMissingPackPair = nil
+        isTranslating = false
+
+        if settings.translatorAutoFillSelectedText,
+           let selected = TranslatorManager.readSelectedText(from: previousApp)
+        {
+            translatorInputText = selected
+        } else {
+            translatorInputText = ""
+        }
+        suppressTranslationSchedule = false
+
+        translatorLanguageRefreshTask?.cancel()
+        translatorLanguageRefreshTask = Task { [weak self] in
+            guard let self else { return }
+            await self.translatorManager.refreshLanguages(
+                referenceTarget: defaultTarget,
+                fallbackTarget: fallbackTarget
+            )
+        }
+
+        if !translatorInputText.isEmpty {
+            scheduleTranslation(debounce: false)
+        }
+    }
+
+    private func clearTranslatorState() {
+        translationTask?.cancel()
+        translationTask = nil
+        suppressTranslationSchedule = true
+        translatorInputText = ""
+        translatorSourceLanguage = nil
+        translatorDetectedLanguage = nil
+        translatorEffectiveTarget = nil
+        translatorOutputText = ""
+        translatorErrorMessage = nil
+        translatorMissingPackPair = nil
+        isTranslating = false
+        suppressTranslationSchedule = false
+    }
+
+    func scheduleTranslation(debounce: Bool) {
+        guard !suppressTranslationSchedule, activeRootCommand == .translator else { return }
+
+        translationTask?.cancel()
+        let text = translatorInputText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else {
+            translatorOutputText = ""
+            translatorDetectedLanguage = nil
+            translatorEffectiveTarget = nil
+            translatorErrorMessage = nil
+            translatorMissingPackPair = nil
+            isTranslating = false
+            return
+        }
+
+        let selectedSource = translatorSourceLanguage
+        let selectedTarget = translatorTargetLanguage
+        let defaultTarget = TranslatorLanguage(identifier: settings.translatorDefaultTargetLanguage)
+        let fallbackTarget = TranslatorLanguage(identifier: settings.translatorFallbackTargetLanguage)
+        let supported = translatorManager.supportedLanguages
+
+        translationTask = Task { [weak self] in
+            if debounce {
+                try? await Task.sleep(for: .milliseconds(300))
+                guard !Task.isCancelled else { return }
+            }
+            guard let self else { return }
+
+            let detected: TranslatorLanguage? = selectedSource == nil
+                ? TranslatorManager.detectLanguage(for: text, among: supported)
+                : nil
+            self.translatorDetectedLanguage = detected
+
+            let resolved = TranslatorManager.resolveLanguagePair(
+                selectedSource: selectedSource,
+                selectedTarget: selectedTarget,
+                detectedSource: detected,
+                defaultTarget: defaultTarget,
+                fallbackTarget: fallbackTarget
+            )
+
+            switch resolved {
+            case .undetected:
+                self.translatorEffectiveTarget = nil
+                self.translatorOutputText = ""
+                self.translatorMissingPackPair = nil
+                self.translatorErrorMessage = nil
+                self.isTranslating = false
+                return
+
+            case .sameLanguage(let lang):
+                self.translatorEffectiveTarget = lang
+                self.translatorOutputText = text
+                self.translatorMissingPackPair = nil
+                self.translatorErrorMessage = nil
+                self.isTranslating = false
+                return
+
+            case .ready(let source, let target, _):
+                self.translatorEffectiveTarget = target
+                self.translatorMissingPackPair = nil
+                self.translatorErrorMessage = nil
+                self.isTranslating = true
+
+                do {
+                    let translated = try await self.translatorManager.translate(
+                        text: text,
+                        from: source,
+                        to: target
+                    )
+                    guard !Task.isCancelled else { return }
+                    self.translatorOutputText = translated
+                    self.isTranslating = false
+                } catch let error as TranslatorError {
+                    guard !Task.isCancelled else { return }
+                    self.translatorOutputText = ""
+                    self.isTranslating = false
+                    if case .notInstalled(let src, let tgt) = error {
+                        self.translatorMissingPackPair = (src, tgt)
+                    }
+                    self.translatorErrorMessage = error.localizedDescription
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    self.translatorOutputText = ""
+                    self.isTranslating = false
+                    self.translatorErrorMessage = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    func cycleTranslatorTargetLanguage(by delta: Int) {
+        let defaultTarget = TranslatorLanguage(identifier: settings.translatorDefaultTargetLanguage)
+        let fallbackTarget = TranslatorLanguage(identifier: settings.translatorFallbackTargetLanguage)
+        let quickSwitch = settings.translatorQuickSwitchLanguages.map { TranslatorLanguage(identifier: $0) }
+        var options = TranslatorManager.cycleTargets(
+            quickSwitch: quickSwitch,
+            defaultTarget: defaultTarget,
+            fallbackTarget: fallbackTarget
+        )
+        // Skip the active/detected source language so Tab never gets stuck on a smart-flip back to defaultTarget.
+        if let activeSource = translatorSourceLanguage ?? translatorDetectedLanguage {
+            let filtered = options.filter { !TranslatorLanguage.isSameLanguage($0, activeSource) }
+            if !filtered.isEmpty {
+                options = filtered
+            }
+        }
+        guard !options.isEmpty else { return }
+
+        let current = translatorDisplayedTargetLanguage
+        let currentIndex = options.firstIndex { $0.identifier == current.identifier }
+            ?? options.firstIndex { TranslatorLanguage.isSameLanguage($0, current) }
+            ?? 0
+        let nextIndex = (currentIndex + delta + options.count) % options.count
+        translatorTargetLanguage = options[nextIndex]
+    }
+
+    func swapTranslatorLanguages() {
+        let effectiveSource = translatorSourceLanguage ?? translatorDetectedLanguage
+        let effectiveTarget = translatorEffectiveTarget ?? translatorTargetLanguage
+        guard let source = effectiveSource, !TranslatorLanguage.isSameLanguage(source, effectiveTarget) else {
+            return
+        }
+
+        let currentOutput = translatorOutputText
+        suppressTranslationSchedule = true
+        translatorSourceLanguage = effectiveTarget
+        translatorTargetLanguage = source
+        translatorDetectedLanguage = nil
+        translatorEffectiveTarget = source
+        if !currentOutput.isEmpty {
+            translatorInputText = currentOutput
+            translatorOutputText = ""
+        }
+        suppressTranslationSchedule = false
+        scheduleTranslation(debounce: false)
+    }
+
+    func copyTranslation(copyOnly: Bool) {
+        let output = translatorOutputText
+        guard !output.isEmpty else { return }
+
+        clipboardMonitor.copyToPasteboard(
+            output,
+            trackInHistory: settings.isCommandEnabled(.clipboard)
+        )
+        let shouldPaste = !copyOnly && settings.autoPasteOnSelect
+        let target = previousApp
+        onDismiss?()
+        clipboardMonitor.pasteIntoPreviousApp(previousApp: target, autoPaste: shouldPaste)
     }
 }

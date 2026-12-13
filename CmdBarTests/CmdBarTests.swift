@@ -239,9 +239,9 @@ struct CmdBarTests {
             clipboardMonitor: clipboardMonitor
         )
 
-        // Root overview shows exactly the 15 root commands (alphabetical, Settings last)
+        // Root overview shows exactly the 16 root commands (alphabetical, Settings last)
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 15)
+        #expect(vm.results.count == 16)
         #expect(vm.results.map(\.title) == [
             "Apps",
             "Calendar",
@@ -255,6 +255,7 @@ struct CmdBarTests {
             "Scripts",
             "System",
             "Timer",
+            "Translator",
             "Web Search",
             "Windows",
             "Settings",
@@ -275,10 +276,10 @@ struct CmdBarTests {
         #expect(vm.results.count == 1)
         #expect(vm.results[0].category == .clipboard)
 
-        // Exiting returns to the 15 root commands
+        // Exiting returns to the 16 root commands
         vm.exitToRoot()
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 15)
+        #expect(vm.results.count == 16)
     }
 
     // MARK: - Apps Settings & Custom Search Paths
@@ -2053,5 +2054,125 @@ struct CmdBarTests {
         let destSettings = SettingsStore(defaults: destDefaults)
         try destSettings.importSettingsData(exported)
         #expect(destSettings.notesHotkey == HotkeyCombo(keyCode: 45, modifiers: 2048))
+    }
+
+    @Test @MainActor func translatorLanguageResolutionCycleAndSettingsRoundTrip() throws {
+        let en = TranslatorLanguage(identifier: "en")
+        let enGB = TranslatorLanguage(identifier: "en-GB")
+        let de = TranslatorLanguage(identifier: "de")
+        let fr = TranslatorLanguage(identifier: "fr")
+        let zhHans = TranslatorLanguage(identifier: "zh-Hans")
+        let zhHant = TranslatorLanguage(identifier: "zh-Hant")
+
+        // Language equality
+        #expect(TranslatorLanguage.isSameLanguage(en, enGB))
+        #expect(!TranslatorLanguage.isSameLanguage(en, de))
+        #expect(!TranslatorLanguage.isSameLanguage(zhHans, zhHant))
+
+        // Auto-detect: German text -> English target (no flip)
+        let deToEn = TranslatorManager.resolveLanguagePair(
+            selectedSource: nil,
+            selectedTarget: en,
+            detectedSource: de,
+            defaultTarget: en,
+            fallbackTarget: de
+        )
+        #expect(deToEn == .ready(source: de, target: en, didFlipToFallback: false))
+
+        // Auto-detect: English text -> flips to German fallback
+        let enToFallback = TranslatorManager.resolveLanguagePair(
+            selectedSource: nil,
+            selectedTarget: en,
+            detectedSource: en,
+            defaultTarget: en,
+            fallbackTarget: de
+        )
+        #expect(enToFallback == .ready(source: en, target: de, didFlipToFallback: true))
+
+        // Auto-detect: French text while manually targeting French -> flips to default target (English)
+        let frToDefault = TranslatorManager.resolveLanguagePair(
+            selectedSource: nil,
+            selectedTarget: fr,
+            detectedSource: fr,
+            defaultTarget: en,
+            fallbackTarget: de
+        )
+        #expect(frToDefault == .ready(source: fr, target: en, didFlipToFallback: true))
+
+        // Explicit same language -> sameLanguage
+        let explicitSame = TranslatorManager.resolveLanguagePair(
+            selectedSource: en,
+            selectedTarget: enGB,
+            detectedSource: nil,
+            defaultTarget: en,
+            fallbackTarget: de
+        )
+        #expect(explicitSame == .sameLanguage(en))
+
+        // Undetected source -> undetected
+        let undetected = TranslatorManager.resolveLanguagePair(
+            selectedSource: nil,
+            selectedTarget: en,
+            detectedSource: nil,
+            defaultTarget: en,
+            fallbackTarget: de
+        )
+        #expect(undetected == .undetected)
+
+        // Tab cycling targets
+        let quickSwitchCycle = TranslatorManager.cycleTargets(
+            quickSwitch: [en, de, fr],
+            defaultTarget: en,
+            fallbackTarget: de
+        )
+        #expect(quickSwitchCycle == [en, de, fr])
+
+        let fallbackCycle = TranslatorManager.cycleTargets(
+            quickSwitch: [],
+            defaultTarget: en,
+            fallbackTarget: de
+        )
+        #expect(fallbackCycle == [en, de])
+
+        // NaturalLanguage detection
+        let detectedGerman = TranslatorManager.detectLanguage(
+            for: "Guten Morgen, wie geht es dir heute?",
+            among: TranslatorLanguage.fallbackList
+        )
+        #expect(detectedGerman != nil)
+        #expect(TranslatorLanguage.isSameLanguage(detectedGerman!, de))
+
+        let detectedEnglish = TranslatorManager.detectLanguage(
+            for: "Good morning, how are you doing today?",
+            among: TranslatorLanguage.fallbackList
+        )
+        #expect(detectedEnglish != nil)
+        #expect(TranslatorLanguage.isSameLanguage(detectedEnglish!, en))
+
+        // Settings persistence & JSON round-trip
+        let suiteName = "cmdbar.tests.translator.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        #expect(settings.translatorDefaultTargetLanguage == "en")
+        #expect(settings.translatorAutoFillSelectedText == true)
+        settings.translatorDefaultTargetLanguage = "fr"
+        settings.translatorFallbackTargetLanguage = "es"
+        settings.translatorQuickSwitchLanguages = ["fr", "es", "de"]
+        settings.translatorAutoFillSelectedText = false
+        settings.translatorHotkey = HotkeyCombo(keyCode: 17, modifiers: 2048)
+        let exported = try settings.exportSettingsData()
+
+        let destSuite = "cmdbar.tests.translator.import.\(UUID().uuidString)"
+        let destDefaults = try #require(UserDefaults(suiteName: destSuite))
+        defer { destDefaults.removePersistentDomain(forName: destSuite) }
+        let destSettings = SettingsStore(defaults: destDefaults)
+        try destSettings.importSettingsData(exported)
+        #expect(destSettings.translatorDefaultTargetLanguage == "fr")
+        #expect(destSettings.translatorFallbackTargetLanguage == "es")
+        #expect(destSettings.translatorQuickSwitchLanguages == ["fr", "es", "de"])
+        #expect(destSettings.translatorAutoFillSelectedText == false)
+        #expect(destSettings.translatorHotkey == HotkeyCombo(keyCode: 17, modifiers: 2048))
     }
 }

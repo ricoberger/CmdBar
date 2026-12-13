@@ -7,6 +7,7 @@ struct LauncherView: View {
     @FocusState private var isNewEventTitleFocused: Bool
     @FocusState private var isNewNoteTitleFocused: Bool
     @FocusState private var isNewReminderTitleFocused: Bool
+    @FocusState private var isTranslatorInputFocused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
@@ -23,6 +24,8 @@ struct LauncherView: View {
                 noteCreateView
             } else if viewModel.isCreatingReminder {
                 reminderCreateView
+            } else if viewModel.activeRootCommand == .translator {
+                translatorView
             } else if let preview = viewModel.activeGeneratorPreview {
                 generatorPreviewView(preview: preview)
             } else if viewModel.results.isEmpty {
@@ -82,26 +85,31 @@ struct LauncherView: View {
                     .foregroundStyle(.secondary)
             }
 
-            TextField(
-                viewModel.searchPlaceholder,
-                text: $viewModel.query
-            )
-            .textFieldStyle(.plain)
-            .font(.system(size: 18, weight: .regular))
-            .disabled(viewModel.isSearchInputDisabled)
-            .focused($isSearchFocused)
-            .onSubmit {
-                viewModel.executeSelected()
-            }
-
-            if !viewModel.query.isEmpty {
-                Button {
-                    viewModel.query = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.secondary)
+            if viewModel.activeRootCommand == .translator {
+                Spacer(minLength: 8)
+                translatorHeaderControls
+            } else {
+                TextField(
+                    viewModel.searchPlaceholder,
+                    text: $viewModel.query
+                )
+                .textFieldStyle(.plain)
+                .font(.system(size: 18, weight: .regular))
+                .disabled(viewModel.isSearchInputDisabled)
+                .focused($isSearchFocused)
+                .onSubmit {
+                    viewModel.executeSelected()
                 }
-                .buttonStyle(.plain)
+
+                if !viewModel.query.isEmpty {
+                    Button {
+                        viewModel.query = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
 
             if viewModel.activeRootCommand == .calendar && !viewModel.isCreatingCalendarEvent {
@@ -721,6 +729,223 @@ struct LauncherView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var translatorHeaderControls: some View {
+        let quickSwitch = viewModel.settings.translatorQuickSwitchLanguages.map {
+            TranslatorLanguage(identifier: $0)
+        }
+        let quickSwitchIDs = Set(quickSwitch.map(\.identifier))
+        let otherLanguages = viewModel.translatorManager.supportedLanguages.filter {
+            !quickSwitchIDs.contains($0.identifier)
+        }
+
+        return HStack(spacing: 6) {
+            Menu {
+                Button {
+                    viewModel.translatorSourceLanguage = nil
+                } label: {
+                    if viewModel.translatorSourceLanguage == nil {
+                        Label("Auto-Detect", systemImage: "checkmark")
+                    } else {
+                        Text("Auto-Detect")
+                    }
+                }
+
+                Divider()
+
+                if !quickSwitch.isEmpty {
+                    ForEach(quickSwitch) { lang in
+                        Button {
+                            viewModel.translatorSourceLanguage = lang
+                        } label: {
+                            if viewModel.translatorSourceLanguage == lang {
+                                Label(lang.displayName, systemImage: "checkmark")
+                            } else {
+                                Text(lang.displayName)
+                            }
+                        }
+                    }
+
+                    if !otherLanguages.isEmpty {
+                        Divider()
+                    }
+                }
+
+                ForEach(otherLanguages) { lang in
+                    Button {
+                        viewModel.translatorSourceLanguage = lang
+                    } label: {
+                        if viewModel.translatorSourceLanguage == lang {
+                            Label(lang.displayName, systemImage: "checkmark")
+                        } else {
+                            Text(lang.displayName)
+                        }
+                    }
+                }
+            } label: {
+                Text(viewModel.translatorSourceLabel)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.primary)
+            }
+            .menuStyle(.borderlessButton)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(Color.primary.opacity(0.08), in: Capsule())
+            .fixedSize()
+
+            Button {
+                viewModel.swapTranslatorLanguages()
+            } label: {
+                Image(systemName: "arrow.left.arrow.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 4)
+            }
+            .buttonStyle(.plain)
+            .help("Swap Languages (⌘S)")
+
+            Menu {
+                if !quickSwitch.isEmpty {
+                    ForEach(quickSwitch) { lang in
+                        Button {
+                            viewModel.translatorTargetLanguage = lang
+                        } label: {
+                            if viewModel.translatorDisplayedTargetLanguage.identifier == lang.identifier {
+                                Label(lang.displayName, systemImage: "checkmark")
+                            } else {
+                                Text(lang.displayName)
+                            }
+                        }
+                    }
+
+                    if !otherLanguages.isEmpty {
+                        Divider()
+                    }
+                }
+
+                ForEach(otherLanguages) { lang in
+                    Button {
+                        viewModel.translatorTargetLanguage = lang
+                    } label: {
+                        if viewModel.translatorDisplayedTargetLanguage.identifier == lang.identifier {
+                            Label(lang.displayName, systemImage: "checkmark")
+                        } else {
+                            Text(lang.displayName)
+                        }
+                    }
+                }
+            } label: {
+                Text(viewModel.translatorDisplayedTargetLanguage.displayName)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.primary)
+            }
+            .menuStyle(.borderlessButton)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(Color.primary.opacity(0.08), in: Capsule())
+            .fixedSize()
+        }
+    }
+
+    private var translatorView: some View {
+        HStack(spacing: 12) {
+            // Source input pane
+            TextEditor(text: $viewModel.translatorInputText)
+                .font(.system(size: 15))
+                .scrollContentBackground(.hidden)
+                .focused($isTranslatorInputFocused)
+                .padding(10)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(.primary.opacity(0.04))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(.primary.opacity(0.10), lineWidth: 1)
+                )
+
+            // Translated output pane
+            ZStack(alignment: .topLeading) {
+                if viewModel.isTranslating && viewModel.translatorOutputText.isEmpty {
+                    VStack {
+                        Spacer()
+                        ProgressView()
+                            .controlSize(.small)
+                        Spacer()
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if let missing = viewModel.translatorMissingPackPair {
+                    VStack(spacing: 10) {
+                        Spacer()
+                        Image(systemName: "arrow.down.circle")
+                            .font(.system(size: 24))
+                            .foregroundStyle(.secondary)
+                        Text("Language pack not installed")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(.primary)
+                        Text("\(missing.source.displayName) → \(missing.target.displayName)")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                        Button("Open Translator Settings") {
+                            viewModel.onOpenTranslatorSettings?()
+                        }
+                        .controlSize(.regular)
+                        .padding(.top, 2)
+                        Spacer()
+                    }
+                    .multilineTextAlignment(.center)
+                    .padding(16)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if let error = viewModel.translatorErrorMessage {
+                    VStack(spacing: 8) {
+                        Spacer()
+                        Text(error)
+                            .font(.system(size: 13))
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                        Spacer()
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if !viewModel.translatorOutputText.isEmpty {
+                    ScrollView {
+                        Text(viewModel.translatorOutputText)
+                            .font(.system(size: 15))
+                            .foregroundStyle(.primary)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 12)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .overlay(alignment: .bottomTrailing) {
+                        if viewModel.isTranslating {
+                            ProgressView()
+                                .controlSize(.small)
+                                .padding(10)
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(.primary.opacity(0.04))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(.primary.opacity(0.08), lineWidth: 1)
+            )
+        }
+        .padding(12)
+        .onAppear {
+            DispatchQueue.main.async {
+                isTranslatorInputFocused = true
+            }
+        }
     }
 
     private func generatorPreviewView(preview: GeneratorPreview) -> some View {

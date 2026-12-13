@@ -14,6 +14,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
     case scripts
     case system
     case timer
+    case translator
     case webSearch
     case windows
     case settings
@@ -32,6 +33,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .windows: return "Windows"
         case .safari: return "Safari"
         case .timer: return "Timer"
+        case .translator: return "Translator"
         case .webSearch: return "Web Search"
         case .emoji: return "Emoji"
         case .scripts: return "Scripts"
@@ -52,6 +54,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .windows: return "Switch open windows and snap window layouts"
         case .safari: return "Search open Safari tabs, bookmarks, and Reading List"
         case .timer: return "Start and manage countdown timers"
+        case .translator: return "Translate text on-device between languages"
         case .webSearch: return "Search the web in your default browser"
         case .emoji: return "Search and copy emojis"
         case .scripts: return "Run custom scripts and browse their output"
@@ -72,6 +75,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .windows: return "macwindow.on.rectangle"
         case .safari: return "safari"
         case .timer: return "timer"
+        case .translator: return "translate"
         case .webSearch: return "globe"
         case .emoji: return "face.smiling"
         case .scripts: return "terminal"
@@ -92,6 +96,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .windows: return "Search window layouts…"
         case .safari: return "Search Safari…"
         case .timer: return "Duration (e.g. 5m, 1h 30m, 5m Tea)…"
+        case .translator: return "Type or paste text to translate…"
         case .webSearch: return "Search the web…"
         case .emoji: return "Search emojis…"
         case .scripts: return "Search scripts…"
@@ -112,6 +117,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .windows: return ["window", "windows", "win", "switcher", "layout", "tile", "snap", "resize"]
         case .safari: return ["safari", "browser", "tabs", "bookmarks", "reading", "web"]
         case .timer: return ["timer", "countdown", "alarm", "clock"]
+        case .translator: return ["translate", "translator", "translation", "language", "languages"]
         case .webSearch: return ["web", "search", "google", "duckduckgo", "bing", "kagi", "browser", "internet"]
         case .emoji: return ["emoji", "emojis", "smiley", "emoticon", "reaction"]
         case .scripts: return ["scripts", "script", "commands", "custom", "extensions"]
