@@ -1820,14 +1820,28 @@ struct CmdBarTests {
         // Destructive / session commands require confirmation; immediate commands do not
         #expect(SystemSubcommand.emptyTrash.confirmationPrompt != nil)
         #expect(SystemSubcommand.logOut.confirmationPrompt != nil)
+        #expect(SystemSubcommand.quitAllApps.confirmationPrompt != nil)
         #expect(SystemSubcommand.restart.confirmationPrompt != nil)
         #expect(SystemSubcommand.shutDown.confirmationPrompt != nil)
         #expect(SystemSubcommand.lockScreen.confirmationPrompt == nil)
         #expect(SystemSubcommand.sleep.confirmationPrompt == nil)
+        #expect(SystemSubcommand.sleepDisplays.confirmationPrompt == nil)
         #expect(SystemSubcommand.toggleDarkMode.confirmationPrompt == nil)
         #expect(SystemSubcommand.toggleMute.confirmationPrompt == nil)
+        #expect(SystemSubcommand.toggleMicrophoneMute.confirmationPrompt == nil)
+        #expect(SystemSubcommand.toggleBluetooth.confirmationPrompt == nil)
+        #expect(SystemSubcommand.toggleStageManager.confirmationPrompt == nil)
+        #expect(SystemSubcommand.toggleHiddenFiles.confirmationPrompt == nil)
         #expect(SystemSubcommand.ejectAllDisks.confirmationPrompt == nil)
         #expect(SystemSubcommand.startScreenSaver.confirmationPrompt == nil)
+
+        // Volume stepping snaps to 5% boundaries and clamps to 0...100
+        #expect(SystemCommands.steppedVolumePercent(current: 37, delta: 5) == 40)
+        #expect(SystemCommands.steppedVolumePercent(current: 37, delta: -5) == 35)
+        #expect(SystemCommands.steppedVolumePercent(current: 40, delta: 5) == 45)
+        #expect(SystemCommands.steppedVolumePercent(current: 40, delta: -5) == 35)
+        #expect(SystemCommands.steppedVolumePercent(current: 100, delta: 5) == 100)
+        #expect(SystemCommands.steppedVolumePercent(current: 0, delta: -5) == 0)
 
         let suiteName = "cmdbar.tests.system.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suiteName))
@@ -1854,6 +1868,15 @@ struct CmdBarTests {
         vm.query = "audio output"
         #expect(vm.results.first?.title == "System: Audio Output")
 
+        vm.query = "bluetooth"
+        #expect(vm.results.first?.title == "System: Toggle Bluetooth")
+
+        vm.query = "stage manager"
+        #expect(vm.results.first?.title == "System: Toggle Stage Manager")
+
+        vm.query = "sleep displays"
+        #expect(vm.results.first?.title == "System: Sleep Displays")
+
         // Entering System lists all subcommands
         vm.enterRootCommand(.system)
         #expect(vm.activeRootCommand == .system)
@@ -1867,10 +1890,24 @@ struct CmdBarTests {
         #expect(vm.activeSystemAudioDirection == nil)
         #expect(vm.activeRootCommand == .system)
 
+        // Entering Set Volume sub-view accepts digits only, clamps to 0...100, and navigates back cleanly
+        vm.enterSystemSetVolume()
+        #expect(vm.isSettingSystemVolume)
+        #expect(vm.breadcrumbTitle == "System: Set Volume")
+        vm.query = "ab75cd"
+        #expect(vm.query == "75")
+        #expect(vm.results.first?.title == "Set Volume to 75%")
+        vm.query = "999"
+        #expect(vm.results.first?.title == "Set Volume to 100%")
+        vm.navigateBack()
+        #expect(!vm.isSettingSystemVolume)
+        #expect(vm.activeRootCommand == .system)
+
         // System hotkeys round-trip through Settings export/import
         settings.systemHotkey = HotkeyCombo(keyCode: 1, modifiers: 2048)
         settings.audioOutputHotkey = HotkeyCombo(keyCode: 31, modifiers: 2048)
         settings.audioInputHotkey = HotkeyCombo(keyCode: 34, modifiers: 2048)
+        settings.systemActionHotkeys[SystemSubcommand.toggleBluetooth.rawValue] = HotkeyCombo(keyCode: 11, modifiers: 2048)
         let exported = try settings.exportSettingsData()
 
         let destSuite = "cmdbar.tests.system.import.\(UUID().uuidString)"
@@ -1881,6 +1918,7 @@ struct CmdBarTests {
         #expect(destSettings.systemHotkey == HotkeyCombo(keyCode: 1, modifiers: 2048))
         #expect(destSettings.audioOutputHotkey == HotkeyCombo(keyCode: 31, modifiers: 2048))
         #expect(destSettings.audioInputHotkey == HotkeyCombo(keyCode: 34, modifiers: 2048))
+        #expect(destSettings.systemActionHotkeys[SystemSubcommand.toggleBluetooth.rawValue] == HotkeyCombo(keyCode: 11, modifiers: 2048))
     }
 
     @Test @MainActor func webSearchBuildsEncodedURLsFallsBackInRootSearchAndRoundTripsSettings() throws {
