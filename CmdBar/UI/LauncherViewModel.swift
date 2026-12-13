@@ -163,6 +163,27 @@ final class LauncherViewModel {
     private var safariReadingList: [SafariReadingListItem] = []
     private var audioDevices: [AudioDevice] = []
     private var scriptItems: [ScriptItem] = []
+    private(set) var scriptFilters: [ScriptFilter] = []
+    private(set) var scriptFilterMode: ScriptFilterMode = .client
+    private var isApplyingScriptResponse: Bool = false
+    var activeScriptFilterID: String? = nil {
+        didSet {
+            guard activeScriptFilterID != oldValue,
+                  activeScriptSource != nil,
+                  !isApplyingScriptResponse else { return }
+            selectedIndex = 0
+            switch scriptFilterMode {
+            case .client:
+                rebuildResults()
+            case .script:
+                runActiveScript(refresh: false)
+            }
+        }
+    }
+    var activeScriptFilter: ScriptFilter? {
+        guard let id = activeScriptFilterID else { return scriptFilters.first }
+        return scriptFilters.first(where: { $0.id == id }) ?? scriptFilters.first
+    }
     private var scriptRunTask: Task<Void, Never>?
     private var uninstallTask: Task<Void, Never>?
     private var fileSearchTask: Task<Void, Never>?
@@ -493,6 +514,11 @@ final class LauncherViewModel {
         self.activeSystemAudioDirection = (effectiveRoot == .system) ? initialSystemAudioDirection : nil
         self.activeScriptSource = nil
         self.scriptItems = []
+        self.scriptFilters = []
+        self.scriptFilterMode = .client
+        self.isApplyingScriptResponse = true
+        self.activeScriptFilterID = nil
+        self.isApplyingScriptResponse = false
         self.isLoadingScript = false
         self.isCreatingCalendarEvent = false
         self.newEventErrorMessage = nil
@@ -568,6 +594,11 @@ final class LauncherViewModel {
         audioDevices = []
         activeScriptSource = nil
         scriptItems = []
+        scriptFilters = []
+        scriptFilterMode = .client
+        isApplyingScriptResponse = true
+        activeScriptFilterID = nil
+        isApplyingScriptResponse = false
         isLoadingScript = false
         enteredGeneratorSubcommandFromRootSearch = false
         enteredSystemAudioFromRootSearch = false
@@ -727,6 +758,11 @@ final class LauncherViewModel {
     func enterScriptSource(_ source: ScriptSource, fromRootSearch: Bool? = nil) {
         enteredScriptSourceFromRootSearch = fromRootSearch ?? (activeRootCommand == nil)
         activeRootCommand = .scripts
+        scriptFilters = []
+        scriptFilterMode = .client
+        isApplyingScriptResponse = true
+        activeScriptFilterID = nil
+        isApplyingScriptResponse = false
         activeScriptSource = source
         windowSwitcherOnly = false
         activeGeneratorSubcommand = nil
@@ -742,6 +778,13 @@ final class LauncherViewModel {
             selectedIndex = 0
         }
         runActiveScript(refresh: false)
+    }
+
+    func cycleScriptFilter(by delta: Int) {
+        guard activeScriptSource != nil, scriptFilters.count > 1 else { return }
+        let currentIndex = scriptFilters.firstIndex(where: { $0.id == activeScriptFilterID }) ?? 0
+        let nextIndex = (currentIndex + delta + scriptFilters.count) % scriptFilters.count
+        activeScriptFilterID = scriptFilters[nextIndex].id
     }
 
     func refreshActiveScript() {
@@ -844,16 +887,33 @@ final class LauncherViewModel {
         selectedIndex = 0
 
         let sourceID = source.id
+        let requestedFilter = activeScriptFilterID
         scriptRunTask = Task { [weak self] in
             guard let self else { return }
-            let runResult = await self.scripts.run(source, refresh: refresh)
+            let runResult = await self.scripts.run(source, refresh: refresh, filter: requestedFilter)
             guard !Task.isCancelled, self.activeScriptSource?.id == sourceID else { return }
 
             self.isLoadingScript = false
             switch runResult {
-            case .success(let items):
-                self.scriptItems = items
-                if items.isEmpty {
+            case .success(let response):
+                self.scriptItems = response.items
+                self.scriptFilters = response.filters
+                self.scriptFilterMode = response.filterMode
+                let nextFilterID: String?
+                if let current = self.activeScriptFilterID,
+                   response.filters.contains(where: { $0.id == current }) {
+                    nextFilterID = current
+                } else if let selected = response.selectedFilter,
+                          response.filters.contains(where: { $0.id == selected }) {
+                    nextFilterID = selected
+                } else {
+                    nextFilterID = response.filters.first?.id
+                }
+                self.isApplyingScriptResponse = true
+                self.activeScriptFilterID = nextFilterID
+                self.isApplyingScriptResponse = false
+
+                if response.items.isEmpty {
                     self.emptyStateMessage = "No items returned by \(source.title)."
                     self.emptyStateActionTitle = "Refresh"
                     self.emptyStateAction = { [weak self] in
@@ -1235,6 +1295,11 @@ final class LauncherViewModel {
             cancelActiveScriptRun()
             activeScriptSource = nil
             scriptItems = []
+            scriptFilters = []
+            scriptFilterMode = .client
+            isApplyingScriptResponse = true
+            activeScriptFilterID = nil
+            isApplyingScriptResponse = false
             if enteredScriptSourceFromRootSearch {
                 activeRootCommand = nil
                 enteredScriptSourceFromRootSearch = false
@@ -1328,6 +1393,11 @@ final class LauncherViewModel {
         remindersTask = nil
         activeScriptSource = nil
         scriptItems = []
+        scriptFilters = []
+        scriptFilterMode = .client
+        isApplyingScriptResponse = true
+        activeScriptFilterID = nil
+        isApplyingScriptResponse = false
         enteredGeneratorSubcommandFromRootSearch = false
         enteredScriptSourceFromRootSearch = false
         activeGeneratorPreview = nil
@@ -2098,8 +2168,27 @@ final class LauncherViewModel {
             if isLoadingScript {
                 return []
             }
+            let visibleItems: [ScriptItem]
+            if scriptFilterMode == .client, let filter = activeScriptFilter, !filter.isAll {
+                visibleItems = scriptItems.filter { $0.filters.contains(filter.id) }
+            } else {
+                visibleItems = scriptItems
+            }
+
+            if !scriptItems.isEmpty {
+                if visibleItems.isEmpty && trimmed.isEmpty, let filter = activeScriptFilter {
+                    emptyStateMessage = "No items in \(filter.title)."
+                    emptyStateActionTitle = nil
+                    emptyStateAction = nil
+                } else {
+                    emptyStateMessage = nil
+                    emptyStateActionTitle = nil
+                    emptyStateAction = nil
+                }
+            }
+
             if trimmed.isEmpty {
-                return scriptItems.enumerated().map { idx, item in
+                return visibleItems.enumerated().map { idx, item in
                     SearchResult(
                         id: "script-item-\(activeScriptSource.id)-\(item.id)-\(idx)",
                         title: item.title,
@@ -2116,7 +2205,7 @@ final class LauncherViewModel {
             }
 
             var scored: [SearchResult] = []
-            for (idx, item) in scriptItems.enumerated() {
+            for (idx, item) in visibleItems.enumerated() {
                 var extraKeywords = item.keywords
                 if !item.subtitle.isEmpty {
                     extraKeywords.append(item.subtitle)

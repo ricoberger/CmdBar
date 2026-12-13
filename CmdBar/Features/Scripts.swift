@@ -51,6 +51,40 @@ nonisolated struct ScriptAction: Codable, Equatable, Sendable {
     }
 }
 
+nonisolated enum ScriptFilterMode: String, Codable, Equatable, Sendable {
+    case client
+    case script
+}
+
+nonisolated struct ScriptFilter: Identifiable, Codable, Equatable, Sendable {
+    let id: String
+    let title: String
+    let isAll: Bool
+
+    init(id: String, title: String, isAll: Bool = false) {
+        self.id = id
+        self.title = title
+        self.isAll = isAll
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case title
+        case isAll = "all"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let rawID = try container.decode(String.self, forKey: .id)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawTitle = try container.decodeIfPresent(String.self, forKey: .title)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        self.id = rawID
+        self.title = (rawTitle?.isEmpty == false ? rawTitle! : rawID)
+        self.isAll = try container.decodeIfPresent(Bool.self, forKey: .isAll) ?? false
+    }
+}
+
 nonisolated struct ScriptItem: Identifiable, Equatable, Sendable {
     let id: String
     let title: String
@@ -59,8 +93,52 @@ nonisolated struct ScriptItem: Identifiable, Equatable, Sendable {
     let iconColor: ScriptIconColor?
     let badge: String?
     let keywords: [String]
+    let filters: [String]
     let action: ScriptAction?
     let secondaryAction: ScriptAction?
+
+    init(
+        id: String,
+        title: String,
+        subtitle: String,
+        icon: String?,
+        iconColor: ScriptIconColor?,
+        badge: String?,
+        keywords: [String],
+        filters: [String] = [],
+        action: ScriptAction?,
+        secondaryAction: ScriptAction?
+    ) {
+        self.id = id
+        self.title = title
+        self.subtitle = subtitle
+        self.icon = icon
+        self.iconColor = iconColor
+        self.badge = badge
+        self.keywords = keywords
+        self.filters = filters
+        self.action = action
+        self.secondaryAction = secondaryAction
+    }
+}
+
+nonisolated struct ScriptResponse: Equatable, Sendable {
+    let items: [ScriptItem]
+    let filters: [ScriptFilter]
+    let filterMode: ScriptFilterMode
+    let selectedFilter: String?
+
+    init(
+        items: [ScriptItem],
+        filters: [ScriptFilter] = [],
+        filterMode: ScriptFilterMode = .client,
+        selectedFilter: String? = nil
+    ) {
+        self.items = items
+        self.filters = filters
+        self.filterMode = filterMode
+        self.selectedFilter = selectedFilter
+    }
 }
 
 nonisolated struct ScriptSource: Identifiable, Equatable, Sendable {
@@ -100,7 +178,7 @@ nonisolated struct ScriptSource: Identifiable, Equatable, Sendable {
 }
 
 nonisolated enum ScriptRunResult: Equatable, Sendable {
-    case success([ScriptItem])
+    case success(ScriptResponse)
     case failure(String)
 }
 
@@ -112,8 +190,17 @@ private nonisolated struct RawScriptItem: Decodable {
     let iconColor: String?
     let badge: String?
     let keywords: [String]?
+    let filter: String?
+    let filters: [String]?
     let action: ScriptAction?
     let secondaryAction: ScriptAction?
+}
+
+private nonisolated struct RawScriptResponse: Decodable {
+    let filters: [ScriptFilter]?
+    let filterMode: ScriptFilterMode?
+    let selectedFilter: String?
+    let items: [RawScriptItem]
 }
 
 @Observable
@@ -152,12 +239,14 @@ final class Scripts {
     func run(
         _ source: ScriptSource,
         refresh: Bool = false,
+        filter: String? = nil,
         timeout: TimeInterval = 30
     ) async -> ScriptRunResult {
         let envCache = self.envCache
         return await Self.executeScript(
             source: source,
             refresh: refresh,
+            filter: filter,
             timeout: timeout,
             envCache: envCache
         )
@@ -300,9 +389,17 @@ final class Scripts {
         )
     }
 
-    nonisolated static func decodeItems(from data: Data) throws -> [ScriptItem] {
-        let rawItems = try JSONDecoder().decode([RawScriptItem].self, from: data)
-        return rawItems.enumerated().map { idx, raw in
+    nonisolated static func decodeResponse(from data: Data) throws -> ScriptResponse {
+        let rawResponse = try JSONDecoder().decode(RawScriptResponse.self, from: data)
+
+        var seenFilterIDs = Set<String>()
+        var filters: [ScriptFilter] = []
+        for filter in rawResponse.filters ?? [] {
+            guard !filter.id.isEmpty, seenFilterIDs.insert(filter.id).inserted else { continue }
+            filters.append(filter)
+        }
+
+        let items = rawResponse.items.enumerated().map { idx, raw in
             let itemID: String
             if let explicitID = raw.id?.trimmingCharacters(in: .whitespacesAndNewlines), !explicitID.isEmpty {
                 itemID = explicitID
@@ -313,6 +410,21 @@ final class Scripts {
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
                 .flatMap(ScriptIconColor.init(rawValue:))
 
+            var seenItemFilters = Set<String>()
+            var itemFilters: [String] = []
+            if let single = raw.filter?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !single.isEmpty,
+               seenItemFilters.insert(single).inserted
+            {
+                itemFilters.append(single)
+            }
+            for f in raw.filters ?? [] {
+                let trimmed = f.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty, seenItemFilters.insert(trimmed).inserted {
+                    itemFilters.append(trimmed)
+                }
+            }
+
             return ScriptItem(
                 id: itemID,
                 title: raw.title,
@@ -321,10 +433,22 @@ final class Scripts {
                 iconColor: color,
                 badge: raw.badge?.trimmingCharacters(in: .whitespacesAndNewlines),
                 keywords: raw.keywords ?? [],
+                filters: itemFilters,
                 action: raw.action,
                 secondaryAction: raw.secondaryAction
             )
         }
+
+        let selectedFilter = rawResponse.selectedFilter?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedSelected = (selectedFilter?.isEmpty == false) ? selectedFilter : nil
+
+        return ScriptResponse(
+            items: items,
+            filters: filters,
+            filterMode: rawResponse.filterMode ?? .client,
+            selectedFilter: normalizedSelected
+        )
     }
 
     // MARK: - Process Execution
@@ -332,6 +456,7 @@ final class Scripts {
     private nonisolated static func executeScript(
         source: ScriptSource,
         refresh: Bool,
+        filter: String?,
         timeout: TimeInterval,
         envCache: ShellEnvironmentCache
     ) async -> ScriptRunResult {
@@ -343,6 +468,9 @@ final class Scripts {
                     var env = envCache.resolve()
                     if refresh {
                         env["CMDBAR_REFRESH"] = "1"
+                    }
+                    if let filter = filter?.trimmingCharacters(in: .whitespacesAndNewlines), !filter.isEmpty {
+                        env["CMDBAR_FILTER"] = filter
                     }
 
                     let process = Process()
@@ -419,13 +547,13 @@ final class Scripts {
                     }
 
                     if stdoutData.isEmpty {
-                        continuation.resume(returning: .success([]))
+                        continuation.resume(returning: .success(ScriptResponse(items: [])))
                         return
                     }
 
                     do {
-                        let items = try decodeItems(from: stdoutData)
-                        continuation.resume(returning: .success(items))
+                        let response = try decodeResponse(from: stdoutData)
+                        continuation.resume(returning: .success(response))
                     } catch {
                         continuation.resume(returning: .failure("Invalid JSON output: \(error.localizedDescription)"))
                     }

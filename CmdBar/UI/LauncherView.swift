@@ -193,6 +193,29 @@ struct LauncherView: View {
                 .padding(.vertical, 4)
                 .background(Color.primary.opacity(0.08), in: Capsule())
                 .fixedSize()
+            } else if viewModel.activeScriptSource != nil && !viewModel.scriptFilters.isEmpty {
+                Menu {
+                    ForEach(viewModel.scriptFilters) { filter in
+                        Button {
+                            viewModel.activeScriptFilterID = filter.id
+                        } label: {
+                            if viewModel.activeScriptFilter?.id == filter.id {
+                                Label(filter.title, systemImage: "checkmark")
+                            } else {
+                                Text(filter.title)
+                            }
+                        }
+                    }
+                } label: {
+                    Text(viewModel.activeScriptFilter?.title ?? "")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.primary)
+                }
+                .menuStyle(.borderlessButton)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Color.primary.opacity(0.08), in: Capsule())
+                .fixedSize()
             }
         }
         .padding(.horizontal, 16)

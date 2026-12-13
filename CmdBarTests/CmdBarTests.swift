@@ -1031,30 +1031,52 @@ struct CmdBarTests {
 
     @Test func scriptsDecodesJsonItemsAndDelimitedShellEnv() throws {
         let json = """
-        [
-          {
-            "id": "alert:1",
-            "title": "KubePodCrashLooping",
-            "subtitle": "prod · 5m ago",
-            "icon": "exclamationmark.triangle",
-            "iconColor": "red",
-            "badge": "Critical",
-            "keywords": ["alert", "prod"],
-            "action": { "type": "run", "label": "Open in Rex", "command": ["echo", "hi"] },
-            "secondaryAction": { "type": "open", "label": "Open in Browser", "target": "https://example.com" }
-          },
-          {
-            "title": "Minimal Item"
-          }
-        ]
+        {
+          "filters": [
+            { "id": "all", "title": "All", "all": true },
+            { "id": "alerts", "title": "Alerts" },
+            { "id": "alerts", "title": "Duplicate Ignored" },
+            { "id": "notes" }
+          ],
+          "filterMode": "client",
+          "selectedFilter": "alerts",
+          "items": [
+            {
+              "id": "alert:1",
+              "title": "KubePodCrashLooping",
+              "subtitle": "prod · 5m ago",
+              "icon": "exclamationmark.triangle",
+              "iconColor": "red",
+              "badge": "Critical",
+              "keywords": ["alert", "prod"],
+              "filter": "alerts",
+              "filters": ["alerts", "prod"],
+              "action": { "type": "run", "label": "Open in Rex", "command": ["echo", "hi"] },
+              "secondaryAction": { "type": "open", "label": "Open in Browser", "target": "https://example.com" }
+            },
+            {
+              "title": "Minimal Item"
+            }
+          ]
+        }
         """
 
-        let items = try Scripts.decodeItems(from: Data(json.utf8))
+        let response = try Scripts.decodeResponse(from: Data(json.utf8))
+        #expect(response.filterMode == .client)
+        #expect(response.selectedFilter == "alerts")
+        #expect(response.filters == [
+            ScriptFilter(id: "all", title: "All", isAll: true),
+            ScriptFilter(id: "alerts", title: "Alerts", isAll: false),
+            ScriptFilter(id: "notes", title: "notes", isAll: false),
+        ])
+
+        let items = response.items
         #expect(items.count == 2)
         #expect(items[0].id == "alert:1")
         #expect(items[0].iconColor == .red)
         #expect(items[0].badge == "Critical")
         #expect(items[0].keywords == ["alert", "prod"])
+        #expect(items[0].filters == ["alerts", "prod"])
         #expect(items[0].action?.type == .run)
         #expect(items[0].action?.displayLabel == "Open in Rex")
         #expect(items[0].secondaryAction?.type == .open)
@@ -1063,6 +1085,12 @@ struct CmdBarTests {
         #expect(items[1].id == "1-Minimal Item")
         #expect(items[1].subtitle == "")
         #expect(items[1].keywords.isEmpty)
+        #expect(items[1].filters.isEmpty)
+
+        // Legacy bare-array format is rejected
+        #expect(throws: Error.self) {
+            _ = try Scripts.decodeResponse(from: Data("[{\"title\":\"Legacy\"}]".utf8))
+        }
 
         // Delimited null-separated env parsing ignores MOTD noise before/after markers
         var envBytes = Data("welcome motd\n".utf8)
@@ -1093,9 +1121,9 @@ struct CmdBarTests {
         # @cmdbar.icon tray
         # @cmdbar.keywords inbox, demo
         if [ "$CMDBAR_REFRESH" = "1" ]; then
-          printf '[{"id":"1","title":"Refreshed Item","subtitle":"fresh","badge":"Alert","keywords":["alert"],"action":{"type":"copy","text":"refreshed"}}]'
+          printf '{"items":[{"id":"1","title":"Refreshed Item","subtitle":"fresh","badge":"Alert","keywords":["alert"],"action":{"type":"copy","text":"refreshed"}}]}'
         else
-          printf '[{"id":"1","title":"Initial Item","subtitle":"cached","badge":"PR","keywords":["github"],"action":{"type":"run","label":"Open in Rex","command":["true"]},"secondaryAction":{"type":"open","label":"Browser","target":"https://example.com"}}]'
+          printf '{"items":[{"id":"1","title":"Initial Item","subtitle":"cached","badge":"PR","keywords":["github"],"action":{"type":"run","label":"Open in Rex","command":["true"]},"secondaryAction":{"type":"open","label":"Browser","target":"https://example.com"}}]}'
         fi
         """
         try okContent.write(to: okScript, atomically: true, encoding: .utf8)
@@ -1127,15 +1155,15 @@ struct CmdBarTests {
 
         let demoSource = try #require(scripts.sources.first { $0.id == "demo" })
         let initialRun = await scripts.run(demoSource, refresh: false)
-        if case .success(let items) = initialRun {
-            #expect(items.first?.title == "Initial Item")
+        if case .success(let response) = initialRun {
+            #expect(response.items.first?.title == "Initial Item")
         } else {
             Issue.record("Expected initial script run to succeed")
         }
 
         let refreshedRun = await scripts.run(demoSource, refresh: true)
-        if case .success(let items) = refreshedRun {
-            #expect(items.first?.title == "Refreshed Item")
+        if case .success(let response) = refreshedRun {
+            #expect(response.items.first?.title == "Refreshed Item")
         } else {
             Issue.record("Expected refreshed script run to succeed")
         }
@@ -1182,6 +1210,126 @@ struct CmdBarTests {
         #expect(vm.results.count == 1)
         vm.query = "nonexistent"
         #expect(vm.results.isEmpty)
+    }
+
+    @Test @MainActor func scriptsClientAndScriptDrivenFiltering() async throws {
+        let suiteName = "cmdbar.tests.scripts.filters.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cmdbar-script-filters-\(UUID().uuidString)", isDirectory: true)
+        let fm = FileManager.default
+        try fm.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tempDir) }
+
+        // Client-side filtered script
+        let clientScript = tempDir.appendingPathComponent("cheats")
+        let clientContent = """
+        #!/bin/sh
+        # @cmdbar.title Cheats
+        cat <<'JSON'
+        {
+          "filters": [
+            { "id": "all", "title": "All", "all": true },
+            { "id": "git", "title": "Git" },
+            { "id": "vim", "title": "Vim" },
+            { "id": "empty", "title": "Empty" }
+          ],
+          "items": [
+            { "id": "1", "title": "git status", "filter": "git" },
+            { "id": "2", "title": ":wq", "filters": ["vim"] }
+          ]
+        }
+        JSON
+        """
+        try clientContent.write(to: clientScript, atomically: true, encoding: .utf8)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: clientScript.path)
+
+        // Script-driven filtered script
+        let serverScript = tempDir.appendingPathComponent("jira")
+        let serverContent = """
+        #!/bin/sh
+        # @cmdbar.title Jira
+        f="${CMDBAR_FILTER:-assigned}"
+        r="${CMDBAR_REFRESH:-0}"
+        printf '{"filterMode":"script","selectedFilter":"%s","filters":[{"id":"assigned","title":"Assigned"},{"id":"board","title":"Board"}],"items":[{"id":"%s-%s","title":"Issue %s (refresh=%s)"}]}' "$f" "$f" "$r" "$f" "$r"
+        """
+        try serverContent.write(to: serverScript, atomically: true, encoding: .utf8)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: serverScript.path)
+
+        let settings = SettingsStore(defaults: defaults)
+        settings.scriptsDirectoryPath = tempDir.path
+        let scripts = Scripts(directoryPath: tempDir.path)
+        let clipboardStore = ClipboardStore(databasePath: ":memory:")
+        let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
+        let vm = LauncherViewModel(
+            settings: settings,
+            apps: Apps(searchPaths: []),
+            scripts: scripts,
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor
+        )
+
+        // 1. Client-side filtering
+        let cheatsSource = try #require(scripts.sources.first { $0.id == "cheats" })
+        vm.enterScriptSource(cheatsSource)
+        for _ in 0..<50 where vm.isLoadingScript {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(vm.scriptFilterMode == .client)
+        #expect(vm.activeScriptFilterID == "all")
+        #expect(vm.results.map(\.title) == ["git status", ":wq"])
+
+        vm.cycleScriptFilter(by: 1)
+        #expect(vm.activeScriptFilterID == "git")
+        #expect(vm.isLoadingScript == false)
+        #expect(vm.results.map(\.title) == ["git status"])
+
+        vm.cycleScriptFilter(by: 1)
+        #expect(vm.activeScriptFilterID == "vim")
+        #expect(vm.results.map(\.title) == [":wq"])
+
+        vm.cycleScriptFilter(by: 1)
+        #expect(vm.activeScriptFilterID == "empty")
+        #expect(vm.results.isEmpty)
+        #expect(vm.emptyStateMessage == "No items in Empty.")
+
+        vm.cycleScriptFilter(by: 1)
+        #expect(vm.activeScriptFilterID == "all")
+        #expect(vm.results.count == 2)
+        #expect(vm.emptyStateMessage == nil)
+
+        // 2. Script-driven filtering
+        let jiraSource = try #require(scripts.sources.first { $0.id == "jira" })
+        vm.enterScriptSource(jiraSource)
+        for _ in 0..<50 where vm.isLoadingScript {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(vm.scriptFilterMode == .script)
+        #expect(vm.activeScriptFilterID == "assigned")
+        #expect(vm.results.map(\.title) == ["Issue assigned (refresh=0)"])
+
+        vm.cycleScriptFilter(by: 1)
+        #expect(vm.activeScriptFilterID == "board")
+        for _ in 0..<50 where vm.isLoadingScript {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(vm.results.map(\.title) == ["Issue board (refresh=0)"])
+
+        // Refresh preserves active filter and passes CMDBAR_REFRESH=1
+        vm.refreshActiveScript()
+        for _ in 0..<50 where vm.isLoadingScript {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(vm.activeScriptFilterID == "board")
+        #expect(vm.results.map(\.title) == ["Issue board (refresh=1)"])
+
+        // Navigating back clears script filters
+        vm.navigateBack()
+        #expect(vm.activeScriptSource == nil)
+        #expect(vm.scriptFilters.isEmpty)
+        #expect(vm.activeScriptFilterID == nil)
     }
 
     // MARK: - Emoji

@@ -300,8 +300,8 @@ private final class ScriptMenuBarItem: NSObject, NSMenuDelegate {
 
             self.isLoading = false
             switch result {
-            case .success(let items):
-                self.currentItems = items
+            case .success(let response):
+                self.currentItems = response.items
                 self.errorMessage = nil
             case .failure(let message):
                 self.errorMessage = message

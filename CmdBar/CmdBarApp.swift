@@ -666,6 +666,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                     self.viewModel.cycleNotesFolder(by: mods == .shift ? -1 : 1)
                     return nil
                 }
+                if self.viewModel.activeScriptSource != nil && self.viewModel.scriptFilters.count > 1 {
+                    self.viewModel.cycleScriptFilter(by: mods == .shift ? -1 : 1)
+                    return nil
+                }
                 return event
 
             case kVK_ANSI_N where mods == .command:
