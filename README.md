@@ -179,6 +179,7 @@ cycles options).
 | `filters`        | No       | Optional array of `{ "id": "...", "title": "...", "all": false }` options shown as a search-bar dropdown (`⇥`/`⇧⇥`) |
 | `filterMode`     | No       | `"client"` (default, filters `items` locally) or `"script"` (re-runs script with `CMDBAR_FILTER=<id>` on change)     |
 | `selectedFilter` | No       | Initial filter `id` to select (defaults to the first entry in `filters`)                                             |
+| `form`           | No       | Optional `⌘N` form definition (`{ "title", "submitLabel", "command": [...], "fields": [...] }`)                      |
 
 #### Item Fields
 
@@ -207,6 +208,32 @@ in the footer bar, and a type-specific payload:
   `{ "type": "copy", "text": "...", "label": "Copy" }`)
 - **`run`**: Runs an argv array asynchronously in the background
   (`{ "type": "run", "command": ["cmd", "arg1"], "label": "Run" }`)
+
+#### Form (`⌘N`)
+
+When a script includes a `form` object with a non-empty `command` and `fields`,
+pressing `⌘N` opens an in-panel form (`⌘↩` submits, `⎋` cancels). CmdBar pipes
+a JSON object `{ "<field.id>": <value>, ... }` to `form.command` on `stdin`;
+exit `0` closes the form and reloads the script list, while a non-zero exit
+keeps the form open and displays `stderr` inline.
+
+| Field         | Required | Description                                                               |
+| ------------- | -------- | ------------------------------------------------------------------------- |
+| `command`     | Yes      | Argv array executed on `⌘↩` with the form values as JSON on `stdin`       |
+| `fields`      | Yes      | Non-empty array of form field objects                                     |
+| `title`       | No       | Breadcrumb and header title (defaults to `"New <Script Title>"`)          |
+| `submitLabel` | No       | Footer label for `⌘↩` (defaults to `"Create"`)                            |
+
+#### Form Fields
+
+| Field          | Required | Description                                                                                             |
+| -------------- | -------- | ------------------------------------------------------------------------------------------------------- |
+| `id`           | Yes      | Unique key used in the submitted JSON payload                                                           |
+| `type`         | Yes      | Field control: `text`, `textarea`, `select`, `toggle`, or `datetime` (submitted as ISO 8601)            |
+| `label`        | No       | Row label shown to the left of the control (defaults to `id`)                                           |
+| `placeholder`  | No       | Placeholder text for `text` / `textarea`, or checkbox label for `toggle`                                |
+| `defaultValue` | No       | Initial value (`boolean` for `toggle`, `string` for `text` / `textarea` / `select` / ISO 8601 `datetime`) |
+| `options`      | No       | Array of `{ "id": "...", "title": "..." }` choices for `select` fields                                  |
 
 ## Permissions
 

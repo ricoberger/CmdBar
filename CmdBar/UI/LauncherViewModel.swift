@@ -165,6 +165,14 @@ final class LauncherViewModel {
     private var scriptItems: [ScriptItem] = []
     private(set) var scriptFilters: [ScriptFilter] = []
     private(set) var scriptFilterMode: ScriptFilterMode = .client
+    private(set) var scriptForm: ScriptForm?
+    private(set) var isShowingScriptForm: Bool = false
+    private(set) var isSubmittingScriptForm: Bool = false
+    var scriptFormStringValues: [String: String] = [:]
+    var scriptFormBoolValues: [String: Bool] = [:]
+    var scriptFormDateValues: [String: Date] = [:]
+    var scriptFormErrorMessage: String?
+    private var scriptFormSubmitTask: Task<Void, Never>?
     private var isApplyingScriptResponse: Bool = false
     var activeScriptFilterID: String? = nil {
         didSet {
@@ -237,6 +245,7 @@ final class LauncherViewModel {
             || isCreatingCalendarEvent
             || isCreatingNote
             || isCreatingReminder
+            || isShowingScriptForm
     }
 
     var isSearchInputDisabled: Bool {
@@ -246,6 +255,7 @@ final class LauncherViewModel {
             || isCreatingCalendarEvent
             || isCreatingNote
             || isCreatingReminder
+            || isShowingScriptForm
     }
 
     var uninstallSelectedCount: Int {
@@ -268,6 +278,9 @@ final class LauncherViewModel {
         }
         if isCreatingReminder {
             return "New Reminder"
+        }
+        if isShowingScriptForm {
+            return scriptForm?.title ?? "New \(activeScriptSource?.title ?? "Item")"
         }
         if let sub = activeGeneratorSubcommand {
             return sub.title
@@ -322,6 +335,13 @@ final class LauncherViewModel {
 
         if isCreatingReminder {
             hints.append(FooterShortcutHint(key: "⌘↩", label: "Create"))
+            hints.append(FooterShortcutHint(key: "⎋", label: "Cancel"))
+            return hints
+        }
+
+        if isShowingScriptForm {
+            let label = isSubmittingScriptForm ? "Submitting…" : (scriptForm?.submitLabel ?? "Create")
+            hints.append(FooterShortcutHint(key: "⌘↩", label: label))
             hints.append(FooterShortcutHint(key: "⎋", label: "Cancel"))
             return hints
         }
@@ -428,6 +448,9 @@ final class LauncherViewModel {
 
         if activeScriptSource != nil {
             hints.append(FooterShortcutHint(key: "⌘R", label: "Refresh"))
+            if scriptForm != nil {
+                hints.append(FooterShortcutHint(key: "⌘N", label: "New"))
+            }
         }
 
         if activeRootCommand == .calendar && !isCreatingCalendarEvent && calendarManager.accessState == .authorized {
@@ -458,6 +481,9 @@ final class LauncherViewModel {
         }
         if isCreatingReminder {
             return "Create a new reminder"
+        }
+        if isShowingScriptForm {
+            return scriptForm?.title ?? "New \(activeScriptSource?.title ?? "Item")"
         }
         if let sub = activeGeneratorSubcommand {
             switch sub {
@@ -516,6 +542,12 @@ final class LauncherViewModel {
         self.scriptItems = []
         self.scriptFilters = []
         self.scriptFilterMode = .client
+        self.scriptForm = nil
+        self.scriptFormSubmitTask?.cancel()
+        self.scriptFormSubmitTask = nil
+        self.isShowingScriptForm = false
+        self.isSubmittingScriptForm = false
+        self.scriptFormErrorMessage = nil
         self.isApplyingScriptResponse = true
         self.activeScriptFilterID = nil
         self.isApplyingScriptResponse = false
@@ -596,6 +628,12 @@ final class LauncherViewModel {
         scriptItems = []
         scriptFilters = []
         scriptFilterMode = .client
+        scriptForm = nil
+        scriptFormSubmitTask?.cancel()
+        scriptFormSubmitTask = nil
+        isShowingScriptForm = false
+        isSubmittingScriptForm = false
+        scriptFormErrorMessage = nil
         isApplyingScriptResponse = true
         activeScriptFilterID = nil
         isApplyingScriptResponse = false
@@ -760,6 +798,12 @@ final class LauncherViewModel {
         activeRootCommand = .scripts
         scriptFilters = []
         scriptFilterMode = .client
+        scriptForm = nil
+        scriptFormSubmitTask?.cancel()
+        scriptFormSubmitTask = nil
+        isShowingScriptForm = false
+        isSubmittingScriptForm = false
+        scriptFormErrorMessage = nil
         isApplyingScriptResponse = true
         activeScriptFilterID = nil
         isApplyingScriptResponse = false
@@ -781,10 +825,122 @@ final class LauncherViewModel {
     }
 
     func cycleScriptFilter(by delta: Int) {
-        guard activeScriptSource != nil, scriptFilters.count > 1 else { return }
+        guard activeScriptSource != nil, !isShowingScriptForm, scriptFilters.count > 1 else { return }
         let currentIndex = scriptFilters.firstIndex(where: { $0.id == activeScriptFilterID }) ?? 0
         let nextIndex = (currentIndex + delta + scriptFilters.count) % scriptFilters.count
         activeScriptFilterID = scriptFilters[nextIndex].id
+    }
+
+    func beginScriptForm() {
+        guard activeScriptSource != nil, let form = scriptForm, !isShowingScriptForm else { return }
+        scriptFormSubmitTask?.cancel()
+        scriptFormSubmitTask = nil
+        isSubmittingScriptForm = false
+        scriptFormErrorMessage = nil
+
+        var strings: [String: String] = [:]
+        var bools: [String: Bool] = [:]
+        var dates: [String: Date] = [:]
+        let isoParser = ISO8601DateFormatter()
+        isoParser.formatOptions = [.withInternetDateTime]
+        let isoFractionalParser = ISO8601DateFormatter()
+        isoFractionalParser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+
+        for field in form.fields {
+            switch field.type {
+            case .text, .textarea:
+                if case .string(let val) = field.defaultValue {
+                    strings[field.id] = val
+                } else {
+                    strings[field.id] = ""
+                }
+            case .select:
+                if case .string(let val) = field.defaultValue,
+                   field.options.contains(where: { $0.id == val }) {
+                    strings[field.id] = val
+                } else {
+                    strings[field.id] = field.options.first?.id ?? ""
+                }
+            case .toggle:
+                if case .bool(let val) = field.defaultValue {
+                    bools[field.id] = val
+                } else {
+                    bools[field.id] = false
+                }
+            case .datetime:
+                if case .string(let val) = field.defaultValue,
+                   let parsed = isoFractionalParser.date(from: val) ?? isoParser.date(from: val) {
+                    dates[field.id] = parsed
+                } else {
+                    dates[field.id] = Date()
+                }
+            }
+        }
+
+        scriptFormStringValues = strings
+        scriptFormBoolValues = bools
+        scriptFormDateValues = dates
+        isShowingScriptForm = true
+    }
+
+    func cancelScriptForm() {
+        scriptFormSubmitTask?.cancel()
+        scriptFormSubmitTask = nil
+        isShowingScriptForm = false
+        isSubmittingScriptForm = false
+        scriptFormErrorMessage = nil
+    }
+
+    func submitScriptForm() {
+        guard isShowingScriptForm,
+              !isSubmittingScriptForm,
+              let form = scriptForm,
+              let source = activeScriptSource else { return }
+
+        let isoFormatter = ISO8601DateFormatter()
+        isoFormatter.formatOptions = [.withInternetDateTime]
+        isoFormatter.timeZone = TimeZone.current
+
+        var payloadDict: [String: Any] = [:]
+        for field in form.fields {
+            switch field.type {
+            case .text, .textarea, .select:
+                payloadDict[field.id] = scriptFormStringValues[field.id] ?? ""
+            case .toggle:
+                payloadDict[field.id] = scriptFormBoolValues[field.id] ?? false
+            case .datetime:
+                let date = scriptFormDateValues[field.id] ?? Date()
+                payloadDict[field.id] = isoFormatter.string(from: date)
+            }
+        }
+
+        let payloadData: Data
+        do {
+            payloadData = try JSONSerialization.data(withJSONObject: payloadDict, options: [.sortedKeys])
+        } catch {
+            scriptFormErrorMessage = "Failed to encode form data: \(error.localizedDescription)"
+            return
+        }
+
+        isSubmittingScriptForm = true
+        scriptFormErrorMessage = nil
+        let sourceID = source.id
+
+        scriptFormSubmitTask = Task { [weak self] in
+            guard let self else { return }
+            let result = await self.scripts.submitForm(command: form.command, payload: payloadData)
+            guard !Task.isCancelled, self.activeScriptSource?.id == sourceID, self.isShowingScriptForm else { return }
+
+            self.isSubmittingScriptForm = false
+            switch result {
+            case .success:
+                self.isShowingScriptForm = false
+                self.scriptFormErrorMessage = nil
+                self.runActiveScript(refresh: false)
+            case .failure(let message):
+                self.scriptFormErrorMessage = message
+            }
+        }
     }
 
     func refreshActiveScript() {
@@ -899,6 +1055,7 @@ final class LauncherViewModel {
                 self.scriptItems = response.items
                 self.scriptFilters = response.filters
                 self.scriptFilterMode = response.filterMode
+                self.scriptForm = response.form
                 let nextFilterID: String?
                 if let current = self.activeScriptFilterID,
                    response.filters.contains(where: { $0.id == current }) {
@@ -1291,12 +1448,23 @@ final class LauncherViewModel {
             return
         }
 
+        if isShowingScriptForm {
+            cancelScriptForm()
+            return
+        }
+
         if activeScriptSource != nil {
             cancelActiveScriptRun()
             activeScriptSource = nil
             scriptItems = []
             scriptFilters = []
             scriptFilterMode = .client
+            scriptForm = nil
+            scriptFormSubmitTask?.cancel()
+            scriptFormSubmitTask = nil
+            isShowingScriptForm = false
+            isSubmittingScriptForm = false
+            scriptFormErrorMessage = nil
             isApplyingScriptResponse = true
             activeScriptFilterID = nil
             isApplyingScriptResponse = false
@@ -1395,6 +1563,12 @@ final class LauncherViewModel {
         scriptItems = []
         scriptFilters = []
         scriptFilterMode = .client
+        scriptForm = nil
+        scriptFormSubmitTask?.cancel()
+        scriptFormSubmitTask = nil
+        isShowingScriptForm = false
+        isSubmittingScriptForm = false
+        scriptFormErrorMessage = nil
         isApplyingScriptResponse = true
         activeScriptFilterID = nil
         isApplyingScriptResponse = false

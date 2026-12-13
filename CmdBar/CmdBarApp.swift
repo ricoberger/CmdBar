@@ -554,9 +554,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 }
             }
 
-            // When creating a new calendar event, note, or reminder, let text fields & pickers handle
-            // normal typing/arrows/Return, while intercepting Esc and Cmd+Return.
-            if self.viewModel.isCreatingCalendarEvent || self.viewModel.isCreatingNote || self.viewModel.isCreatingReminder {
+            // When creating a new calendar event, note, reminder, or script form, let text fields & pickers
+            // handle normal typing/arrows/Return, while intercepting Esc and Cmd+Return.
+            if self.viewModel.isCreatingCalendarEvent
+                || self.viewModel.isCreatingNote
+                || self.viewModel.isCreatingReminder
+                || self.viewModel.isShowingScriptForm {
                 switch Int(event.keyCode) {
                 case kVK_Escape:
                     self.viewModel.navigateBack()
@@ -567,8 +570,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                             self.viewModel.saveNewCalendarEvent()
                         } else if self.viewModel.isCreatingNote {
                             self.viewModel.saveNewNote()
-                        } else {
+                        } else if self.viewModel.isCreatingReminder {
                             self.viewModel.saveNewReminder()
+                        } else {
+                            self.viewModel.submitScriptForm()
                         }
                         return nil
                     }
@@ -683,6 +688,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 }
                 if self.viewModel.activeRootCommand == .reminders && !self.viewModel.isCreatingReminder {
                     self.viewModel.beginCreateReminder()
+                    return nil
+                }
+                if self.viewModel.activeScriptSource != nil
+                    && self.viewModel.scriptForm != nil
+                    && !self.viewModel.isShowingScriptForm {
+                    self.viewModel.beginScriptForm()
                     return nil
                 }
                 return event

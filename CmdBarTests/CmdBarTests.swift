@@ -1332,6 +1332,164 @@ struct CmdBarTests {
         #expect(vm.activeScriptFilterID == nil)
     }
 
+    @Test @MainActor func scriptsFormDecodingValidationErrorAndSubmission() async throws {
+        // 1. Decoding all 5 field types & defaults
+        let formJSON = """
+        {
+          "form": {
+            "title": "New Task",
+            "submitLabel": "Create Task",
+            "command": ["/bin/echo", "ok"],
+            "fields": [
+              { "id": "title", "label": "Title", "type": "text", "placeholder": "Task title", "defaultValue": "Draft" },
+              { "id": "repo", "label": "Repository", "type": "select", "defaultValue": "", "options": [
+                { "id": "", "title": "None" },
+                { "id": "ricoberger/CmdBar", "title": "ricoberger/CmdBar" }
+              ]},
+              { "id": "urgent", "label": "Urgent", "type": "toggle", "defaultValue": true },
+              { "id": "when", "label": "When", "type": "datetime", "defaultValue": "2026-12-13T10:30:00Z" },
+              { "id": "details", "label": "Details", "type": "textarea", "placeholder": "Optional details" }
+            ]
+          },
+          "items": []
+        }
+        """
+        let decoded = try Scripts.decodeResponse(from: Data(formJSON.utf8))
+        let decodedForm = try #require(decoded.form)
+        #expect(decodedForm.title == "New Task")
+        #expect(decodedForm.submitLabel == "Create Task")
+        #expect(decodedForm.command == ["/bin/echo", "ok"])
+        #expect(decodedForm.fields.count == 5)
+        #expect(decodedForm.fields[1].options == [
+            ScriptFormOption(id: "", title: "None"),
+            ScriptFormOption(id: "ricoberger/CmdBar", title: "ricoberger/CmdBar"),
+        ])
+        #expect(decodedForm.fields[2].defaultValue == .bool(true))
+        #expect(decodedForm.fields[3].type == .datetime)
+
+        // Empty command or empty fields are ignored cleanly
+        let emptyCmdJSON = #"{"form":{"command":[],"fields":[{"id":"a","type":"text"}]},"items":[]}"#
+        #expect(try Scripts.decodeResponse(from: Data(emptyCmdJSON.utf8)).form == nil)
+
+        // 2. End-to-end ViewModel integration with a stateful script
+        let suiteName = "cmdbar.tests.scripts.form.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cmdbar-script-form-\(UUID().uuidString)", isDirectory: true)
+        let fm = FileManager.default
+        try fm.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tempDir) }
+
+        let storeFile = tempDir.appendingPathComponent("created.txt")
+        let scriptFile = tempDir.appendingPathComponent("todo")
+        let scriptContent = """
+        #!/usr/bin/env python3
+        # @cmdbar.title Todo
+        import json, os, sys
+
+        store = \(String(reflecting: storeFile.path))
+        if len(sys.argv) > 1 and sys.argv[1] == "__create":
+            data = json.load(sys.stdin)
+            title = (data.get("title") or "").strip()
+            if not title:
+                sys.stderr.write("Title cannot be empty\\n")
+                sys.exit(1)
+            with open(store, "a") as f:
+                f.write(f"{title}|{data.get('repo', '')}|{data.get('flag', False)}|{bool(data.get('when'))}\\n")
+            sys.exit(0)
+
+        items = []
+        if os.path.exists(store):
+            with open(store) as f:
+                for i, line in enumerate(f):
+                    line = line.strip()
+                    if line:
+                        items.append({"id": str(i), "title": line})
+
+        print(json.dumps({
+            "form": {
+                "title": "New Todo",
+                "submitLabel": "Save",
+                "command": [os.path.realpath(__file__), "__create"],
+                "fields": [
+                    {"id": "title", "label": "Title", "type": "text", "placeholder": "Enter title"},
+                    {"id": "repo", "label": "Repo", "type": "select", "defaultValue": "a", "options": [
+                        {"id": "", "title": "None"},
+                        {"id": "a", "title": "Repo A"}
+                    ]},
+                    {"id": "flag", "label": "Flag", "type": "toggle", "defaultValue": False},
+                    {"id": "when", "label": "When", "type": "datetime"}
+                ]
+            },
+            "items": items
+        }))
+        """
+        try scriptContent.write(to: scriptFile, atomically: true, encoding: .utf8)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptFile.path)
+
+        let settings = SettingsStore(defaults: defaults)
+        settings.scriptsDirectoryPath = tempDir.path
+        let scripts = Scripts(directoryPath: tempDir.path)
+        let clipboardStore = ClipboardStore(databasePath: ":memory:")
+        let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
+        let vm = LauncherViewModel(
+            settings: settings,
+            apps: Apps(searchPaths: []),
+            scripts: scripts,
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor
+        )
+
+        let todoSource = try #require(scripts.sources.first { $0.id == "todo" })
+        vm.enterScriptSource(todoSource)
+        for _ in 0..<50 where vm.isLoadingScript {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(vm.scriptForm != nil)
+        #expect(vm.footerHints.contains(FooterShortcutHint(key: "⌘N", label: "New")))
+
+        // Open form
+        vm.beginScriptForm()
+        #expect(vm.isShowingScriptForm == true)
+        #expect(vm.isSearchInputDisabled == true)
+        #expect(vm.breadcrumbTitle == "New Todo")
+        #expect(vm.scriptFormStringValues["repo"] == "a")
+        #expect(vm.scriptFormBoolValues["flag"] == false)
+        #expect(vm.footerHints == [
+            FooterShortcutHint(key: "⌘↩", label: "Save"),
+            FooterShortcutHint(key: "⎋", label: "Cancel"),
+        ])
+
+        // Submit with empty title -> error shown, form stays open with values intact
+        vm.scriptFormBoolValues["flag"] = true
+        vm.submitScriptForm()
+        for _ in 0..<50 where vm.isSubmittingScriptForm {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(vm.isShowingScriptForm == true)
+        #expect(vm.scriptFormErrorMessage == "Title cannot be empty")
+        #expect(vm.scriptFormBoolValues["flag"] == true)
+
+        // Submit with valid title -> form closes and list reloads with new item
+        vm.scriptFormStringValues["title"] = "Ship forms"
+        vm.submitScriptForm()
+        for _ in 0..<50 where vm.isSubmittingScriptForm || vm.isLoadingScript {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(vm.isShowingScriptForm == false)
+        #expect(vm.scriptFormErrorMessage == nil)
+        #expect(vm.results.map(\.title) == ["Ship forms|a|True|True"])
+
+        // Opening and pressing Esc returns to script list, not root
+        vm.beginScriptForm()
+        #expect(vm.isShowingScriptForm == true)
+        vm.navigateBack()
+        #expect(vm.isShowingScriptForm == false)
+        #expect(vm.activeScriptSource?.id == "todo")
+    }
+
     // MARK: - Emoji
 
     @Test func emojiCatalogLoadsBundledDatasetAndAppliesSkinTones() {
