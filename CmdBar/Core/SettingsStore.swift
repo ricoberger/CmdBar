@@ -169,6 +169,7 @@ nonisolated struct SettingsSnapshot: Codable, Equatable, Sendable {
     var hotkey: HotkeyCombo?
     var appsHotkey: HotkeyCombo?
     var calendarHotkey: HotkeyCombo?
+    var remindersHotkey: HotkeyCombo?
     var clipboardHotkey: HotkeyCombo?
     var windowSwitcherHotkey: HotkeyCombo?
     var safariTabsHotkey: HotkeyCombo?
@@ -198,6 +199,7 @@ nonisolated struct SettingsSnapshot: Codable, Equatable, Sendable {
     var clipboardRetentionDays: Int?
     var showTimerInMenuBar: Bool?
     var showCalendarInMenuBar: Bool?
+    var showRemindersInMenuBar: Bool?
     var timerPresets: [String]?
     var emojiSkinTone: EmojiSkinTone?
     var autoPasteOnSelect: Bool?
@@ -205,6 +207,7 @@ nonisolated struct SettingsSnapshot: Codable, Equatable, Sendable {
     var webSearchEngine: WebSearchEngine?
     var webSearchCustomURLTemplate: String?
     var calendarRange: CalendarRange?
+    var remindersFilter: ReminderFilter?
     var disabledRootCommands: [String]?
 }
 
@@ -232,6 +235,21 @@ final class SettingsStore {
         didSet {
             defaults.set(showCalendarInMenuBar, forKey: Keys.showCalendarInMenuBar)
             onCalendarDisplayChanged?()
+        }
+    }
+
+    var remindersHotkey: HotkeyCombo? {
+        didSet { saveOptionalCodable(remindersHotkey, forKey: Keys.remindersHotkey); onHotkeysChanged?() }
+    }
+
+    var remindersFilter: ReminderFilter {
+        didSet { defaults.set(remindersFilter.rawValue, forKey: Keys.remindersFilter) }
+    }
+
+    var showRemindersInMenuBar: Bool {
+        didSet {
+            defaults.set(showRemindersInMenuBar, forKey: Keys.showRemindersInMenuBar)
+            onRemindersDisplayChanged?()
         }
     }
 
@@ -402,6 +420,7 @@ final class SettingsStore {
     var onScriptsDirectoryChanged: ((String) -> Void)?
     var onTimerDisplayChanged: (() -> Void)?
     var onCalendarDisplayChanged: (() -> Void)?
+    var onRemindersDisplayChanged: (() -> Void)?
 
     static let defaultTimerPresets: [String] = ["30m", "1h", "1h 30m"]
     static let defaultFileExclusions: [String] = [
@@ -472,6 +491,9 @@ final class SettingsStore {
         static let calendarHotkey = "cmdbar.calendarHotkey"
         static let calendarRange = "cmdbar.calendarRange"
         static let showCalendarInMenuBar = "cmdbar.showCalendarInMenuBar"
+        static let remindersHotkey = "cmdbar.remindersHotkey"
+        static let remindersFilter = "cmdbar.remindersFilter"
+        static let showRemindersInMenuBar = "cmdbar.showRemindersInMenuBar"
         static let clipboardHotkey = "cmdbar.clipboardHotkey"
         static let windowSwitcherHotkey = "cmdbar.windowSwitcherHotkey"
         static let safariTabsHotkey = "cmdbar.safariTabsHotkey"
@@ -514,6 +536,9 @@ final class SettingsStore {
         self.calendarHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.calendarHotkey)
         self.calendarRange = defaults.string(forKey: Keys.calendarRange).flatMap(CalendarRange.init(rawValue:)) ?? .next7Days
         self.showCalendarInMenuBar = defaults.object(forKey: Keys.showCalendarInMenuBar) as? Bool ?? false
+        self.remindersHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.remindersHotkey)
+        self.remindersFilter = defaults.string(forKey: Keys.remindersFilter).flatMap(ReminderFilter.init(rawValue:)) ?? .all
+        self.showRemindersInMenuBar = defaults.object(forKey: Keys.showRemindersInMenuBar) as? Bool ?? false
         self.clipboardHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.clipboardHotkey)
         self.windowSwitcherHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.windowSwitcherHotkey)
         self.safariTabsHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.safariTabsHotkey)
@@ -607,6 +632,7 @@ final class SettingsStore {
             hotkey: hotkey,
             appsHotkey: appsHotkey,
             calendarHotkey: calendarHotkey,
+            remindersHotkey: remindersHotkey,
             clipboardHotkey: clipboardHotkey,
             windowSwitcherHotkey: windowSwitcherHotkey,
             safariTabsHotkey: safariTabsHotkey,
@@ -632,6 +658,7 @@ final class SettingsStore {
             clipboardRetentionDays: clipboardRetentionDays,
             showTimerInMenuBar: showTimerInMenuBar,
             showCalendarInMenuBar: showCalendarInMenuBar,
+            showRemindersInMenuBar: showRemindersInMenuBar,
             timerPresets: timerPresets,
             emojiSkinTone: emojiSkinTone,
             autoPasteOnSelect: autoPasteOnSelect,
@@ -639,6 +666,7 @@ final class SettingsStore {
             webSearchEngine: webSearchEngine,
             webSearchCustomURLTemplate: webSearchCustomURLTemplate,
             calendarRange: calendarRange,
+            remindersFilter: remindersFilter,
             disabledRootCommands: disabledRootCommands.sorted()
         )
     }
@@ -658,6 +686,7 @@ final class SettingsStore {
         if let v = snapshot.hotkey { hotkey = v }
         appsHotkey = snapshot.appsHotkey
         calendarHotkey = snapshot.calendarHotkey
+        remindersHotkey = snapshot.remindersHotkey
         clipboardHotkey = snapshot.clipboardHotkey
         windowSwitcherHotkey = snapshot.windowSwitcherHotkey
         safariTabsHotkey = snapshot.safariTabsHotkey
@@ -699,6 +728,7 @@ final class SettingsStore {
         if let v = snapshot.clipboardRetentionDays, v > 0 { clipboardRetentionDays = v }
         if let v = snapshot.showTimerInMenuBar { showTimerInMenuBar = v }
         if let v = snapshot.showCalendarInMenuBar { showCalendarInMenuBar = v }
+        if let v = snapshot.showRemindersInMenuBar { showRemindersInMenuBar = v }
         if let v = snapshot.timerPresets { timerPresets = v }
         if let v = snapshot.emojiSkinTone { emojiSkinTone = v }
         if let v = snapshot.autoPasteOnSelect { autoPasteOnSelect = v }
@@ -706,6 +736,7 @@ final class SettingsStore {
         if let v = snapshot.webSearchEngine { webSearchEngine = v }
         if let v = snapshot.webSearchCustomURLTemplate { webSearchCustomURLTemplate = v }
         if let v = snapshot.calendarRange { calendarRange = v }
+        if let v = snapshot.remindersFilter { remindersFilter = v }
         if let v = snapshot.disabledRootCommands {
             disabledRootCommands = Set(v.filter { $0 != RootCommand.settings.rawValue })
         }

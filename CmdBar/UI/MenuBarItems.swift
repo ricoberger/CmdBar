@@ -734,3 +734,273 @@ private struct CalendarMenuItemRowView: View {
         }
     }
 }
+
+// MARK: - Reminders Menu Bar Item
+
+final class RemindersMenuBarController: NSObject, NSMenuDelegate {
+    private static let menuRowWidth: CGFloat = 320
+    private static let menuRowHeight: CGFloat = 44
+
+    private var statusItem: NSStatusItem?
+    private let menu = NSMenu()
+    private var isMenuOpen = false
+    private let settings: SettingsStore
+    private let remindersManager: RemindersManager
+    private let onOpenReminders: () -> Void
+    private var currentReminders: [ReminderItem] = []
+    private var isLoading = false
+    private var fetchTask: Task<Void, Never>?
+    private var refreshTimer: Timer?
+    private var eventStoreObserver: NSObjectProtocol?
+
+    init(
+        settings: SettingsStore,
+        remindersManager: RemindersManager,
+        onOpenReminders: @escaping () -> Void
+    ) {
+        self.settings = settings
+        self.remindersManager = remindersManager
+        self.onOpenReminders = onOpenReminders
+        super.init()
+        menu.delegate = self
+    }
+
+    func update() {
+        guard settings.isCommandEnabled(.reminders),
+              settings.showRemindersInMenuBar
+        else {
+            removeStatusItem()
+            return
+        }
+
+        ensureObservers()
+        let item = ensureStatusItem()
+        guard let button = item.button else { return }
+
+        let config = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium, scale: .medium)
+        let image = NSImage(systemSymbolName: "checklist", accessibilityDescription: "Reminders")?
+            .withSymbolConfiguration(config)
+        image?.isTemplate = true
+        button.image = image
+        button.imagePosition = .imageOnly
+        button.attributedTitle = NSAttributedString(string: "")
+        button.toolTip = "Reminders"
+        item.length = NSStatusItem.squareLength
+
+        refreshReminders()
+    }
+
+    func removeStatusItem() {
+        fetchTask?.cancel()
+        fetchTask = nil
+        refreshTimer?.invalidate()
+        refreshTimer = nil
+        if let eventStoreObserver {
+            NotificationCenter.default.removeObserver(eventStoreObserver)
+            self.eventStoreObserver = nil
+        }
+        if let statusItem {
+            NSStatusBar.system.removeStatusItem(statusItem)
+            self.statusItem = nil
+        }
+    }
+
+    private func ensureStatusItem() -> NSStatusItem {
+        if let statusItem {
+            return statusItem
+        }
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.menu = menu
+        self.statusItem = item
+        return item
+    }
+
+    private func ensureObservers() {
+        if refreshTimer == nil {
+            refreshTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+                Task { @MainActor in
+                    self?.refreshReminders()
+                }
+            }
+        }
+        if eventStoreObserver == nil {
+            eventStoreObserver = NotificationCenter.default.addObserver(
+                forName: .EKEventStoreChanged,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor in
+                    self?.refreshReminders()
+                }
+            }
+        }
+    }
+
+    private func refreshReminders() {
+        fetchTask?.cancel()
+        guard remindersManager.accessState == .authorized else {
+            currentReminders = []
+            statusItem?.button?.toolTip = "Reminders"
+            if isMenuOpen { populateMenu() }
+            return
+        }
+
+        isLoading = true
+        let filter = settings.remindersFilter
+        fetchTask = Task { [weak self] in
+            guard let self else { return }
+            let items = await self.remindersManager.fetchReminders(filter: filter)
+            guard !Task.isCancelled else { return }
+            self.isLoading = false
+            self.currentReminders = items
+            if items.isEmpty {
+                self.statusItem?.button?.toolTip = "Reminders"
+            } else {
+                let countLabel = items.count == 1 ? "1 reminder" : "\(items.count) reminders"
+                self.statusItem?.button?.toolTip = "Reminders — \(countLabel)"
+            }
+            if self.isMenuOpen {
+                self.populateMenu()
+            }
+        }
+    }
+
+    // MARK: - NSMenuDelegate
+
+    func menuWillOpen(_ menu: NSMenu) {
+        isMenuOpen = true
+        populateMenu()
+        refreshReminders()
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        isMenuOpen = false
+    }
+
+    private func populateMenu() {
+        menu.removeAllItems()
+        let now = Date()
+
+        if remindersManager.accessState != .authorized {
+            let item = NSMenuItem(
+                title: "Reminders access not granted",
+                action: nil,
+                keyEquivalent: ""
+            )
+            item.isEnabled = false
+            menu.addItem(item)
+        } else if isLoading && currentReminders.isEmpty {
+            let item = NSMenuItem(
+                title: "Loading…",
+                action: nil,
+                keyEquivalent: ""
+            )
+            item.isEnabled = false
+            menu.addItem(item)
+        } else if currentReminders.isEmpty {
+            let item = NSMenuItem(
+                title: "No reminders",
+                action: nil,
+                keyEquivalent: ""
+            )
+            item.isEnabled = false
+            menu.addItem(item)
+        } else {
+            for reminder in currentReminders.prefix(25) {
+                menu.addItem(makeReminderMenuItem(for: reminder, now: now))
+            }
+        }
+
+        menu.addItem(.separator())
+
+        let openItem = NSMenuItem(
+            title: "Open in CmdBar…",
+            action: #selector(handleOpenInCmdBar),
+            keyEquivalent: ""
+        )
+        openItem.target = self
+        menu.addItem(openItem)
+    }
+
+    private func makeReminderMenuItem(for reminder: ReminderItem, now: Date) -> NSMenuItem {
+        let menuItem = NSMenuItem()
+        let hostingView = NSHostingView(
+            rootView: ReminderMenuItemRowView(
+                item: reminder,
+                now: now,
+                onSelect: { [weak self] useSecondary in
+                    guard let self else { return }
+                    self.menu.cancelTracking()
+                    if useSecondary {
+                        _ = try? self.remindersManager.toggleComplete(identifier: reminder.calendarItemIdentifier)
+                        self.refreshReminders()
+                    } else {
+                        RemindersManager.openInReminders(item: reminder)
+                    }
+                }
+            )
+        )
+        hostingView.frame = NSRect(x: 0, y: 0, width: Self.menuRowWidth, height: Self.menuRowHeight)
+        menuItem.view = hostingView
+        return menuItem
+    }
+
+    @objc private func handleOpenInCmdBar() {
+        onOpenReminders()
+    }
+}
+
+private struct ReminderMenuItemRowView: View {
+    let item: ReminderItem
+    let now: Date
+    let onSelect: (Bool) -> Void
+
+    @State private var isHovered = false
+
+    private var iconColor: Color {
+        if let rgb = item.listColor {
+            return Color(red: rgb.red, green: rgb.green, blue: rgb.blue)
+        }
+        return .secondary
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: item.isCompleted ? "checkmark.circle.fill" : "circle")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(iconColor)
+                .frame(width: 22, height: 22)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(item.title)
+                    .font(.system(size: 13, weight: .regular))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+
+                Text(item.formattedSubtitle(relativeTo: now))
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(isHovered ? Color.primary.opacity(0.10) : .clear)
+                .padding(.horizontal, 5)
+        )
+        .contentShape(Rectangle())
+        .onTapGesture {
+            let useSecondary = NSEvent.modifierFlags.contains(.command)
+            onSelect(useSecondary)
+        }
+        .onHover { hovering in
+            isHovered = hovering
+        }
+    }
+}

@@ -11,6 +11,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
     case emoji
     case files
     case generator
+    case reminders
     case safari
     case scripts
     case system
@@ -27,6 +28,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .calendar: return "Calendar"
         case .files: return "Files"
         case .generator: return "Generator"
+        case .reminders: return "Reminders"
         case .clipboard: return "Clipboard"
         case .windows: return "Windows"
         case .safari: return "Safari"
@@ -45,6 +47,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .calendar: return "calendar"
         case .files: return "folder"
         case .generator: return "key"
+        case .reminders: return "checklist"
         case .clipboard: return "clipboard"
         case .windows: return "macwindow.on.rectangle"
         case .safari: return "safari"
@@ -63,6 +66,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .calendar: return ["calendar", "events", "meetings", "schedule", "range", "today", "shortcut", "hotkey"]
         case .files: return ["files", "file", "folder", "folders", "find", "fzf", "fd", "paths", "exclude", "exclusions", "index", "refresh", "shortcut", "hotkey"]
         case .generator: return ["generator", "generate", "random", "string", "password", "hex", "pin", "lorem", "ipsum", "words", "lowercase", "uppercase", "digits", "symbols", "ambiguous", "length"]
+        case .reminders: return ["reminders", "reminder", "tasks", "todo", "checklist", "filter", "shortcut", "hotkey", "menu bar"]
         case .clipboard: return ["clipboard", "history", "retention", "database", "clear", "days", "shortcut", "hotkey"]
         case .windows: return ["window", "windows", "switch", "switcher", "layout", "tile", "snap", "center", "width", "height", "half", "third", "maximize", "shortcut", "hotkey"]
         case .safari: return ["safari", "tabs", "bookmarks", "reading list", "browser", "shortcut", "hotkey"]
@@ -93,6 +97,7 @@ struct SettingsView: View {
     @State private var accessibilityGranted: Bool = Windows.isAccessibilityTrusted()
     @State private var fullDiskAccessGranted: Bool = Safari.hasFullDiskAccessForBookmarks()
     @State private var calendarAccessState: CalendarAccessState = CalendarManager.currentAccessState()
+    @State private var remindersAccessState: CalendarAccessState = RemindersManager.currentAccessState()
     @State private var backupStatusMessage: String?
     @State private var backupStatusIsError: Bool = false
 
@@ -154,6 +159,8 @@ struct SettingsView: View {
             filesPane
         case .generator:
             generatorPane
+        case .reminders:
+            remindersPane
         case .clipboard:
             clipboardPane
         case .windows:
@@ -211,6 +218,24 @@ struct SettingsView: View {
                 }
 
                 Toggle("Show in menu bar", isOn: $settings.showCalendarInMenuBar)
+            }
+        }
+    }
+
+    private var remindersPane: some View {
+        commandSettingsForm(.reminders) {
+            Section {
+                LabeledContent("Toggle Reminders") {
+                    OptionalHotkeyRecorderView(hotkey: $settings.remindersHotkey)
+                }
+
+                Picker("Default Filter", selection: $settings.remindersFilter) {
+                    ForEach(ReminderFilter.allCases) { filter in
+                        Text(filter.title).tag(filter)
+                    }
+                }
+
+                Toggle("Show in menu bar", isOn: $settings.showRemindersInMenuBar)
             }
         }
     }
@@ -908,6 +933,31 @@ struct SettingsView: View {
                         }
                         Button("Recheck") {
                             calendarAccessState = CalendarManager.currentAccessState()
+                        }
+                    }
+                }
+
+                LabeledContent("Reminders") {
+                    HStack(spacing: 8) {
+                        let granted = remindersAccessState == .authorized
+                        Image(systemName: granted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                            .foregroundStyle(granted ? .green : .orange)
+                        Text(granted ? "Granted" : "Not Granted")
+                            .foregroundStyle(granted ? .secondary : .primary)
+                        if remindersAccessState == .notDetermined {
+                            Button("Request Access") {
+                                Task {
+                                    _ = await RemindersManager().requestAccess()
+                                    remindersAccessState = RemindersManager.currentAccessState()
+                                }
+                            }
+                        } else {
+                            Button("Open Settings") {
+                                RemindersManager.openRemindersPrivacySettings()
+                            }
+                        }
+                        Button("Recheck") {
+                            remindersAccessState = RemindersManager.currentAccessState()
                         }
                     }
                 }
