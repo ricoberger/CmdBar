@@ -11,6 +11,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
     case emoji
     case files
     case generator
+    case notes
     case reminders
     case safari
     case scripts
@@ -28,6 +29,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .calendar: return "Calendar"
         case .files: return "Files"
         case .generator: return "Generator"
+        case .notes: return "Notes"
         case .reminders: return "Reminders"
         case .clipboard: return "Clipboard"
         case .windows: return "Windows"
@@ -47,6 +49,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .calendar: return "calendar"
         case .files: return "folder"
         case .generator: return "key"
+        case .notes: return "note.text"
         case .reminders: return "checklist"
         case .clipboard: return "clipboard"
         case .windows: return "macwindow.on.rectangle"
@@ -66,6 +69,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .calendar: return ["calendar", "events", "meetings", "schedule", "range", "today", "shortcut", "hotkey"]
         case .files: return ["files", "file", "folder", "folders", "find", "fzf", "fd", "paths", "exclude", "exclusions", "index", "refresh", "shortcut", "hotkey"]
         case .generator: return ["generator", "generate", "random", "string", "password", "hex", "pin", "lorem", "ipsum", "words", "lowercase", "uppercase", "digits", "symbols", "ambiguous", "length"]
+        case .notes: return ["notes", "note", "memo", "apple notes", "shortcut", "hotkey"]
         case .reminders: return ["reminders", "reminder", "tasks", "todo", "checklist", "filter", "shortcut", "hotkey", "menu bar"]
         case .clipboard: return ["clipboard", "history", "retention", "database", "clear", "days", "shortcut", "hotkey"]
         case .windows: return ["window", "windows", "switch", "switcher", "layout", "tile", "snap", "center", "width", "height", "half", "third", "maximize", "shortcut", "hotkey"]
@@ -159,6 +163,8 @@ struct SettingsView: View {
             filesPane
         case .generator:
             generatorPane
+        case .notes:
+            notesPane
         case .reminders:
             remindersPane
         case .clipboard:
@@ -218,6 +224,16 @@ struct SettingsView: View {
                 }
 
                 Toggle("Show in menu bar", isOn: $settings.showCalendarInMenuBar)
+            }
+        }
+    }
+
+    private var notesPane: some View {
+        commandSettingsForm(.notes) {
+            Section {
+                LabeledContent("Toggle Notes") {
+                    OptionalHotkeyRecorderView(hotkey: $settings.notesHotkey)
+                }
             }
         }
     }

@@ -28,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private let updateCheckService = UpdateCheckService()
     private let timerManager = TimerManager()
     private let calendarManager = CalendarManager()
+    private let notesManager = NotesManager()
     private let remindersManager = RemindersManager()
     private let emojiCatalog = EmojiCatalog()
     private var apps: Apps!
@@ -56,6 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         static let openWebSearch: UInt32 = 15
         static let openCalendar: UInt32 = 16
         static let openReminders: UInt32 = 17
+        static let openNotes: UInt32 = 18
         static let windowLayoutBase: UInt32 = 100
         static let scriptSourceBase: UInt32 = 200
     }
@@ -87,6 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             updateCheckService: updateCheckService,
             timerManager: timerManager,
             calendarManager: calendarManager,
+            notesManager: notesManager,
             remindersManager: remindersManager
         )
         viewModel.onDismiss = { [weak self] in
@@ -208,6 +211,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         if settings.isCommandEnabled(.calendar), let calendarHotkey = settings.calendarHotkey {
             hotkeyManager.register(id: HotkeyID.openCalendar, hotkey: calendarHotkey) { [weak self] in
                 self?.toggleLauncher(rootCommand: .calendar)
+            }
+        }
+
+        if settings.isCommandEnabled(.notes), let notesHotkey = settings.notesHotkey {
+            hotkeyManager.register(id: HotkeyID.openNotes, hotkey: notesHotkey) { [weak self] in
+                self?.toggleLauncher(rootCommand: .notes)
             }
         }
 
@@ -500,9 +509,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
             let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
 
-            // When creating a new calendar event or reminder, let text fields & pickers handle
+            // When creating a new calendar event, note, or reminder, let text fields & pickers handle
             // normal typing/arrows/Return, while intercepting Esc and Cmd+Return.
-            if self.viewModel.isCreatingCalendarEvent || self.viewModel.isCreatingReminder {
+            if self.viewModel.isCreatingCalendarEvent || self.viewModel.isCreatingNote || self.viewModel.isCreatingReminder {
                 switch Int(event.keyCode) {
                 case kVK_Escape:
                     self.viewModel.navigateBack()
@@ -511,6 +520,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                     if mods.contains(.command) {
                         if self.viewModel.isCreatingCalendarEvent {
                             self.viewModel.saveNewCalendarEvent()
+                        } else if self.viewModel.isCreatingNote {
+                            self.viewModel.saveNewNote()
                         } else {
                             self.viewModel.saveNewReminder()
                         }
@@ -606,11 +617,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                     self.viewModel.cycleRemindersFilter(by: mods == .shift ? -1 : 1)
                     return nil
                 }
+                if self.viewModel.activeRootCommand == .notes && !self.viewModel.isCreatingNote {
+                    self.viewModel.cycleNotesFolder(by: mods == .shift ? -1 : 1)
+                    return nil
+                }
                 return event
 
             case kVK_ANSI_N where mods == .command:
                 if self.viewModel.activeRootCommand == .calendar && !self.viewModel.isCreatingCalendarEvent {
                     self.viewModel.beginCreateCalendarEvent()
+                    return nil
+                }
+                if self.viewModel.activeRootCommand == .notes && !self.viewModel.isCreatingNote {
+                    self.viewModel.beginCreateNote()
                     return nil
                 }
                 if self.viewModel.activeRootCommand == .reminders && !self.viewModel.isCreatingReminder {
