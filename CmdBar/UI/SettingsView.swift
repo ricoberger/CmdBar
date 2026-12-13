@@ -84,7 +84,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .webSearch: return ["web", "search", "google", "duckduckgo", "bing", "yahoo", "ecosia", "kagi", "engine", "custom", "url", "shortcut", "hotkey"]
         case .emoji: return ["emoji", "emojis", "smiley", "skin", "tone", "recent", "shortcut", "hotkey"]
         case .scripts: return ["scripts", "script", "commands", "custom", "extensions", "folder", "directory", "shortcut", "hotkey"]
-        case .system: return ["system", "lock", "sleep", "dark", "trash", "audio", "output", "input", "mute", "eject", "restart", "shutdown", "shortcut", "hotkey"]
+        case .system: return ["system", "lock", "sleep", "display", "dark", "trash", "audio", "output", "input", "mute", "microphone", "volume", "media", "play", "track", "bluetooth", "stage manager", "desktop", "notifications", "hidden files", "quit", "hide", "eject", "restart", "shutdown", "shortcut", "hotkey"]
         }
     }
 }
@@ -531,8 +531,61 @@ struct SettingsView: View {
                     OptionalHotkeyRecorderView(hotkey: $settings.audioInputHotkey)
                 }
             }
+
+            systemActionShortcutsSection(
+                title: "Session",
+                actions: [.lockScreen, .sleep, .sleepDisplays, .restart, .shutDown, .logOut, .startScreenSaver]
+            )
+
+            systemActionShortcutsSection(
+                title: "Media",
+                actions: [.playPause, .nextTrack, .previousTrack]
+            )
+
+            systemActionShortcutsSection(
+                title: "Volume",
+                actions: [.toggleMute, .volumeUp, .volumeDown, .setVolume]
+            )
+
+            systemActionShortcutsSection(
+                title: "Desktop",
+                actions: [.showDesktop, .toggleDarkMode, .toggleStageManager, .hideOtherApps, .unhideAllApps, .quitAllApps, .dismissNotifications]
+            )
+
+            systemActionShortcutsSection(
+                title: "Files",
+                actions: [.openTrash, .emptyTrash, .ejectAllDisks, .toggleHiddenFiles]
+            )
+
+            systemActionShortcutsSection(
+                title: "Hardware & Microphone",
+                actions: [.toggleBluetooth, .toggleMicrophoneMute]
+            )
         }
         .navigationTitle("System")
+    }
+
+    private func systemActionShortcutsSection(title: String, actions: [SystemSubcommand]) -> some View {
+        Section(title) {
+            ForEach(actions) { action in
+                LabeledContent(action.shortTitle) {
+                    OptionalHotkeyRecorderView(hotkey: systemActionHotkeyBinding(for: action))
+                }
+            }
+        }
+    }
+
+    private func systemActionHotkeyBinding(for action: SystemSubcommand) -> Binding<HotkeyCombo?> {
+        Binding(
+            get: { settings.systemActionHotkeys[action.rawValue] },
+            set: { newValue in
+                if let newValue {
+                    settings.systemActionHotkeys[action.rawValue] = newValue
+                } else {
+                    settings.systemActionHotkeys.removeValue(forKey: action.rawValue)
+                }
+            }
+        )
     }
 
     private var translatorPane: some View {

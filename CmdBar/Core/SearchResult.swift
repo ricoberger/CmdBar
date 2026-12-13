@@ -121,7 +121,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .webSearch: return ["web", "search", "google", "duckduckgo", "bing", "kagi", "browser", "internet"]
         case .emoji: return ["emoji", "emojis", "smiley", "emoticon", "reaction"]
         case .scripts: return ["scripts", "script", "commands", "custom", "extensions"]
-        case .system: return ["system", "mac", "power", "audio", "dark", "lock", "sleep", "trash", "eject"]
+        case .system: return ["system", "mac", "power", "audio", "volume", "media", "bluetooth", "dark", "lock", "sleep", "trash", "eject"]
         case .settings: return ["settings", "preferences", "config", "hotkey", "options"]
         }
     }
@@ -180,6 +180,7 @@ enum SearchResultKind {
     case scriptItem(ScriptItem)
     case systemSubcommand(SystemSubcommand)
     case audioDevice(AudioDevice, AudioDirection)
+    case setVolume(Int)
     case webSearch(WebSearchDraft)
 }
 

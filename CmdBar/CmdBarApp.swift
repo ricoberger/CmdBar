@@ -63,6 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         static let openTranslator: UInt32 = 19
         static let windowLayoutBase: UInt32 = 100
         static let scriptSourceBase: UInt32 = 200
+        static let systemActionBase: UInt32 = 300
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -282,6 +283,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             }
         }
 
+        if settings.isCommandEnabled(.system) {
+            for (index, subcommand) in SystemSubcommand.allCases.enumerated() {
+                guard subcommand.audioDirection == nil,
+                      let combo = settings.systemActionHotkeys[subcommand.rawValue]
+                else { continue }
+                hotkeyManager.register(id: HotkeyID.systemActionBase + UInt32(index), hotkey: combo) { [weak self] in
+                    guard let self else { return }
+                    if subcommand == .setVolume {
+                        self.toggleLauncher(rootCommand: .system, settingSystemVolume: true)
+                    } else {
+                        let targetApp: NSRunningApplication?
+                        if self.panel?.isVisible == true {
+                            targetApp = self.viewModel.previousApp
+                        } else {
+                            targetApp = NSWorkspace.shared.frontmostApplication
+                        }
+                        _ = SystemCommands.execute(subcommand, frontmostApp: targetApp)
+                    }
+                }
+            }
+        }
+
         if settings.isCommandEnabled(.timer), let timerHotkey = settings.timerHotkey {
             hotkeyManager.register(id: HotkeyID.openTimer, hotkey: timerHotkey) { [weak self] in
                 self?.toggleLauncher(rootCommand: .timer)
@@ -448,6 +471,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         windowSwitcherOnly: Bool = false,
         safariSubcommand: SafariSubcommand? = nil,
         systemAudioDirection: AudioDirection? = nil,
+        settingSystemVolume: Bool = false,
         scriptSourceID: String? = nil
     ) {
         if panel?.isVisible == true {
@@ -456,6 +480,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                     && viewModel.windowSwitcherOnly == windowSwitcherOnly
                     && viewModel.activeSafariSubcommand == safariSubcommand
                     && viewModel.activeSystemAudioDirection == systemAudioDirection
+                    && viewModel.isSettingSystemVolume == settingSystemVolume
                     && viewModel.activeScriptSource?.id == scriptSourceID) {
                 hideLauncher(restorePreviousApp: true)
                 return
@@ -466,6 +491,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             windowSwitcherOnly: windowSwitcherOnly,
             safariSubcommand: safariSubcommand,
             systemAudioDirection: systemAudioDirection,
+            settingSystemVolume: settingSystemVolume,
             scriptSourceID: scriptSourceID
         )
     }
@@ -475,6 +501,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         windowSwitcherOnly: Bool = false,
         safariSubcommand: SafariSubcommand? = nil,
         systemAudioDirection: AudioDirection? = nil,
+        settingSystemVolume: Bool = false,
         scriptSourceID: String? = nil
     ) {
         guard let panel else { return }
@@ -492,6 +519,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             windowSwitcherOnly: windowSwitcherOnly,
             initialSafariSubcommand: safariSubcommand,
             initialSystemAudioDirection: systemAudioDirection,
+            initialSettingSystemVolume: settingSystemVolume,
             initialScriptSourceID: scriptSourceID
         )
 

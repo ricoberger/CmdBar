@@ -26,6 +26,14 @@ final class LauncherViewModel {
                 }
             }
 
+            if isSettingSystemVolume {
+                let digitsOnly = String(query.filter(\.isNumber).prefix(3))
+                if digitsOnly != query {
+                    query = digitsOnly
+                    return
+                }
+            }
+
             if query != oldValue {
                 rebuildResults()
             }
@@ -37,6 +45,8 @@ final class LauncherViewModel {
     private(set) var activeGeneratorSubcommand: GeneratorSubcommand?
     private(set) var activeSafariSubcommand: SafariSubcommand?
     private(set) var activeSystemAudioDirection: AudioDirection?
+    private(set) var isSettingSystemVolume: Bool = false
+    private(set) var currentSystemVolumePercent: Int = 50
     private(set) var activeScriptSource: ScriptSource?
     private(set) var isLoadingScript: Bool = false
     private(set) var uninstallingApp: AppItem?
@@ -46,6 +56,7 @@ final class LauncherViewModel {
     private(set) var isUninstalling: Bool = false
     private var enteredGeneratorSubcommandFromRootSearch: Bool = false
     private var enteredSystemAudioFromRootSearch: Bool = false
+    private var enteredSystemVolumeFromRootSearch: Bool = false
     private var enteredScriptSourceFromRootSearch: Bool = false
     private var enteredUninstallFromRootSearch: Bool = false
 
@@ -240,6 +251,7 @@ final class LauncherViewModel {
             || activeGeneratorSubcommand != nil
             || activeSafariSubcommand != nil
             || activeSystemAudioDirection != nil
+            || isSettingSystemVolume
             || activeScriptSource != nil
             || uninstallingApp != nil
             || isCreatingCalendarEvent
@@ -290,6 +302,9 @@ final class LauncherViewModel {
         }
         if let audioDir = activeSystemAudioDirection {
             return audioDir == .output ? "System: Audio Output" : "System: Audio Input"
+        }
+        if isSettingSystemVolume {
+            return "System: Set Volume"
         }
         if let script = activeScriptSource {
             return script.displayTitle
@@ -367,9 +382,11 @@ final class LauncherViewModel {
             case .rootCommand, .generatorSubcommand, .windowSwitcher, .safariSubcommand, .scriptSource:
                 hints.append(FooterShortcutHint(key: "↩", label: "Select"))
             case .systemSubcommand(let sub):
-                hints.append(FooterShortcutHint(key: "↩", label: sub.audioDirection != nil ? "Select" : "Run"))
+                hints.append(FooterShortcutHint(key: "↩", label: sub.opensSubView ? "Select" : "Run"))
             case .audioDevice(let device, _):
                 hints.append(FooterShortcutHint(key: "↩", label: device.isDefault ? "Active" : "Switch"))
+            case .setVolume:
+                hints.append(FooterShortcutHint(key: "↩", label: "Set"))
             case .webSearch:
                 hints.append(FooterShortcutHint(key: "↩", label: "Search"))
                 hints.append(FooterShortcutHint(key: "⌘↩", label: "Copy URL"))
@@ -498,6 +515,9 @@ final class LauncherViewModel {
         if let audioDir = activeSystemAudioDirection {
             return audioDir == .output ? "Search audio outputs…" : "Search audio inputs…"
         }
+        if isSettingSystemVolume {
+            return "Volume (0–100)…"
+        }
         if let script = activeScriptSource {
             return script.searchPlaceholder
         }
@@ -521,6 +541,7 @@ final class LauncherViewModel {
         windowSwitcherOnly: Bool = false,
         initialSafariSubcommand: SafariSubcommand? = nil,
         initialSystemAudioDirection: AudioDirection? = nil,
+        initialSettingSystemVolume: Bool = false,
         initialScriptSourceID: String? = nil
     ) {
         cancelActiveScriptRun()
@@ -562,6 +583,11 @@ final class LauncherViewModel {
         self.remindersTask = nil
         self.enteredGeneratorSubcommandFromRootSearch = false
         self.enteredSystemAudioFromRootSearch = false
+        self.enteredSystemVolumeFromRootSearch = false
+        self.isSettingSystemVolume = (effectiveRoot == .system) && initialSettingSystemVolume
+        if self.isSettingSystemVolume {
+            self.currentSystemVolumePercent = SystemCommands.currentOutputVolumePercent() ?? 50
+        }
         self.enteredScriptSourceFromRootSearch = false
         self.activeGeneratorPreview = nil
         self.emptyStateMessage = nil
@@ -1101,7 +1127,23 @@ final class LauncherViewModel {
         enteredSystemAudioFromRootSearch = fromRootSearch
         activeRootCommand = .system
         activeSystemAudioDirection = direction
+        isSettingSystemVolume = false
         audioDevices = SystemCommands.audioDevices(direction: direction)
+        query = ""
+        selectedIndex = 0
+        statusMessage = nil
+        rebuildResults()
+    }
+
+    func enterSystemSetVolume(fromRootSearch: Bool = false) {
+        cancelActiveScriptRun()
+        clearUninstallState()
+        enteredSystemVolumeFromRootSearch = fromRootSearch
+        activeRootCommand = .system
+        activeSystemAudioDirection = nil
+        audioDevices = []
+        isSettingSystemVolume = true
+        currentSystemVolumePercent = SystemCommands.currentOutputVolumePercent() ?? 50
         query = ""
         selectedIndex = 0
         statusMessage = nil
@@ -1448,6 +1490,21 @@ final class LauncherViewModel {
             return
         }
 
+        if isSettingSystemVolume {
+            isSettingSystemVolume = false
+            let wasFromRoot = enteredSystemVolumeFromRootSearch
+            enteredSystemVolumeFromRootSearch = false
+            activeRootCommand = wasFromRoot ? nil : .system
+            if query.isEmpty {
+                selectedIndex = 0
+                rebuildResults()
+            } else {
+                query = ""
+                selectedIndex = 0
+            }
+            return
+        }
+
         if isShowingScriptForm {
             cancelScriptForm()
             return
@@ -1550,6 +1607,8 @@ final class LauncherViewModel {
         activeSafariSubcommand = nil
         activeSystemAudioDirection = nil
         enteredSystemAudioFromRootSearch = false
+        isSettingSystemVolume = false
+        enteredSystemVolumeFromRootSearch = false
         audioDevices = []
         isCreatingCalendarEvent = false
         newEventErrorMessage = nil
@@ -1756,15 +1815,22 @@ final class LauncherViewModel {
         case .systemSubcommand(let subcommand):
             if let direction = subcommand.audioDirection {
                 enterSystemAudio(direction, fromRootSearch: activeRootCommand == nil)
+            } else if subcommand == .setVolume {
+                enterSystemSetVolume(fromRootSearch: activeRootCommand == nil)
             } else {
+                let targetApp = previousApp
                 onDismiss?()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
-                    _ = SystemCommands.execute(subcommand)
+                    _ = SystemCommands.execute(subcommand, frontmostApp: targetApp)
                 }
             }
 
         case .audioDevice(let device, let direction):
             _ = SystemCommands.setDefaultAudioDevice(device.deviceID, direction: direction)
+            onDismiss?()
+
+        case .setVolume(let percent):
+            _ = SystemCommands.setOutputVolume(percent: percent)
             onDismiss?()
 
         case .webSearch(let draft):
@@ -2573,6 +2639,34 @@ final class LauncherViewModel {
     }
 
     private func buildSystemResults(query trimmed: String) -> [SearchResult] {
+        if isSettingSystemVolume {
+            let targetPercent: Int
+            if let parsed = Int(trimmed) {
+                targetPercent = min(100, max(0, parsed))
+            } else {
+                targetPercent = currentSystemVolumePercent
+            }
+            let symbol: String
+            switch targetPercent {
+            case 0: symbol = "speaker.slash"
+            case 1..<45: symbol = "speaker.wave.1"
+            case 45..<80: symbol = "speaker.wave.2"
+            default: symbol = "speaker.wave.3"
+            }
+            return [
+                SearchResult(
+                    id: "system-set-volume-\(targetPercent)",
+                    title: "Set Volume to \(targetPercent)%",
+                    subtitle: "Current volume: \(currentSystemVolumePercent)%",
+                    category: .system,
+                    symbolName: symbol,
+                    appIcon: nil,
+                    kind: .setVolume(targetPercent),
+                    score: 10_000
+                )
+            ]
+        }
+
         if let direction = activeSystemAudioDirection {
             if audioDevices.isEmpty {
                 emptyStateMessage = direction == .output
