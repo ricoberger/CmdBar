@@ -132,32 +132,53 @@ within the first 40 lines):
 
 When selected, CmdBar runs the script using your login+interactive shell
 environment (so `PATH` and exported variables from your shell profile are
-available) and expects a JSON array on `stdout`. Pressing `⌘R` re-runs the
-script with `CMDBAR_REFRESH=1` set in the environment.
+available) and expects a JSON object on `stdout`. Pressing `⌘R` re-runs the
+script with `CMDBAR_REFRESH=1` set in the environment. When `filters` are
+provided, CmdBar displays a filter dropdown in the search bar (`⇥` / `⇧⇥`
+cycles options).
 
 ```json
-[
-  {
-    "id": "pr:owner/repo#42",
-    "title": "#42 Add custom script support",
-    "subtitle": "owner/repo · octocat · 2h",
-    "icon": "arrow.triangle.pull",
-    "iconColor": "green",
-    "badge": "Open",
-    "keywords": ["pr", "github", "owner/repo"],
-    "action": {
-      "type": "open",
-      "label": "Open in Browser",
-      "target": "https://github.com/owner/repo/pull/42"
-    },
-    "secondaryAction": {
-      "type": "copy",
-      "label": "Copy URL",
-      "text": "https://github.com/owner/repo/pull/42"
+{
+  "filters": [
+    { "id": "all", "title": "All", "all": true },
+    { "id": "open", "title": "Open" },
+    { "id": "draft", "title": "Draft" }
+  ],
+  "filterMode": "client",
+  "selectedFilter": "all",
+  "items": [
+    {
+      "id": "pr:owner/repo#42",
+      "title": "#42 Add custom script support",
+      "subtitle": "owner/repo · octocat · 2h",
+      "icon": "arrow.triangle.pull",
+      "iconColor": "green",
+      "badge": "Open",
+      "filter": "open",
+      "keywords": ["pr", "github", "owner/repo"],
+      "action": {
+        "type": "open",
+        "label": "Open in Browser",
+        "target": "https://github.com/owner/repo/pull/42"
+      },
+      "secondaryAction": {
+        "type": "copy",
+        "label": "Copy URL",
+        "text": "https://github.com/owner/repo/pull/42"
+      }
     }
-  }
-]
+  ]
+}
 ```
+
+#### Top-Level Fields
+
+| Field            | Required | Description                                                                                                          |
+| ---------------- | -------- | -------------------------------------------------------------------------------------------------------------------- |
+| `items`          | Yes      | Array of result items                                                                                                |
+| `filters`        | No       | Optional array of `{ "id": "...", "title": "...", "all": false }` options shown as a search-bar dropdown (`⇥`/`⇧⇥`) |
+| `filterMode`     | No       | `"client"` (default, filters `items` locally) or `"script"` (re-runs script with `CMDBAR_FILTER=<id>` on change)     |
+| `selectedFilter` | No       | Initial filter `id` to select (defaults to the first entry in `filters`)                                             |
 
 #### Item Fields
 
@@ -169,6 +190,8 @@ script with `CMDBAR_REFRESH=1` set in the environment.
 | `icon`            | No       | SF Symbol name (defaults to the script's `@cmdbar.icon`)                        |
 | `iconColor`       | No       | Icon tint: `red`, `orange`, `yellow`, `green`, `blue`, `purple`, or `gray`      |
 | `badge`           | No       | Right-hand pill label (defaults to `Script`)                                    |
+| `filter`          | No       | Single filter `id` matched in `"client"` `filterMode`                           |
+| `filters`         | No       | Array of filter `id`s matched in `"client"` `filterMode`                        |
 | `keywords`        | No       | Array of hidden search terms matched alongside `title`, `subtitle`, and `badge` |
 | `action`          | No       | Primary action triggered on `↩`                                                 |
 | `secondaryAction` | No       | Secondary action triggered on `⌘↩`                                              |
