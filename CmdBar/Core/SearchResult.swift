@@ -131,6 +131,7 @@ enum ResultCategory: String, CaseIterable {
     case update = "Update"
     case timer = "Timer"
     case calculator = "Calculator"
+    case converter = "Converter"
     case generator = "Generator"
     case app = "App"
     case calendar = "Calendar"
@@ -164,6 +165,7 @@ enum SearchResultKind {
     case safariBookmark(SafariBookmark)
     case safariReadingListItem(SafariReadingListItem)
     case calculator(CalculatorResult)
+    case unitConversion(UnitConversionResult)
     case app(AppItem)
     case calendarEvent(CalendarEventItem)
     case note(NoteItem)

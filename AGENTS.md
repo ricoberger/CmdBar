@@ -20,6 +20,7 @@ Core features:
 - **Emoji**: Bundled Unicode 16.0 emoji catalog (`CmdBar/Resources/emojis.json`, 1,906 base emojis) rendered in an 8-column grid with `←`/`→`/`↑`/`↓` navigation, searchable by name, category, keywords, and `:shortcode:`, with frecency-ranked recent emojis pinned at the top (`UserDefaults`), configurable default skin tone in **Settings → Emoji**, auto-paste support (`trackInHistory: false`), and optional direct global shortcut.
 - **Scripts**: Generic script source runner discovering executable files in a configurable folder (default `~/.config/cmdbar/scripts/`) with `# @cmdbar.{title,subtitle,icon,keywords,menubar}` metadata headers. Resolves the user's login+interactive shell environment once lazily, runs scripts on open (and on `⌘R` with `CMDBAR_REFRESH=1`), filters JSON output locally via `FuzzyMatcher`, supports `open`/`copy`/`run` primary (`↩`) and secondary (`⌘↩`) actions, optional native menu bar items (`@cmdbar.menubar true`, running on click with dropdown items and `⌘`-alternate secondary actions), and per-script global shortcuts in **Settings → Scripts**.
 - **Calculator**: Inline pure-Swift recursive-descent math parser in root search (`+`, `-`, `*`/`×`, `/`/`÷`, `^`, parentheses, implicit multiplication, percentages like `15% of 200` and `200 * 15%`, constants `pi`/`e`, and functions `sqrt`, `abs`, `round`, `floor`, `ceil`, `sin`, `cos`, `tan`, `log`, `ln`). Pressing `↩` copies and auto-pastes into the previous app when **Auto-paste on Enter** is enabled (`⌘↩` copies only).
+- **Unit & Epoch Converter**: Inline offline pure-Swift converter in root search (`UnitConverter.swift`) supporting explicit-target unit conversions (`<value><unit> to|in|as|-> <targetUnit>`, e.g. `1m in cm`, `72f to c`, `100Mb to MB`, `10 in to cm`) across Length, Mass, Temperature, Area, Volume, Speed, Duration, Data (SI decimal `KB`/`MB`/`GB` + IEC binary `KiB`/`MiB`/`GiB`, exact-case `b`/`B` and `Mb`/`MB`), Energy, Power, Pressure, Angle, Frequency, and Fuel Efficiency, plus Unix timestamp ↔ ISO datetime conversions (bare 10/13/16/19-digit timestamps → Local + UTC, bare ISO dates → Unix s + ms, bare `epoch`/`unix`, and explicit `to date|local|utc|iso|unix|ms` including `now`). Copies/auto-pastes on `↩` (`⌘↩` copies only).
 
 ## Repository Layout
 
@@ -48,6 +49,7 @@ CmdBar/
 │   ├── SystemCommands.swift        # Native macOS system actions, NSAlert confirmations & CoreAudio switchers
 │   ├── Timer.swift                 # Countdown TimerManager, duration parser, notifications & sound
 │   ├── Translator.swift            # Apple Translation on-device translator, language packs & AXSelectedText
+│   ├── UnitConverter.swift         # Offline pure-Swift inline unit & Unix timestamp/datetime converter
 │   ├── WebSearch.swift             # Configurable web search engines, URL encoding & browser launch
 │   └── Windows.swift               # AXUIElement layouts, geometry helpers, open window search
 └── UI/

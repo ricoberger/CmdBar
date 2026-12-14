@@ -430,7 +430,7 @@ final class LauncherViewModel {
                 hints.append(FooterShortcutHint(key: "↩", label: "Apply"))
             case .openWindow, .safariTab:
                 hints.append(FooterShortcutHint(key: "↩", label: "Focus"))
-            case .calculator, .emoji:
+            case .calculator, .unitConversion, .emoji:
                 if settings.autoPasteOnSelect {
                     hints.append(FooterShortcutHint(key: "↩", label: "Paste"))
                     hints.append(FooterShortcutHint(key: "⌘↩", label: "Copy"))
@@ -1869,6 +1869,18 @@ final class LauncherViewModel {
             onDismiss?()
             clipboardMonitor.pasteIntoPreviousApp(previousApp: target, autoPaste: shouldPaste)
 
+        case .unitConversion(let conversion):
+            clipboardMonitor.copyToPasteboard(conversion.formattedOutput, trackInHistory: true)
+            clipboardStore.addText(
+                conversion.formattedOutput,
+                sourceApp: "CmdBar",
+                retentionDays: settings.clipboardRetentionDays
+            )
+            let shouldPaste = !copyOnly && settings.autoPasteOnSelect
+            let target = previousApp
+            onDismiss?()
+            clipboardMonitor.pasteIntoPreviousApp(previousApp: target, autoPaste: shouldPaste)
+
         case .app(let app):
             onDismiss?()
             apps.launch(app)
@@ -2128,7 +2140,7 @@ final class LauncherViewModel {
     private func buildRootSearchResults(query trimmed: String) -> [SearchResult] {
         var scored: [SearchResult] = []
 
-        // 0. Inline Calculator
+        // 0. Inline Calculator & Unit / Epoch Converter
         if let calc = Calculator.evaluate(trimmed) {
             scored.append(
                 SearchResult(
@@ -2142,6 +2154,22 @@ final class LauncherViewModel {
                     score: 25_000
                 )
             )
+        } else {
+            let conversions = UnitConverter.convertAll(trimmed)
+            for (index, conversion) in conversions.enumerated() {
+                scored.append(
+                    SearchResult(
+                        id: "convert-\(conversion.query)-\(index)",
+                        title: conversion.formattedOutput,
+                        subtitle: conversion.subtitle,
+                        category: .converter,
+                        symbolName: "arrow.left.arrow.right",
+                        appIcon: nil,
+                        kind: .unitConversion(conversion),
+                        score: 25_000 - index
+                    )
+                )
+            }
         }
 
         // 0.5. Available Update
