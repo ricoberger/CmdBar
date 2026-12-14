@@ -182,6 +182,7 @@ nonisolated struct SettingsSnapshot: Codable, Equatable, Sendable {
     var audioInputHotkey: HotkeyCombo?
     var timerHotkey: HotkeyCombo?
     var translatorHotkey: HotkeyCombo?
+    var dictationHotkey: HotkeyCombo?
     var webSearchHotkey: HotkeyCombo?
     var emojiHotkey: HotkeyCombo?
     var filesHotkey: HotkeyCombo?
@@ -217,6 +218,10 @@ nonisolated struct SettingsSnapshot: Codable, Equatable, Sendable {
     var translatorFallbackTargetLanguage: String?
     var translatorQuickSwitchLanguages: [String]?
     var translatorAutoFillSelectedText: Bool?
+    var dictationMicrophoneUID: String?
+    var dictationDefaultLanguage: String?
+    var dictationQuickSwitchLanguages: [String]?
+    var dictationMuteAudioWhileRecording: Bool?
     var disabledRootCommands: [String]?
 }
 
@@ -324,6 +329,26 @@ final class SettingsStore {
 
     var translatorAutoFillSelectedText: Bool {
         didSet { defaults.set(translatorAutoFillSelectedText, forKey: Keys.translatorAutoFillSelectedText) }
+    }
+
+    var dictationHotkey: HotkeyCombo? {
+        didSet { saveOptionalCodable(dictationHotkey, forKey: Keys.dictationHotkey); onHotkeysChanged?() }
+    }
+
+    var dictationMicrophoneUID: String {
+        didSet { defaults.set(dictationMicrophoneUID, forKey: Keys.dictationMicrophoneUID) }
+    }
+
+    var dictationDefaultLanguage: String {
+        didSet { defaults.set(dictationDefaultLanguage, forKey: Keys.dictationDefaultLanguage) }
+    }
+
+    var dictationQuickSwitchLanguages: [String] {
+        didSet { defaults.set(dictationQuickSwitchLanguages, forKey: Keys.dictationQuickSwitchLanguages) }
+    }
+
+    var dictationMuteAudioWhileRecording: Bool {
+        didSet { defaults.set(dictationMuteAudioWhileRecording, forKey: Keys.dictationMuteAudioWhileRecording) }
     }
 
     var webSearchHotkey: HotkeyCombo? {
@@ -555,6 +580,11 @@ final class SettingsStore {
         static let translatorFallbackTargetLanguage = "cmdbar.translatorFallbackTargetLanguage"
         static let translatorQuickSwitchLanguages = "cmdbar.translatorQuickSwitchLanguages"
         static let translatorAutoFillSelectedText = "cmdbar.translatorAutoFillSelectedText"
+        static let dictationHotkey = "cmdbar.dictationHotkey"
+        static let dictationMicrophoneUID = "cmdbar.dictationMicrophoneUID"
+        static let dictationDefaultLanguage = "cmdbar.dictationDefaultLanguage"
+        static let dictationQuickSwitchLanguages = "cmdbar.dictationQuickSwitchLanguages"
+        static let dictationMuteAudioWhileRecording = "cmdbar.dictationMuteAudioWhileRecording"
         static let webSearchHotkey = "cmdbar.webSearchHotkey"
         static let webSearchEngine = "cmdbar.webSearchEngine"
         static let webSearchCustomURLTemplate = "cmdbar.webSearchCustomURLTemplate"
@@ -630,6 +660,27 @@ final class SettingsStore {
             self.translatorAutoFillSelectedText = defaults.bool(forKey: Keys.translatorAutoFillSelectedText)
         } else {
             self.translatorAutoFillSelectedText = true
+        }
+        self.dictationHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.dictationHotkey)
+        self.dictationMicrophoneUID = defaults.string(forKey: Keys.dictationMicrophoneUID) ?? ""
+        let defaultDictationLang: String
+        if let storedDictationLang = defaults.string(forKey: Keys.dictationDefaultLanguage), !storedDictationLang.isEmpty {
+            defaultDictationLang = storedDictationLang
+        } else {
+            defaultDictationLang = DictationLanguage.defaultLocaleIdentifier(from: DictationLanguage.fallbackList)
+        }
+        self.dictationDefaultLanguage = defaultDictationLang
+        if let storedDictationQuickSwitch = defaults.stringArray(forKey: Keys.dictationQuickSwitchLanguages),
+           !storedDictationQuickSwitch.isEmpty
+        {
+            self.dictationQuickSwitchLanguages = storedDictationQuickSwitch
+        } else {
+            self.dictationQuickSwitchLanguages = [defaultDictationLang]
+        }
+        if defaults.object(forKey: Keys.dictationMuteAudioWhileRecording) != nil {
+            self.dictationMuteAudioWhileRecording = defaults.bool(forKey: Keys.dictationMuteAudioWhileRecording)
+        } else {
+            self.dictationMuteAudioWhileRecording = true
         }
         self.webSearchHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.webSearchHotkey)
         self.webSearchEngine = defaults.string(forKey: Keys.webSearchEngine).flatMap(WebSearchEngine.init(rawValue:)) ?? .google
@@ -735,6 +786,7 @@ final class SettingsStore {
             audioInputHotkey: audioInputHotkey,
             timerHotkey: timerHotkey,
             translatorHotkey: translatorHotkey,
+            dictationHotkey: dictationHotkey,
             webSearchHotkey: webSearchHotkey,
             emojiHotkey: emojiHotkey,
             filesHotkey: filesHotkey,
@@ -766,6 +818,10 @@ final class SettingsStore {
             translatorFallbackTargetLanguage: translatorFallbackTargetLanguage,
             translatorQuickSwitchLanguages: translatorQuickSwitchLanguages,
             translatorAutoFillSelectedText: translatorAutoFillSelectedText,
+            dictationMicrophoneUID: dictationMicrophoneUID,
+            dictationDefaultLanguage: dictationDefaultLanguage,
+            dictationQuickSwitchLanguages: dictationQuickSwitchLanguages,
+            dictationMuteAudioWhileRecording: dictationMuteAudioWhileRecording,
             disabledRootCommands: disabledRootCommands.sorted()
         )
     }
@@ -798,6 +854,7 @@ final class SettingsStore {
         audioInputHotkey = snapshot.audioInputHotkey
         timerHotkey = snapshot.timerHotkey
         translatorHotkey = snapshot.translatorHotkey
+        dictationHotkey = snapshot.dictationHotkey
         webSearchHotkey = snapshot.webSearchHotkey
         emojiHotkey = snapshot.emojiHotkey
         filesHotkey = snapshot.filesHotkey
@@ -854,6 +911,18 @@ final class SettingsStore {
         }
         if let v = snapshot.translatorAutoFillSelectedText {
             translatorAutoFillSelectedText = v
+        }
+        if let v = snapshot.dictationMicrophoneUID {
+            dictationMicrophoneUID = v
+        }
+        if let v = snapshot.dictationDefaultLanguage, !v.isEmpty {
+            dictationDefaultLanguage = v
+        }
+        if let v = snapshot.dictationQuickSwitchLanguages, !v.isEmpty {
+            dictationQuickSwitchLanguages = v
+        }
+        if let v = snapshot.dictationMuteAudioWhileRecording {
+            dictationMuteAudioWhileRecording = v
         }
         if let v = snapshot.disabledRootCommands {
             disabledRootCommands = Set(v.filter { $0 != RootCommand.settings.rawValue })

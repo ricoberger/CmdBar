@@ -31,6 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private let notesManager = NotesManager()
     private let remindersManager = RemindersManager()
     private let translatorManager = TranslatorManager()
+    private let dictationManager = DictationManager()
     private let settingsRouter = SettingsRouter()
     private let emojiCatalog = EmojiCatalog()
     private var apps: Apps!
@@ -62,6 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         static let openNotes: UInt32 = 18
         static let openTranslator: UInt32 = 19
         static let openMenuBar: UInt32 = 20
+        static let openDictation: UInt32 = 21
         static let windowLayoutBase: UInt32 = 100
         static let scriptSourceBase: UInt32 = 200
         static let systemActionBase: UInt32 = 300
@@ -96,7 +98,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             calendarManager: calendarManager,
             notesManager: notesManager,
             remindersManager: remindersManager,
-            translatorManager: translatorManager
+            translatorManager: translatorManager,
+            dictationManager: dictationManager
         )
         viewModel.onDismiss = { [weak self] in
             self?.hideLauncher()
@@ -107,6 +110,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         viewModel.onOpenTranslatorSettings = { [weak self] in
             self?.hideLauncher()
             self?.openSettings(section: .translator)
+        }
+        viewModel.onOpenDictationSettings = { [weak self] in
+            self?.hideLauncher()
+            self?.openSettings(section: .dictation)
         }
 
         UNUserNotificationCenter.current().delegate = self
@@ -187,6 +194,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        dictationManager.cancel(restoreAudioImmediately: true)
         timerManager.stop()
         timerMenuBar?.removeStatusItem()
         calendarMenuBar?.removeStatusItem()
@@ -321,6 +329,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         if settings.isCommandEnabled(.translator), let translatorHotkey = settings.translatorHotkey {
             hotkeyManager.register(id: HotkeyID.openTranslator, hotkey: translatorHotkey) { [weak self] in
                 self?.toggleLauncher(rootCommand: .translator)
+            }
+        }
+
+        if settings.isCommandEnabled(.dictation), let dictationHotkey = settings.dictationHotkey {
+            hotkeyManager.register(id: HotkeyID.openDictation, hotkey: dictationHotkey) { [weak self] in
+                guard let self else { return }
+                if self.panel?.isVisible == true, self.viewModel.activeRootCommand == .dictation {
+                    self.viewModel.finishDictation(copyOnly: false)
+                } else {
+                    self.showLauncher(rootCommand: .dictation)
+                }
             }
         }
 
@@ -544,6 +563,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         removeKeyMonitor()
         viewModel.cancelActiveScriptRun()
         viewModel.clearUninstallState()
+        viewModel.cancelDictation()
         panel?.orderOut(nil)
         if restorePreviousApp {
             viewModel.previousApp?.activate(options: [])
@@ -558,6 +578,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             guard let self, self.panel?.isKeyWindow == true else { return event }
 
             let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+
+            // When in Dictation view, handle Esc (cancel/back), Return (paste), Cmd+Return (copy),
+            // Cmd+R (restart), Tab/Shift+Tab (cycle Quick Switch language), and Cmd+,.
+            if self.viewModel.activeRootCommand == .dictation {
+                switch Int(event.keyCode) {
+                case kVK_Escape:
+                    self.viewModel.navigateBack()
+                    return nil
+                case kVK_Return, kVK_ANSI_KeypadEnter:
+                    if mods.isEmpty || mods == .command {
+                        self.viewModel.finishDictation(copyOnly: mods.contains(.command))
+                    }
+                    return nil
+                case kVK_ANSI_R where mods == .command:
+                    self.viewModel.restartDictation()
+                    return nil
+                case kVK_Tab where mods.isEmpty || mods == .shift:
+                    self.viewModel.cycleDictationLanguage(by: mods == .shift ? -1 : 1)
+                    return nil
+                case kVK_ANSI_Comma where mods == .command:
+                    self.hideLauncher()
+                    self.openSettings(section: .dictation)
+                    return nil
+                default:
+                    return nil
+                }
+            }
 
             // When in Translator view, let the source TextEditor handle normal typing, arrows, and
             // Shift+Return (newline), while intercepting Esc, Return, Cmd+Return, Tab/Shift+Tab, Cmd+S, and Cmd+,.
@@ -788,7 +835,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 scripts: scripts,
                 clipboardStore: clipboardStore,
                 updateCheckService: updateCheckService,
-                translatorManager: translatorManager
+                translatorManager: translatorManager,
+                dictationManager: dictationManager
             )
         )
         self.settingsWindow = window

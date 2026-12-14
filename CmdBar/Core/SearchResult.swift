@@ -5,6 +5,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
     case apps
     case calendar
     case clipboard
+    case dictation
     case emoji
     case files
     case generator
@@ -32,6 +33,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .notes: return "Notes"
         case .reminders: return "Reminders"
         case .clipboard: return "Clipboard"
+        case .dictation: return "Dictation"
         case .windows: return "Windows"
         case .safari: return "Safari"
         case .timer: return "Timer"
@@ -54,6 +56,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .notes: return "Search Apple Notes and create new notes"
         case .reminders: return "View, complete, and create reminders"
         case .clipboard: return "Search copied text and files"
+        case .dictation: return "Transcribe speech on-device into text"
         case .windows: return "Switch open windows and snap window layouts"
         case .safari: return "Search open Safari tabs, bookmarks, and Reading List"
         case .timer: return "Start and manage countdown timers"
@@ -76,6 +79,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .notes: return "note.text"
         case .reminders: return "checklist"
         case .clipboard: return "clipboard"
+        case .dictation: return "microphone"
         case .windows: return "macwindow.on.rectangle"
         case .safari: return "safari"
         case .timer: return "timer"
@@ -98,6 +102,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .notes: return "Search notes…"
         case .reminders: return "Search reminders…"
         case .clipboard: return "Search clipboard…"
+        case .dictation: return "Listening…"
         case .windows: return "Search window layouts…"
         case .safari: return "Search Safari…"
         case .timer: return "Duration (e.g. 5m, 1h 30m, 5m Tea)…"
@@ -120,6 +125,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .notes: return ["notes", "note", "memo", "memos", "writing"]
         case .reminders: return ["reminders", "reminder", "tasks", "todo", "todos", "checklist"]
         case .clipboard: return ["clipboard", "clip", "history", "paste", "copy"]
+        case .dictation: return ["dictation", "dictate", "speech", "voice", "transcribe", "microphone", "mic", "speak"]
         case .windows: return ["window", "windows", "win", "switcher", "layout", "tile", "snap", "resize"]
         case .safari: return ["safari", "browser", "tabs", "bookmarks", "reading", "web"]
         case .timer: return ["timer", "countdown", "alarm", "clock"]

@@ -1,3 +1,4 @@
+import AVFoundation
 import CoreGraphics
 import Foundation
 import SQLite3
@@ -414,13 +415,14 @@ struct CmdBarTests {
             clipboardMonitor: clipboardMonitor
         )
 
-        // Root overview shows exactly the 17 root commands (alphabetical, Settings last)
+        // Root overview shows exactly the 18 root commands (alphabetical, Settings last)
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 17)
+        #expect(vm.results.count == 18)
         #expect(vm.results.map(\.title) == [
             "Apps",
             "Calendar",
             "Clipboard",
+            "Dictation",
             "Emoji",
             "Files",
             "Generator",
@@ -452,10 +454,10 @@ struct CmdBarTests {
         #expect(vm.results.count == 1)
         #expect(vm.results[0].category == .clipboard)
 
-        // Exiting returns to the 17 root commands
+        // Exiting returns to the 18 root commands
         vm.exitToRoot()
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 17)
+        #expect(vm.results.count == 18)
     }
 
     // MARK: - Apps Settings & Custom Search Paths
@@ -2965,5 +2967,101 @@ struct CmdBarTests {
         try dest.importSettingsData(exported)
         #expect(dest.menuBarHotkey == HotkeyCombo(keyCode: 46, modifiers: 2048))
         #expect(dest.isCommandEnabled(.menuBar) == false)
+    }
+
+    // MARK: - Dictation
+
+    @Test func dictationLanguageMatchingAndDefaults() {
+        let us = DictationLanguage(identifier: "en_US")
+        #expect(us.identifier == "en-US")
+        #expect(us.shortCode == "en-US")
+        #expect(DictationLanguage.isSameLanguage(us, DictationLanguage(identifier: "en-US")))
+        #expect(!DictationLanguage.isSameLanguage(us, DictationLanguage(identifier: "en-GB")))
+
+        let supported = [
+            DictationLanguage(identifier: "de-DE"),
+            DictationLanguage(identifier: "en-GB"),
+            DictationLanguage(identifier: "en-US"),
+            DictationLanguage(identifier: "fr-FR")
+        ]
+        #expect(DictationLanguage.defaultLocaleIdentifier(from: supported, current: Locale(identifier: "de_DE")) == "de-DE")
+        #expect(DictationLanguage.defaultLocaleIdentifier(from: supported, current: Locale(identifier: "de_AT")) == "de-DE")
+        #expect(DictationLanguage.defaultLocaleIdentifier(from: supported, current: Locale(identifier: "en_DE")) == "en-US")
+        #expect(DictationLanguage.defaultLocaleIdentifier(from: supported, current: Locale(identifier: "en_GB")) == "en-GB")
+        #expect(DictationLanguage.defaultLocaleIdentifier(from: supported, current: Locale(identifier: "ja_JP")) == "en-US")
+    }
+
+    @Test func dictationTranscriptJoiningAndAudioLevels() throws {
+        #expect(DictationAudioProcessor.joinTranscript(finalized: "", volatile: "") == "")
+        #expect(DictationAudioProcessor.joinTranscript(finalized: "Hello", volatile: "") == "Hello")
+        #expect(DictationAudioProcessor.joinTranscript(finalized: "", volatile: "world") == "world")
+        #expect(DictationAudioProcessor.joinTranscript(finalized: "Hello", volatile: "world") == "Hello world")
+        #expect(DictationAudioProcessor.joinTranscript(finalized: "Hello ", volatile: " world ") == "Hello world")
+
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1))
+        let silent = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 256))
+        silent.frameLength = 256
+        if let samples = silent.floatChannelData?[0] {
+            for i in 0..<256 { samples[i] = 0 }
+        }
+        #expect(DictationAudioProcessor.normalizedLevel(from: silent) == 0)
+
+        let loud = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 256))
+        loud.frameLength = 256
+        if let samples = loud.floatChannelData?[0] {
+            for i in 0..<256 { samples[i] = 0.5 }
+        }
+        #expect(DictationAudioProcessor.normalizedLevel(from: loud) > 0.5)
+    }
+
+    @MainActor
+    @Test func dictationSettingsRoundTripAndRootGating() throws {
+        let srcSuite = "cmdbar.tests.dictation.src.\(UUID().uuidString)"
+        let dstSuite = "cmdbar.tests.dictation.dst.\(UUID().uuidString)"
+        let srcDefaults = try #require(UserDefaults(suiteName: srcSuite))
+        let dstDefaults = try #require(UserDefaults(suiteName: dstSuite))
+        defer {
+            srcDefaults.removePersistentDomain(forName: srcSuite)
+            dstDefaults.removePersistentDomain(forName: dstSuite)
+        }
+
+        let source = SettingsStore(defaults: srcDefaults)
+        #expect(source.isCommandEnabled(.dictation) == true)
+        #expect(source.dictationMicrophoneUID == "")
+        #expect(source.dictationMuteAudioWhileRecording == true)
+
+        source.dictationHotkey = HotkeyCombo(keyCode: 2, modifiers: 2048)
+        source.dictationMicrophoneUID = "BuiltInMicrophoneDevice"
+        source.dictationDefaultLanguage = "de-DE"
+        source.dictationQuickSwitchLanguages = ["de-DE", "en-US"]
+        source.dictationMuteAudioWhileRecording = false
+        source.setCommandEnabled(.dictation, false)
+
+        let exported = try source.exportSettingsData()
+        let dest = SettingsStore(defaults: dstDefaults)
+        try dest.importSettingsData(exported)
+
+        #expect(dest.dictationHotkey == HotkeyCombo(keyCode: 2, modifiers: 2048))
+        #expect(dest.dictationMicrophoneUID == "BuiltInMicrophoneDevice")
+        #expect(dest.dictationDefaultLanguage == "de-DE")
+        #expect(dest.dictationQuickSwitchLanguages == ["de-DE", "en-US"])
+        #expect(dest.dictationMuteAudioWhileRecording == false)
+        #expect(dest.isCommandEnabled(.dictation) == false)
+
+        // Verify root overview gating & Quick Switch options
+        let clipStore = ClipboardStore(databasePath: ":memory:")
+        let clipMonitor = ClipboardMonitor(store: clipStore, settings: dest)
+        let vm = LauncherViewModel(
+            settings: dest,
+            apps: Apps(searchPaths: []),
+            clipboardStore: clipStore,
+            clipboardMonitor: clipMonitor
+        )
+        #expect(!vm.results.contains(where: { $0.title == "Dictation" }))
+        #expect(vm.dictationQuickSwitchOptions.map { $0.identifier } == ["de-DE", "en-US"])
+
+        dest.setCommandEnabled(.dictation, true)
+        vm.rebuildResults()
+        #expect(vm.results.contains(where: { $0.title == "Dictation" }))
     }
 }

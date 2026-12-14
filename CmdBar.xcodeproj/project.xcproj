@@ -53,7 +53,9 @@
         "INFOPLIST_KEY_NSAppleEventsUsageDescription": "CmdBar needs Automation access to list and switch open Safari tabs.",
         "INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription": "CmdBar needs Calendar access to display upcoming events and create new events.",
         "INFOPLIST_KEY_NSHumanReadableCopyright": "",
+        "INFOPLIST_KEY_NSMicrophoneUsageDescription": "CmdBar needs Microphone access to transcribe your speech on-device.",
         "INFOPLIST_KEY_NSRemindersFullAccessUsageDescription": "CmdBar needs Reminders access to display, complete, and create reminders.",
+        "INFOPLIST_KEY_NSSpeechRecognitionUsageDescription": "CmdBar needs Speech Recognition access to transcribe your speech on-device.",
         "LD_RUNPATH_SEARCH_PATHS": [
           "$(inherited)",
           "@executable_path/../Frameworks",
