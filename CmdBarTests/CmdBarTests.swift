@@ -595,6 +595,215 @@ struct CmdBarTests {
         ])
     }
 
+    // MARK: - Unit Converter
+
+    @Test func unitConverterSupportsConnectorsCategoriesCaseSensitivityAndRejectsInvalidQueries() {
+        // Connectors (`in`, `to`, `as`, `->` with/without spaces) and `in` as inch
+        #expect(UnitConverter.convert("1m in cm")?.formattedOutput == "100 cm")
+        #expect(UnitConverter.convert("1 m to cm")?.formattedOutput == "100 cm")
+        #expect(UnitConverter.convert("1m as cm")?.formattedOutput == "100 cm")
+        #expect(UnitConverter.convert("1m -> cm")?.formattedOutput == "100 cm")
+        #expect(UnitConverter.convert("1m->cm")?.formattedOutput == "100 cm")
+        #expect(UnitConverter.convert("10 in to cm")?.formattedOutput == "25.4 cm")
+        #expect(UnitConverter.convert("10 in in cm")?.formattedOutput == "25.4 cm")
+        #expect(UnitConverter.convert("2.54 cm in in")?.formattedOutput == "1 in")
+
+        // Length & precision (up to 4 fractional digits)
+        #expect(UnitConverter.convert("1m to ft")?.formattedOutput == "3.2808 ft")
+        #expect(UnitConverter.convert("1 nm to m")?.formattedOutput == "1e-09 m")
+
+        // Mass
+        #expect(UnitConverter.convert("2.5 kg to g")?.formattedOutput == "2500 g")
+        #expect(UnitConverter.convert("1 lb to oz")?.formattedOutput == "16 oz")
+
+        // Temperature (affine & negative values)
+        #expect(UnitConverter.convert("0c to f")?.formattedOutput == "32 °F")
+        #expect(UnitConverter.convert("72f to c")?.formattedOutput == "22.2222 °C")
+        #expect(UnitConverter.convert("-40c to f")?.formattedOutput == "-40 °F")
+        #expect(UnitConverter.convert("0 c to k")?.formattedOutput == "273.15 K")
+
+        // Area
+        #expect(UnitConverter.convert("1 ha to m2")?.formattedOutput == "10000 m²")
+        #expect(UnitConverter.convert("10 sq ft to m2")?.formattedOutput == "0.929 m²")
+
+        // Volume (US default + explicit Imperial)
+        #expect(UnitConverter.convert("1.5 L to ml")?.formattedOutput == "1500 mL")
+        #expect(UnitConverter.convert("1 gal to L")?.formattedOutput == "3.7854 L")
+        #expect(UnitConverter.convert("1 imp gal to L")?.formattedOutput == "4.5461 L")
+        #expect(UnitConverter.convert("10 fl oz to ml")?.formattedOutput == "295.7353 mL")
+
+        // Speed
+        #expect(UnitConverter.convert("36 km/h to m/s")?.formattedOutput == "10 m/s")
+        #expect(UnitConverter.convert("60 mph to km/h")?.formattedOutput == "96.5606 km/h")
+
+        // Duration
+        #expect(UnitConverter.convert("1.5 h to min")?.formattedOutput == "90 min")
+        #expect(UnitConverter.convert("1 d to h")?.formattedOutput == "24 h")
+        #expect(UnitConverter.convert("1 yr to d")?.formattedOutput == "365 d")
+
+        // Data: exact-case b/B & Mb/MB, lowercase mb -> megabytes, SI decimal vs IEC binary
+        #expect(UnitConverter.convert("1B to b")?.formattedOutput == "8 b")
+        #expect(UnitConverter.convert("8b to B")?.formattedOutput == "1 B")
+        #expect(UnitConverter.convert("100Mb to MB")?.formattedOutput == "12.5 MB")
+        #expect(UnitConverter.convert("100mbit to mb")?.formattedOutput == "12.5 MB")
+        #expect(UnitConverter.convert("100mb to gb")?.formattedOutput == "0.1 GB")
+        #expect(UnitConverter.convert("1024 KiB to MiB")?.formattedOutput == "1 MiB")
+        #expect(UnitConverter.convert("1 GiB to MiB")?.formattedOutput == "1024 MiB")
+        #expect(UnitConverter.convert("1 GB to GiB")?.formattedOutput == "0.9313 GiB")
+
+        // Energy, Power, Pressure, Angle, Frequency, Fuel Efficiency
+        #expect(UnitConverter.convert("1 kWh to kJ")?.formattedOutput == "3600 kJ")
+        #expect(UnitConverter.convert("1 kcal to cal")?.formattedOutput == "1000 cal")
+        #expect(UnitConverter.convert("1000 mW to W")?.formattedOutput == "1 W")
+        #expect(UnitConverter.convert("1 MW to kW")?.formattedOutput == "1000 kW")
+        #expect(UnitConverter.convert("1 atm to hPa")?.formattedOutput == "1013.25 hPa")
+        #expect(UnitConverter.convert("1 turn to deg")?.formattedOutput == "360°")
+        #expect(UnitConverter.convert("180 deg to rad")?.formattedOutput == "3.1416 rad")
+        #expect(UnitConverter.convert("1 GHz to MHz")?.formattedOutput == "1000 MHz")
+        #expect(UnitConverter.convert("60 rpm to Hz")?.formattedOutput == "1 Hz")
+        #expect(UnitConverter.convert("10 L/100km to km/L")?.formattedOutput == "10 km/L")
+        #expect(UnitConverter.convert("30 mpg to L/100km")?.formattedOutput == "7.8405 L/100km")
+
+        // Rejects bare values, mismatched categories, invalid numbers, and math expressions
+        #expect(UnitConverter.convert("1m") == nil)
+        #expect(UnitConverter.convert("72f") == nil)
+        #expect(UnitConverter.convert("1m to kg") == nil)
+        #expect(UnitConverter.convert("1 foo to bar") == nil)
+        #expect(UnitConverter.convert("0 mpg to L/100km") == nil)
+        #expect(UnitConverter.convert("(2 + 3) km to m") == nil)
+        #expect(UnitConverter.convert("2026") == nil)
+    }
+
+    @Test @MainActor func unitConverterResultAppearsAtTopOfRootSearch() {
+        let suiteName = "cmdbar.test.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        let clipboardStore = ClipboardStore(databasePath: ":memory:", retentionDays: 30)
+        let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
+        let vm = LauncherViewModel(
+            settings: settings,
+            apps: Apps(searchPaths: []),
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor
+        )
+
+        vm.query = "1m in cm"
+        #expect(vm.results.first?.category == .converter)
+        #expect(vm.results.first?.title == "100 cm")
+        #expect(vm.results.first?.subtitle == "= 1 m")
+        #expect(vm.footerHints == [
+            FooterShortcutHint(key: "↩", label: "Paste"),
+            FooterShortcutHint(key: "⌘↩", label: "Copy"),
+            FooterShortcutHint(key: "⎋", label: "Close"),
+        ])
+
+        settings.autoPasteOnSelect = false
+        #expect(vm.footerHints == [
+            FooterShortcutHint(key: "↩", label: "Copy"),
+            FooterShortcutHint(key: "⎋", label: "Close"),
+        ])
+    }
+
+    @Test func epochConverterHandlesBareTimestampsISODatesNowAndExplicitTargets() {
+        let fixedNow = Date(timeIntervalSince1970: 1_700_003_600) // 2023-11-14T23:13:20Z
+        let tzPlus1 = TimeZone(secondsFromGMT: 3600)!
+
+        // Bare 10-digit seconds -> Local + UTC (2 rows)
+        let bareSec = UnitConverter.convertAll("1700000000", now: fixedNow, timeZone: tzPlus1)
+        #expect(bareSec.count == 2)
+        #expect(bareSec[0].formattedOutput == "2023-11-14 23:13:20 GMT+1")
+        #expect(bareSec[0].subtitle == "= 1700000000 (s) · Local · 1h ago")
+        #expect(bareSec[1].formattedOutput == "2023-11-14T22:13:20Z")
+        #expect(bareSec[1].subtitle == "= 1700000000 (s) · UTC · 1h ago")
+
+        // Bare 13-digit milliseconds (preserves non-zero .SSS)
+        let bareMs = UnitConverter.convertAll("1700000000123", now: fixedNow, timeZone: tzPlus1)
+        #expect(bareMs.count == 2)
+        #expect(bareMs[1].formattedOutput == "2023-11-14T22:13:20.123Z")
+
+        // Bare 16-digit microseconds & 19-digit nanoseconds
+        let bareUs = UnitConverter.convertAll("1700000000000000", now: fixedNow, timeZone: tzPlus1)
+        #expect(bareUs.count == 2)
+        #expect(bareUs[1].formattedOutput == "2023-11-14T22:13:20Z")
+        let bareNs = UnitConverter.convertAll("1700000000000000000", now: fixedNow, timeZone: tzPlus1)
+        #expect(bareNs.count == 2)
+        #expect(bareNs[1].formattedOutput == "2023-11-14T22:13:20Z")
+
+        // Bare ISO datetime -> Unix seconds + milliseconds (2 rows)
+        let bareISO = UnitConverter.convertAll("2023-11-14T22:13:20Z", now: fixedNow, timeZone: tzPlus1)
+        #expect(bareISO.count == 2)
+        #expect(bareISO[0].formattedOutput == "1700000000")
+        #expect(bareISO[1].formattedOutput == "1700000000000")
+
+        // Naive datetime uses local timezone (GMT+1 -> 23:13:20+01:00 == 1700000000)
+        let naiveLocal = UnitConverter.convertAll("2023-11-14 23:13:20", now: fixedNow, timeZone: tzPlus1)
+        #expect(naiveLocal.count == 2)
+        #expect(naiveLocal[0].formattedOutput == "1700000000")
+
+        // Explicit UTC suffix overrides local timezone
+        let explicitUTC = UnitConverter.convertAll("2023-11-14 22:13:20 UTC to unix", now: fixedNow, timeZone: tzPlus1)
+        #expect(explicitUTC.count == 1)
+        #expect(explicitUTC[0].formattedOutput == "1700000000")
+
+        // Date-only interpreted as local midnight
+        let dateOnly = UnitConverter.convertAll("2023-11-14 to unix", now: fixedNow, timeZone: tzPlus1)
+        #expect(dateOnly.count == 1)
+        #expect(dateOnly[0].formattedOutput == "1699916400")
+
+        // Bare `epoch` and `unix` + `now to ...`
+        let bareEpoch = UnitConverter.convertAll("epoch", now: fixedNow, timeZone: tzPlus1)
+        #expect(bareEpoch.count == 2)
+        #expect(bareEpoch[0].formattedOutput == "1700003600")
+        #expect(bareEpoch[1].formattedOutput == "1700003600000")
+
+        let nowMs = UnitConverter.convertAll("now to ms", now: fixedNow, timeZone: tzPlus1)
+        #expect(nowMs.count == 1)
+        #expect(nowMs[0].formattedOutput == "1700003600000")
+
+        let nowIso = UnitConverter.convertAll("now -> iso", now: fixedNow, timeZone: tzPlus1)
+        #expect(nowIso.count == 1)
+        #expect(nowIso[0].formattedOutput == "2023-11-14T23:13:20Z")
+
+        // Explicit edge timestamps (`0`, negative, 9-digit Y2K, decimal, explicit unit)
+        #expect(UnitConverter.convertAll("0 to utc", now: fixedNow, timeZone: tzPlus1).first?.formattedOutput == "1970-01-01T00:00:00Z")
+        #expect(UnitConverter.convertAll("-86400 to utc", now: fixedNow, timeZone: tzPlus1).first?.formattedOutput == "1969-12-31T00:00:00Z")
+        #expect(UnitConverter.convertAll("946684800 to utc", now: fixedNow, timeZone: tzPlus1).first?.formattedOutput == "2000-01-01T00:00:00Z")
+        #expect(UnitConverter.convertAll("1700000000.5 to iso", now: fixedNow, timeZone: tzPlus1).first?.formattedOutput == "2023-11-14T22:13:20.500Z")
+        #expect(UnitConverter.convertAll("1700000000000 ms to utc", now: fixedNow, timeZone: tzPlus1).first?.formattedOutput == "2023-11-14T22:13:20Z")
+
+        // Rejects short numbers, invalid dates, bare `now`, and ambiguous `5 to s`
+        #expect(UnitConverter.convertAll("2026", now: fixedNow, timeZone: tzPlus1).isEmpty)
+        #expect(UnitConverter.convertAll("8080", now: fixedNow, timeZone: tzPlus1).isEmpty)
+        #expect(UnitConverter.convertAll("123456", now: fixedNow, timeZone: tzPlus1).isEmpty)
+        #expect(UnitConverter.convertAll("now", now: fixedNow, timeZone: tzPlus1).isEmpty)
+        #expect(UnitConverter.convertAll("5 to s", now: fixedNow, timeZone: tzPlus1).isEmpty)
+        #expect(UnitConverter.convertAll("2026-02-30", now: fixedNow, timeZone: tzPlus1).isEmpty)
+    }
+
+    @Test @MainActor func epochConverterShowsTwoRowsInRootSearchForBareTimestamp() {
+        let suiteName = "cmdbar.test.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        let clipboardStore = ClipboardStore(databasePath: ":memory:", retentionDays: 30)
+        let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
+        let vm = LauncherViewModel(
+            settings: settings,
+            apps: Apps(searchPaths: []),
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor
+        )
+
+        vm.query = "1700000000"
+        #expect(vm.results.count >= 2)
+        #expect(vm.results[0].category == .converter)
+        #expect(vm.results[1].category == .converter)
+        #expect(vm.results[1].title == "2023-11-14T22:13:20Z")
+    }
+
     @Test @MainActor func footerHintsAdaptToContextAndNeverShowSettings() {
         let suiteName = "cmdbar.test.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!

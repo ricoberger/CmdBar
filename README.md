@@ -92,10 +92,17 @@ dependencies.
   percentages (`15% of 200`, `200 * 15%`), constants (`pi`/`π`, `e`), and
   functions (`sqrt`, `abs`, `round`, `floor`, `ceil`, `sin`, `cos`, `tan`,
   `log`, `ln`)
+- **Converter**: Inline offline unit and Unix timestamp / datetime converter in
+  root search — convert physical and digital units (`1m in cm`, `72f to c`,
+  `100Mb to MB`, `1 GiB to MiB`, `30 mpg to L/100km`) across length, mass,
+  temperature, area, volume, speed, duration, data, energy, power, pressure,
+  angle, frequency, and fuel efficiency, or convert Unix timestamps and ISO
+  datetimes (`1700000000`, `2026-04-12T14:30:00Z`, `epoch`, `now to ms`,
+  `0 to utc`)
 - **Auto-paste on Enter**: Enabled by default (configurable in **Settings →
   General**) to automatically send `⌘V` into the previously focused app for
-  Clipboard, Generator, Emoji, Calculator, and Translator results (`⌘↩` always
-  copies only)
+  Clipboard, Generator, Emoji, Calculator, Converter, and Translator results
+  (`⌘↩` always copies only)
 - **Native macOS Settings**: System Settings-style sidebar window (`⌘,`) for
   configuring shortcuts, permissions, app paths, generator defaults, clipboard
   retention, and window layouts
