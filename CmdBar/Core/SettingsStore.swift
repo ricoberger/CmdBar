@@ -193,6 +193,7 @@ nonisolated struct SettingsSnapshot: Codable, Equatable, Sendable {
 
     var windowCenterWidthPercent: Int?
     var windowCenterHeightPercent: Int?
+    var windowCycleHalves: Bool?
 
     var appSearchPaths: [String]?
     var fileSearchPaths: [String]?
@@ -430,6 +431,10 @@ final class SettingsStore {
         didSet { defaults.set(windowCenterHeightPercent, forKey: Keys.windowCenterHeightPercent) }
     }
 
+    var windowCycleHalves: Bool {
+        didSet { defaults.set(windowCycleHalves, forKey: Keys.windowCycleHalves) }
+    }
+
     var appSearchPaths: [String] {
         didSet {
             defaults.set(appSearchPaths, forKey: Keys.appSearchPaths)
@@ -570,6 +575,7 @@ final class SettingsStore {
         static let systemActionHotkeys = "cmdbar.systemActionHotkeys"
         static let windowCenterWidthPercent = "cmdbar.windowCenterWidthPercent"
         static let windowCenterHeightPercent = "cmdbar.windowCenterHeightPercent"
+        static let windowCycleHalves = "cmdbar.windowCycleHalves"
         static let appSearchPaths = "cmdbar.appSearchPaths"
         static let generatorOptions = "cmdbar.generatorOptions"
         static let clipboardRetentionDays = "cmdbar.clipboardRetentionDays"
@@ -664,6 +670,12 @@ final class SettingsStore {
         let storedCenterH = defaults.integer(forKey: Keys.windowCenterHeightPercent)
         self.windowCenterHeightPercent = (30...95).contains(storedCenterH) ? storedCenterH : 75
 
+        if defaults.object(forKey: Keys.windowCycleHalves) != nil {
+            self.windowCycleHalves = defaults.bool(forKey: Keys.windowCycleHalves)
+        } else {
+            self.windowCycleHalves = true
+        }
+
         self.appSearchPaths = defaults.stringArray(forKey: Keys.appSearchPaths) ?? Self.defaultAppSearchPaths
         self.generatorOptions = Self.loadCodable(GeneratorOptions.self, from: defaults, forKey: Keys.generatorOptions) ?? GeneratorOptions()
 
@@ -732,6 +744,7 @@ final class SettingsStore {
             systemActionHotkeys: systemActionHotkeys,
             windowCenterWidthPercent: windowCenterWidthPercent,
             windowCenterHeightPercent: windowCenterHeightPercent,
+            windowCycleHalves: windowCycleHalves,
             appSearchPaths: appSearchPaths.map(Self.abbreviateHomePath),
             fileSearchPaths: fileSearchPaths.map(Self.abbreviateHomePath),
             fileExclusions: fileExclusions,
@@ -799,6 +812,9 @@ final class SettingsStore {
         }
         if let v = snapshot.windowCenterHeightPercent, (30...95).contains(v) {
             windowCenterHeightPercent = v
+        }
+        if let v = snapshot.windowCycleHalves {
+            windowCycleHalves = v
         }
 
         if let v = snapshot.appSearchPaths {

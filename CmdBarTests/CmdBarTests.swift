@@ -219,6 +219,181 @@ struct CmdBarTests {
         #expect(quartz == CGRect(x: 0, y: 25, width: 1440, height: 900))
     }
 
+    @Test func windowsCalculatesQuartersAndSeamlessEdgeRounding() {
+        let visible = CGRect(x: 0, y: 25, width: 1500, height: 900)
+        #expect(Windows.targetFrame(for: .topLeftQuarter, in: visible) == CGRect(x: 0, y: 25, width: 750, height: 450))
+        #expect(Windows.targetFrame(for: .topRightQuarter, in: visible) == CGRect(x: 750, y: 25, width: 750, height: 450))
+        #expect(Windows.targetFrame(for: .bottomLeftQuarter, in: visible) == CGRect(x: 0, y: 475, width: 750, height: 450))
+        #expect(Windows.targetFrame(for: .bottomRightQuarter, in: visible) == CGRect(x: 750, y: 475, width: 750, height: 450))
+
+        // Indivisible width/height: adjacent thirds and quarters must share exact boundaries with no seams
+        let oddVisible = CGRect(x: 0, y: 25, width: 1441, height: 901)
+        let t1 = Windows.targetFrame(for: .leftThird, in: oddVisible)
+        let t2 = Windows.targetFrame(for: .centerThird, in: oddVisible)
+        let t3 = Windows.targetFrame(for: .rightThird, in: oddVisible)
+        #expect(t1.maxX == t2.minX)
+        #expect(t2.maxX == t3.minX)
+        #expect(t1.width + t2.width + t3.width == oddVisible.width)
+
+        let tl = Windows.targetFrame(for: .topLeftQuarter, in: oddVisible)
+        let tr = Windows.targetFrame(for: .topRightQuarter, in: oddVisible)
+        let bl = Windows.targetFrame(for: .bottomLeftQuarter, in: oddVisible)
+        let br = Windows.targetFrame(for: .bottomRightQuarter, in: oddVisible)
+        #expect(tl.maxX == tr.minX)
+        #expect(bl.maxX == br.minX)
+        #expect(tl.maxY == bl.minY)
+        #expect(tr.maxY == br.minY)
+        #expect(tl.width + tr.width == oddVisible.width)
+        #expect(tl.height + bl.height == oddVisible.height)
+    }
+
+    @Test func windowsCalculatesHalfCyclingSteps() {
+        let visible = CGRect(x: 0, y: 25, width: 1500, height: 900)
+
+        #expect(Windows.targetFrame(for: .leftHalf, in: visible, cycleStep: 0) == CGRect(x: 0, y: 25, width: 750, height: 900))
+        #expect(Windows.targetFrame(for: .leftHalf, in: visible, cycleStep: 1) == CGRect(x: 0, y: 25, width: 500, height: 900))
+        #expect(Windows.targetFrame(for: .leftHalf, in: visible, cycleStep: 2) == CGRect(x: 0, y: 25, width: 1000, height: 900))
+
+        #expect(Windows.targetFrame(for: .rightHalf, in: visible, cycleStep: 0) == CGRect(x: 750, y: 25, width: 750, height: 900))
+        #expect(Windows.targetFrame(for: .rightHalf, in: visible, cycleStep: 1) == CGRect(x: 1000, y: 25, width: 500, height: 900))
+        #expect(Windows.targetFrame(for: .rightHalf, in: visible, cycleStep: 2) == CGRect(x: 500, y: 25, width: 1000, height: 900))
+
+        #expect(Windows.targetFrame(for: .topHalf, in: visible, cycleStep: 0) == CGRect(x: 0, y: 25, width: 1500, height: 450))
+        #expect(Windows.targetFrame(for: .topHalf, in: visible, cycleStep: 1) == CGRect(x: 0, y: 25, width: 1500, height: 300))
+        #expect(Windows.targetFrame(for: .topHalf, in: visible, cycleStep: 2) == CGRect(x: 0, y: 25, width: 1500, height: 600))
+
+        #expect(Windows.targetFrame(for: .bottomHalf, in: visible, cycleStep: 0) == CGRect(x: 0, y: 475, width: 1500, height: 450))
+        #expect(Windows.targetFrame(for: .bottomHalf, in: visible, cycleStep: 1) == CGRect(x: 0, y: 625, width: 1500, height: 300))
+        #expect(Windows.targetFrame(for: .bottomHalf, in: visible, cycleStep: 2) == CGRect(x: 0, y: 325, width: 1500, height: 600))
+    }
+
+    @Test func windowActionMemoryCyclesAndResetsOnDriftOrCommandChange() {
+        var memory = WindowActionMemory<Int>()
+        let key = 42
+        let frame0 = CGRect(x: 0, y: 25, width: 750, height: 900)
+        let frame1 = CGRect(x: 0, y: 25, width: 500, height: 900)
+        let frame2 = CGRect(x: 0, y: 25, width: 1000, height: 900)
+
+        // First press starts at step 0
+        #expect(memory.decideCycleStep(for: key, action: .leftHalf, currentFrame: frame0, screenID: 1, cycleEnabled: true) == 0)
+        memory.record(key: key, action: .leftHalf, cycleStep: 0, screenID: 1, observedFrame: frame0)
+
+        // Repeat press with <=2pt drift advances to step 1
+        let slightlyShifted = CGRect(x: 1, y: 25, width: 749, height: 900)
+        #expect(memory.decideCycleStep(for: key, action: .leftHalf, currentFrame: slightlyShifted, screenID: 1, cycleEnabled: true) == 1)
+        memory.record(key: key, action: .leftHalf, cycleStep: 1, screenID: 1, observedFrame: frame1)
+
+        // Repeat press advances to step 2, then wraps to 0
+        #expect(memory.decideCycleStep(for: key, action: .leftHalf, currentFrame: frame1, screenID: 1, cycleEnabled: true) == 2)
+        memory.record(key: key, action: .leftHalf, cycleStep: 2, screenID: 1, observedFrame: frame2)
+        #expect(memory.decideCycleStep(for: key, action: .leftHalf, currentFrame: frame2, screenID: 1, cycleEnabled: true) == 0)
+
+        // Cycling disabled always returns 0
+        memory.record(key: key, action: .leftHalf, cycleStep: 0, screenID: 1, observedFrame: frame0)
+        #expect(memory.decideCycleStep(for: key, action: .leftHalf, currentFrame: frame0, screenID: 1, cycleEnabled: false) == 0)
+
+        // Manual move (>2pt drift) resets to step 0 and clears rememberedLayout
+        let drifted = CGRect(x: 20, y: 25, width: 750, height: 900)
+        #expect(memory.decideCycleStep(for: key, action: .leftHalf, currentFrame: drifted, screenID: 1, cycleEnabled: true) == 0)
+        #expect(memory.rememberedLayout(for: key, currentFrame: drifted, screenID: 1) == nil)
+
+        // Different command or display resets to step 0
+        #expect(memory.decideCycleStep(for: key, action: .rightHalf, currentFrame: frame0, screenID: 1, cycleEnabled: true) == 0)
+        #expect(memory.decideCycleStep(for: key, action: .leftHalf, currentFrame: frame0, screenID: 2, cycleEnabled: true) == 0)
+
+        // Matching frame returns remembered layout
+        let remembered = memory.rememberedLayout(for: key, currentFrame: frame0, screenID: 1)
+        #expect(remembered?.action == .leftHalf)
+        #expect(remembered?.cycleStep == 0)
+
+        // removeAll prunes matching keys
+        memory.removeAll { $0 == key }
+        #expect(memory.rememberedLayout(for: key, currentFrame: frame0, screenID: 1) == nil)
+    }
+
+    @Test func windowsDisplayOrderingAndMoveTargetFrame() {
+        let left = WindowDisplay(
+            id: 1,
+            frame: CGRect(x: -1440, y: 0, width: 1440, height: 900),
+            visibleFrame: CGRect(x: -1440, y: 25, width: 1440, height: 875)
+        )
+        let center = WindowDisplay(
+            id: 2,
+            frame: CGRect(x: 0, y: 0, width: 2560, height: 1440),
+            visibleFrame: CGRect(x: 0, y: 25, width: 2560, height: 1415)
+        )
+        let right = WindowDisplay(
+            id: 3,
+            frame: CGRect(x: 2560, y: 0, width: 1920, height: 1080),
+            visibleFrame: CGRect(x: 2560, y: 25, width: 1920, height: 1055)
+        )
+
+        let unordered = [right, left, center]
+        #expect(Windows.orderedDisplays(unordered).map(\.id) == [1, 2, 3])
+
+        // Next/Previous with wrap-around
+        #expect(Windows.destinationDisplay(from: left, direction: 1, in: unordered)?.id == 2)
+        #expect(Windows.destinationDisplay(from: right, direction: 1, in: unordered)?.id == 1)
+        #expect(Windows.destinationDisplay(from: left, direction: -1, in: unordered)?.id == 3)
+
+        // Single display is a no-op
+        #expect(Windows.destinationDisplay(from: center, direction: 1, in: [center]) == nil)
+
+        // Smart tile re-application preserves cycled half step on destination display
+        let tiledMove = Windows.displayMoveTargetFrame(
+            currentFrame: CGRect(x: -1440, y: 25, width: 480, height: 875),
+            from: left,
+            to: center,
+            rememberedLayout: (.leftHalf, 1)
+        )
+        #expect(tiledMove.frame == Windows.targetFrame(for: .leftHalf, in: center.visibleFrame, cycleStep: 1))
+
+        // Untiled window scales proportionally and stays clamped within destination visibleFrame
+        let untiled = CGRect(x: -1080, y: 200, width: 720, height: 438) // 25% from left, 50% width on left display
+        let scaledMove = Windows.displayMoveTargetFrame(
+            currentFrame: untiled,
+            from: left,
+            to: center,
+            rememberedLayout: nil
+        )
+        #expect(scaledMove.frame.minX == 640)
+        #expect(scaledMove.frame.width == 1280)
+        #expect(center.visibleFrame.contains(scaledMove.frame))
+    }
+
+    @Test func windowAnchorReanchorsOversizedStubbornWindow() {
+        let visible = CGRect(x: 0, y: 25, width: 1440, height: 875)
+        let rightHalf = Windows.targetFrame(for: .rightHalf, in: visible) // x: 720, w: 720
+        // Stubborn app refuses to shrink below 900pt wide
+        let stubbornSize = CGSize(width: 900, height: 875)
+        let placed = Windows.clamped(Windows.anchor(for: .rightHalf).place(stubbornSize, in: rightHalf), into: visible)
+        #expect(placed == CGRect(x: 540, y: 25, width: 900, height: 875))
+        #expect(placed.maxX == visible.maxX)
+    }
+
+    @Test @MainActor func settingsPersistsWindowCycleHalves() throws {
+        let suiteName = "cmdbar.test.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        #expect(settings.windowCycleHalves == true)
+
+        settings.windowCycleHalves = false
+        let reloaded = SettingsStore(defaults: defaults)
+        #expect(reloaded.windowCycleHalves == false)
+
+        let data = try settings.exportSettingsData()
+        let freshSuite = "cmdbar.test.\(UUID().uuidString)"
+        let freshDefaults = UserDefaults(suiteName: freshSuite)!
+        defer { freshDefaults.removePersistentDomain(forName: freshSuite) }
+
+        let imported = SettingsStore(defaults: freshDefaults)
+        #expect(imported.windowCycleHalves == true)
+        try imported.importSettingsData(data)
+        #expect(imported.windowCycleHalves == false)
+    }
+
     // MARK: - Navigation
 
     @Test @MainActor func navigationShowsRootCommandsAndExcludesClipboardFromRootSearch() {

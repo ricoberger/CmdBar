@@ -875,6 +875,8 @@ struct SettingsView: View {
                 LabeledContent("Toggle Window: Switch") {
                     OptionalHotkeyRecorderView(hotkey: $settings.windowSwitcherHotkey)
                 }
+
+                Toggle("Cycle Halves (½ → ⅓ → ⅔)", isOn: $settings.windowCycleHalves)
             }
 
             Section("Layout: Maximize & Center") {
@@ -915,11 +917,21 @@ struct SettingsView: View {
             )
 
             layoutShortcutsSection(
+                title: "Layout: Quarters",
+                actions: [.topLeftQuarter, .topRightQuarter, .bottomLeftQuarter, .bottomRightQuarter]
+            )
+
+            layoutShortcutsSection(
                 title: "Layout: Thirds",
                 actions: [
                     .leftThird, .centerThird, .rightThird, .leftTwoThirds, .rightTwoThirds,
                     .topThird, .middleThird, .bottomThird, .topTwoThirds, .bottomTwoThirds,
                 ]
+            )
+
+            layoutShortcutsSection(
+                title: "Displays",
+                actions: [.nextDisplay, .previousDisplay]
             )
         }
     }
