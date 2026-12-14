@@ -353,6 +353,57 @@ final class ClipboardMonitor {
         }
     }
 
+    /// Pastes text into `previousApp` while saving and restoring the user's previous pasteboard contents.
+    /// If auto-paste is disabled or Accessibility is not granted, leaves `text` on the clipboard instead.
+    func pasteTextRestoringClipboard(
+        _ text: String,
+        previousApp: NSRunningApplication?,
+        autoPaste: Bool
+    ) {
+        let shouldAutoPaste = autoPaste && AXIsProcessTrusted()
+        guard shouldAutoPaste else {
+            copyToPasteboard(text, trackInHistory: false)
+            previousApp?.activate(options: [])
+            return
+        }
+
+        let pb = NSPasteboard.general
+        let savedItems: [[(NSPasteboard.PasteboardType, Data)]] = (pb.pasteboardItems ?? []).map { item in
+            item.types.compactMap { type in
+                guard let data = item.data(forType: type) else { return nil }
+                return (type, data)
+            }
+        }.filter { !$0.isEmpty }
+
+        copyToPasteboard(text, trackInHistory: false)
+        let injectedChangeCount = pb.changeCount
+        previousApp?.activate(options: [])
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+            Self.synthesizeCommandV()
+
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in
+                guard let self else { return }
+                let pb = NSPasteboard.general
+                // Only restore if nothing else wrote to the pasteboard in the meantime
+                guard pb.changeCount == injectedChangeCount else { return }
+                pb.clearContents()
+                if !savedItems.isEmpty {
+                    let restored: [NSPasteboardItem] = savedItems.map { entries in
+                        let item = NSPasteboardItem()
+                        for (type, data) in entries {
+                            item.setData(data, forType: type)
+                        }
+                        return item
+                    }
+                    pb.writeObjects(restored)
+                }
+                self.ignoredChangeCount = pb.changeCount
+                self.lastChangeCount = pb.changeCount
+            }
+        }
+    }
+
     private func pollPasteboard() {
         let pb = NSPasteboard.general
         let currentCount = pb.changeCount

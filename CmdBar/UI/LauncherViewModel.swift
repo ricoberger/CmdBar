@@ -81,6 +81,12 @@ final class LauncherViewModel {
     let notesManager: NotesManager
     let remindersManager: RemindersManager
     let translatorManager: TranslatorManager
+    let dictationManager: DictationManager
+
+    var dictationActiveLanguage: DictationLanguage = DictationLanguage(identifier: "en-US")
+    private var dictationTask: Task<Void, Never>?
+    private var dictationLanguageRefreshTask: Task<Void, Never>?
+    private var isFinishingDictation: Bool = false
 
     var translatorInputText: String = "" {
         didSet {
@@ -214,6 +220,7 @@ final class LauncherViewModel {
     var onDismiss: (() -> Void)?
     var onOpenSettings: (() -> Void)?
     var onOpenTranslatorSettings: (() -> Void)?
+    var onOpenDictationSettings: (() -> Void)?
 
     init(
         settings: SettingsStore,
@@ -228,7 +235,8 @@ final class LauncherViewModel {
         calendarManager: CalendarManager = CalendarManager(),
         notesManager: NotesManager = NotesManager(),
         remindersManager: RemindersManager = RemindersManager(),
-        translatorManager: TranslatorManager = TranslatorManager()
+        translatorManager: TranslatorManager = TranslatorManager(),
+        dictationManager: DictationManager = DictationManager()
     ) {
         self.settings = settings
         self.apps = apps
@@ -243,9 +251,11 @@ final class LauncherViewModel {
         self.notesManager = notesManager
         self.remindersManager = remindersManager
         self.translatorManager = translatorManager
+        self.dictationManager = dictationManager
         self.activeCalendarRange = settings.calendarRange
         self.activeRemindersFilter = settings.remindersFilter
         self.translatorTargetLanguage = TranslatorLanguage(identifier: settings.translatorDefaultTargetLanguage)
+        self.dictationActiveLanguage = DictationLanguage(identifier: settings.dictationDefaultLanguage)
         rebuildResults()
     }
 
@@ -265,6 +275,7 @@ final class LauncherViewModel {
 
     var isSearchInputDisabled: Bool {
         activeRootCommand == .translator
+            || activeRootCommand == .dictation
             || activeGeneratorSubcommand?.acceptsLength == false
             || uninstallingApp != nil
             || isCreatingCalendarEvent
@@ -380,6 +391,22 @@ final class LauncherViewModel {
             hints.append(FooterShortcutHint(key: "⇥", label: "Language"))
             hints.append(FooterShortcutHint(key: "⌘S", label: "Swap"))
             hints.append(FooterShortcutHint(key: "⎋", label: "Back"))
+            return hints
+        }
+
+        if activeRootCommand == .dictation {
+            hints.append(FooterShortcutHint(
+                key: "↩",
+                label: settings.autoPasteOnSelect ? "Paste" : "Copy"
+            ))
+            if settings.autoPasteOnSelect {
+                hints.append(FooterShortcutHint(key: "⌘↩", label: "Copy"))
+            }
+            hints.append(FooterShortcutHint(key: "⌘R", label: "Restart"))
+            if dictationQuickSwitchOptions.count > 1 {
+                hints.append(FooterShortcutHint(key: "⇥", label: "Language"))
+            }
+            hints.append(FooterShortcutHint(key: "⎋", label: "Cancel"))
             return hints
         }
 
@@ -647,6 +674,8 @@ final class LauncherViewModel {
             scripts.refresh()
         } else if self.activeRootCommand == .translator {
             enterTranslator()
+        } else if self.activeRootCommand == .dictation {
+            enterDictation()
         }
         rebuildResults()
     }
@@ -712,6 +741,8 @@ final class LauncherViewModel {
             scripts.refresh()
         } else if command == .translator {
             enterTranslator()
+        } else if command == .dictation {
+            enterDictation()
         }
 
         if query.isEmpty {
@@ -1634,6 +1665,8 @@ final class LauncherViewModel {
         guard activeRootCommand != nil else { return }
         if activeRootCommand == .translator {
             clearTranslatorState()
+        } else if activeRootCommand == .dictation {
+            clearDictationState()
         }
         activeRootCommand = nil
         windowSwitcherOnly = false
@@ -1650,6 +1683,7 @@ final class LauncherViewModel {
         cancelActiveScriptRun()
         clearUninstallState()
         clearTranslatorState()
+        clearDictationState()
         activeGeneratorSubcommand = nil
         activeSafariSubcommand = nil
         activeSystemAudioDirection = nil
@@ -2459,6 +2493,8 @@ final class LauncherViewModel {
         case .timer:
             return buildTimerResults(query: trimmed)
         case .translator:
+            return []
+        case .dictation:
             return []
         case .emoji:
             return buildEmojiResults(query: trimmed)
@@ -3817,5 +3853,111 @@ final class LauncherViewModel {
         let target = previousApp
         onDismiss?()
         clipboardMonitor.pasteIntoPreviousApp(previousApp: target, autoPaste: shouldPaste)
+    }
+
+    // MARK: - Dictation
+
+    var dictationQuickSwitchOptions: [DictationLanguage] {
+        var result: [DictationLanguage] = []
+        let candidates = settings.dictationQuickSwitchLanguages + [settings.dictationDefaultLanguage]
+        for id in candidates where !id.isEmpty {
+            let lang = DictationLanguage(identifier: id)
+            if !result.contains(where: { DictationLanguage.isSameLanguage($0, lang) }) {
+                result.append(lang)
+            }
+        }
+        return result
+    }
+
+    private func enterDictation() {
+        isFinishingDictation = false
+        dictationActiveLanguage = DictationLanguage(identifier: settings.dictationDefaultLanguage)
+        dictationManager.onMaxDurationReached = { [weak self] in
+            self?.finishDictation(copyOnly: false)
+        }
+        dictationLanguageRefreshTask?.cancel()
+        dictationLanguageRefreshTask = Task { [weak self] in
+            await self?.dictationManager.refreshLanguages()
+        }
+        startDictationSession()
+    }
+
+    func startDictationSession() {
+        dictationTask?.cancel()
+        let localeID = dictationActiveLanguage.identifier
+        let micUID = settings.dictationMicrophoneUID.isEmpty ? nil : settings.dictationMicrophoneUID
+        let muteOutput = settings.dictationMuteAudioWhileRecording
+        dictationTask = Task { [weak self] in
+            await self?.dictationManager.start(
+                localeIdentifier: localeID,
+                microphoneUID: micUID,
+                muteOutput: muteOutput
+            )
+        }
+    }
+
+    func restartDictation() {
+        guard activeRootCommand == .dictation, !isFinishingDictation else { return }
+        startDictationSession()
+    }
+
+    func selectDictationLanguage(_ language: DictationLanguage) {
+        guard !DictationLanguage.isSameLanguage(dictationActiveLanguage, language) else { return }
+        dictationActiveLanguage = language
+        if activeRootCommand == .dictation, !isFinishingDictation {
+            startDictationSession()
+        }
+    }
+
+    func cycleDictationLanguage(by delta: Int) {
+        let options = dictationQuickSwitchOptions
+        guard options.count > 1 else { return }
+        let currentIndex = options.firstIndex { DictationLanguage.isSameLanguage($0, dictationActiveLanguage) } ?? 0
+        let nextIndex = (currentIndex + delta + options.count) % options.count
+        selectDictationLanguage(options[nextIndex])
+    }
+
+    func finishDictation(copyOnly: Bool) {
+        guard activeRootCommand == .dictation, !isFinishingDictation else { return }
+        isFinishingDictation = true
+        let target = previousApp
+        let autoPaste = settings.autoPasteOnSelect
+
+        dictationTask?.cancel()
+        dictationTask = Task { [weak self] in
+            guard let self else { return }
+            let transcript = await self.dictationManager.stopAndFinalize()
+            self.isFinishingDictation = false
+
+            self.onDismiss?()
+
+            guard !transcript.isEmpty else {
+                target?.activate(options: [])
+                return
+            }
+
+            if copyOnly {
+                self.clipboardMonitor.copyToPasteboard(transcript, trackInHistory: false)
+                target?.activate(options: [])
+            } else {
+                self.clipboardMonitor.pasteTextRestoringClipboard(
+                    transcript,
+                    previousApp: target,
+                    autoPaste: autoPaste
+                )
+            }
+        }
+    }
+
+    func cancelDictation() {
+        clearDictationState()
+    }
+
+    private func clearDictationState() {
+        isFinishingDictation = false
+        dictationTask?.cancel()
+        dictationTask = nil
+        dictationManager.onMaxDurationReached = nil
+        dictationManager.cancel()
     }
 }

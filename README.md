@@ -53,6 +53,14 @@ dependencies.
   configurable retention (default 30 days), deduplication, privacy filtering for
   concealed/transient pasteboard entries, `⌘⌫` deletion, and an optional direct
   toggle shortcut
+- **Dictation**: On-device speech-to-text powered by Apple's native
+  `SpeechAnalyzer` / `SpeechTranscriber` and `AssetInventory` with live audio
+  waveform and streaming transcript preview inside CmdBar, configurable
+  **Toggle** or **Hold to Talk** global shortcut, selectable microphone,
+  **Default** and **Quick Switch** languages (`⇥` / `⇧⇥` to cycle, `⌘R` to
+  restart), `↩` to auto-paste while preserving your previous clipboard
+  (`⌘↩` copy only), and on-demand speech model downloads in **Settings →
+  Dictation**
 - **Windows**: Snap and resize windows (maximize, center with configurable
   width/height percentage, halves with optional `½ → ⅓ → ⅔` repeat-press
   cycling, quarters, horizontal/vertical thirds and two-thirds, and move to
@@ -107,8 +115,8 @@ dependencies.
   `0 to utc`)
 - **Auto-paste on Enter**: Enabled by default (configurable in **Settings →
   General**) to automatically send `⌘V` into the previously focused app for
-  Clipboard, Generator, Emoji, Calculator, Converter, and Translator results
-  (`⌘↩` always copies only)
+  Clipboard, Dictation, Generator, Emoji, Calculator, Converter, and Translator
+  results (`⌘↩` always copies only)
 - **Native macOS Settings**: System Settings-style sidebar window (`⌘,`) for
   configuring shortcuts, permissions, app paths, generator defaults, clipboard
   retention, and window layouts
@@ -260,6 +268,9 @@ CmdBar is a non-sandboxed menu-bar app and uses the following macOS permissions
   Safari tabs.
 - **Full Disk Access**: Required to read Safari bookmarks from
   `~/Library/Safari/Bookmarks.plist`.
+- **Microphone & Speech Recognition**: Required for on-device **Dictation**
+  (requested only when starting Dictation or clicking Grant in **Settings →
+  General → Permissions**).
 
 ## Development
 

@@ -10,6 +10,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     case apps
     case calendar
     case clipboard
+    case dictation
     case emoji
     case files
     case generator
@@ -37,6 +38,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .notes: return "Notes"
         case .reminders: return "Reminders"
         case .clipboard: return "Clipboard"
+        case .dictation: return "Dictation"
         case .windows: return "Windows"
         case .safari: return "Safari"
         case .timer: return "Timer"
@@ -59,6 +61,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .notes: return "note.text"
         case .reminders: return "checklist"
         case .clipboard: return "clipboard"
+        case .dictation: return "microphone"
         case .windows: return "macwindow.on.rectangle"
         case .safari: return "safari"
         case .timer: return "timer"
@@ -81,6 +84,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .notes: return ["notes", "note", "memo", "apple notes", "shortcut", "hotkey"]
         case .reminders: return ["reminders", "reminder", "tasks", "todo", "checklist", "filter", "shortcut", "hotkey", "menu bar"]
         case .clipboard: return ["clipboard", "history", "retention", "database", "clear", "days", "shortcut", "hotkey"]
+        case .dictation: return ["dictation", "dictate", "speech", "voice", "microphone", "mic", "transcribe", "language", "model", "download", "shortcut", "hotkey", "hold", "toggle"]
         case .windows: return ["window", "windows", "switch", "switcher", "layout", "tile", "snap", "center", "width", "height", "half", "third", "maximize", "shortcut", "hotkey"]
         case .safari: return ["safari", "tabs", "bookmarks", "reading list", "browser", "shortcut", "hotkey"]
         case .timer: return ["timer", "countdown", "alarm", "clock", "presets", "menu bar", "shortcut", "hotkey"]
@@ -107,12 +111,16 @@ struct SettingsView: View {
     let clipboardStore: ClipboardStore
     let updateCheckService: UpdateCheckService
     let translatorManager: TranslatorManager
+    let dictationManager: DictationManager
 
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var searchText: String = ""
     @State private var translationDownloadConfig: TranslationSession.Configuration?
     @State private var downloadingLanguageID: String?
     @State private var newQuickSwitchLanguageID: String = ""
+    @State private var newDictationQuickSwitchLanguageID: String = ""
+    @State private var availableMicrophones: [AudioDevice] = []
+    @State private var dictationDownloadError: String?
     @State private var newTimerPreset: String = ""
     @State private var newFileExclusion: String = ""
     @State private var sampleString: String = ""
@@ -121,6 +129,8 @@ struct SettingsView: View {
     @State private var fullDiskAccessGranted: Bool = Safari.hasFullDiskAccessForBookmarks()
     @State private var calendarAccessState: CalendarAccessState = CalendarManager.currentAccessState()
     @State private var remindersAccessState: CalendarAccessState = RemindersManager.currentAccessState()
+    @State private var microphoneAccessState: DictationPermissionStatus = DictationManager.microphonePermissionStatus()
+    @State private var speechAccessState: DictationPermissionStatus = DictationManager.speechRecognitionPermissionStatus()
     @State private var backupStatusMessage: String?
     @State private var backupStatusIsError: Bool = false
 
@@ -148,6 +158,8 @@ struct SettingsView: View {
             launchAtLogin = SMAppService.mainApp.status == .enabled
             accessibilityGranted = Windows.isAccessibilityTrusted()
             fullDiskAccessGranted = Safari.hasFullDiskAccessForBookmarks()
+            microphoneAccessState = DictationManager.microphonePermissionStatus()
+            speechAccessState = DictationManager.speechRecognitionPermissionStatus()
         }
     }
 
@@ -190,6 +202,8 @@ struct SettingsView: View {
             remindersPane
         case .clipboard:
             clipboardPane
+        case .dictation:
+            dictationPane
         case .windows:
             windowsPane
         case .safari:
@@ -602,6 +616,159 @@ struct SettingsView: View {
                 }
             }
         )
+    }
+
+    private var dictationPane: some View {
+        commandSettingsForm(.dictation) {
+            Section {
+                LabeledContent("Toggle Dictation") {
+                    OptionalHotkeyRecorderView(hotkey: $settings.dictationHotkey)
+                }
+
+                Picker("Activation Mode", selection: $settings.dictationActivationMode) {
+                    ForEach(DictationActivationMode.allCases) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
+                }
+
+                Picker("Microphone", selection: $settings.dictationMicrophoneUID) {
+                    Text("System Default").tag("")
+                    ForEach(availableMicrophones) { device in
+                        Text(device.name).tag(device.uid)
+                    }
+                }
+
+                Picker("Default Language", selection: $settings.dictationDefaultLanguage) {
+                    ForEach(dictationManager.supportedLanguages) { lang in
+                        Text(lang.displayName).tag(lang.identifier)
+                    }
+                }
+
+                Toggle("Mute output while recording", isOn: $settings.dictationMuteAudioWhileRecording)
+            }
+
+            Section("Quick Switch Languages") {
+                ForEach(settings.dictationQuickSwitchLanguages, id: \.self) { langID in
+                    let lang = DictationLanguage(identifier: langID)
+                    let infoStatus = dictationManager.languageInfos
+                        .first(where: { DictationLanguage.isSameLanguage($0.language, lang) })?.status
+                    HStack {
+                        Text(lang.displayName)
+                        Spacer()
+                        switch infoStatus {
+                        case .downloading(let progress):
+                            ProgressView(value: progress)
+                                .frame(width: 72)
+                        case .notInstalled:
+                            Button("Download") {
+                                startDictationModelDownload(for: lang)
+                            }
+                        default:
+                            EmptyView()
+                        }
+                        Button {
+                            settings.dictationQuickSwitchLanguages.removeAll { $0 == langID }
+                        } label: {
+                            Image(systemName: "minus.circle")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(settings.dictationQuickSwitchLanguages.count <= 1)
+                        .help("Remove language")
+                    }
+                }
+
+                let availableToAdd = dictationManager.supportedLanguages.filter { lang in
+                    !settings.dictationQuickSwitchLanguages.contains {
+                        DictationLanguage.isSameLanguage(DictationLanguage(identifier: $0), lang)
+                    }
+                }
+                if !availableToAdd.isEmpty {
+                    HStack(spacing: 8) {
+                        Picker("", selection: $newDictationQuickSwitchLanguageID) {
+                            Text("Select language…").tag("")
+                            ForEach(availableToAdd) { lang in
+                                Text(lang.displayName).tag(lang.identifier)
+                            }
+                        }
+                        .labelsHidden()
+
+                        Button("Add") {
+                            guard !newDictationQuickSwitchLanguageID.isEmpty,
+                                  !settings.dictationQuickSwitchLanguages.contains(newDictationQuickSwitchLanguageID)
+                            else { return }
+                            settings.dictationQuickSwitchLanguages.append(newDictationQuickSwitchLanguageID)
+                            newDictationQuickSwitchLanguageID = ""
+                        }
+                        .disabled(newDictationQuickSwitchLanguageID.isEmpty)
+                    }
+                }
+            }
+
+            if let error = dictationDownloadError {
+                Section {
+                    Text(error)
+                        .foregroundStyle(.red)
+                }
+            }
+
+            let uninstalledModels = dictationManager.languageInfos.filter {
+                if case .installed = $0.status { return false }
+                return true
+            }
+            if !uninstalledModels.isEmpty {
+                Section("Speech Models") {
+                    ForEach(uninstalledModels) { info in
+                        LabeledContent(info.language.displayName) {
+                            switch info.status {
+                            case .downloading(let progress):
+                                HStack(spacing: 8) {
+                                    ProgressView(value: progress)
+                                        .frame(width: 90)
+                                    Text("\(Int((progress * 100).rounded()))%")
+                                        .font(.caption.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                }
+                            case .notInstalled:
+                                Button("Download") {
+                                    startDictationModelDownload(for: info.language)
+                                }
+                            case .installed, .unsupported:
+                                EmptyView()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Dictation")
+        .task {
+            availableMicrophones = SystemCommands.audioDevices(direction: .input)
+            await dictationManager.refreshLanguages()
+        }
+        .onChange(of: settings.dictationDefaultLanguage) { _, newValue in
+            if !newValue.isEmpty,
+               !settings.dictationQuickSwitchLanguages.contains(where: {
+                   DictationLanguage.isSameLanguage(
+                       DictationLanguage(identifier: $0),
+                       DictationLanguage(identifier: newValue)
+                   )
+               })
+            {
+                settings.dictationQuickSwitchLanguages.insert(newValue, at: 0)
+            }
+        }
+    }
+
+    private func startDictationModelDownload(for language: DictationLanguage) {
+        dictationDownloadError = nil
+        Task {
+            do {
+                try await dictationManager.downloadModel(for: language)
+            } catch {
+                dictationDownloadError = error.localizedDescription
+            }
+        }
     }
 
     private var translatorPane: some View {
@@ -1224,6 +1391,60 @@ struct SettingsView: View {
                         }
                         Button("Recheck") {
                             remindersAccessState = RemindersManager.currentAccessState()
+                        }
+                    }
+                }
+
+                LabeledContent("Microphone") {
+                    HStack(spacing: 8) {
+                        let granted = microphoneAccessState == .authorized
+                        Image(systemName: granted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                            .foregroundStyle(granted ? .green : .orange)
+                        Text(granted ? "Granted" : "Not Granted")
+                            .foregroundStyle(granted ? .secondary : .primary)
+                        if microphoneAccessState == .notDetermined {
+                            Button("Request Access") {
+                                Task {
+                                    _ = await DictationManager.requestMicrophonePermission()
+                                    microphoneAccessState = DictationManager.microphonePermissionStatus()
+                                }
+                            }
+                        } else {
+                            Button("Open Settings") {
+                                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {
+                                    NSWorkspace.shared.open(url)
+                                }
+                            }
+                        }
+                        Button("Recheck") {
+                            microphoneAccessState = DictationManager.microphonePermissionStatus()
+                        }
+                    }
+                }
+
+                LabeledContent("Speech Recognition") {
+                    HStack(spacing: 8) {
+                        let granted = speechAccessState == .authorized
+                        Image(systemName: granted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                            .foregroundStyle(granted ? .green : .orange)
+                        Text(granted ? "Granted" : "Not Granted")
+                            .foregroundStyle(granted ? .secondary : .primary)
+                        if speechAccessState == .notDetermined {
+                            Button("Request Access") {
+                                Task {
+                                    _ = await DictationManager.requestSpeechRecognitionPermission()
+                                    speechAccessState = DictationManager.speechRecognitionPermissionStatus()
+                                }
+                            }
+                        } else {
+                            Button("Open Settings") {
+                                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_SpeechRecognition") {
+                                    NSWorkspace.shared.open(url)
+                                }
+                            }
+                        }
+                        Button("Recheck") {
+                            speechAccessState = DictationManager.speechRecognitionPermissionStatus()
                         }
                     }
                 }

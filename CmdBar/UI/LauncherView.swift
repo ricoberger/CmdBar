@@ -29,6 +29,8 @@ struct LauncherView: View {
                 scriptFormView(form: form)
             } else if viewModel.activeRootCommand == .translator {
                 translatorView
+            } else if viewModel.activeRootCommand == .dictation {
+                dictationView
             } else if let preview = viewModel.activeGeneratorPreview {
                 generatorPreviewView(preview: preview)
             } else if viewModel.results.isEmpty {
@@ -91,6 +93,9 @@ struct LauncherView: View {
             if viewModel.activeRootCommand == .translator {
                 Spacer(minLength: 8)
                 translatorHeaderControls
+            } else if viewModel.activeRootCommand == .dictation {
+                Spacer(minLength: 8)
+                dictationHeaderControls
             } else {
                 TextField(
                     viewModel.searchPlaceholder,
@@ -907,6 +912,209 @@ struct LauncherView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var dictationHeaderControls: some View {
+        let quickSwitch = viewModel.dictationQuickSwitchOptions
+        let quickSwitchIDs = Set(quickSwitch.map { $0.identifier.lowercased() })
+        let otherLanguages = viewModel.dictationManager.supportedLanguages.filter {
+            !quickSwitchIDs.contains($0.identifier.lowercased())
+        }
+
+        return HStack(spacing: 8) {
+            Menu {
+                if !quickSwitch.isEmpty {
+                    ForEach(quickSwitch) { lang in
+                        Button {
+                            viewModel.selectDictationLanguage(lang)
+                        } label: {
+                            if DictationLanguage.isSameLanguage(viewModel.dictationActiveLanguage, lang) {
+                                Label(lang.displayName, systemImage: "checkmark")
+                            } else {
+                                Text(lang.displayName)
+                            }
+                        }
+                    }
+
+                    if !otherLanguages.isEmpty {
+                        Divider()
+                    }
+                }
+
+                ForEach(otherLanguages) { lang in
+                    Button {
+                        viewModel.selectDictationLanguage(lang)
+                    } label: {
+                        if DictationLanguage.isSameLanguage(viewModel.dictationActiveLanguage, lang) {
+                            Label(lang.displayName, systemImage: "checkmark")
+                        } else {
+                            Text(lang.displayName)
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "globe")
+                        .font(.system(size: 11, weight: .medium))
+                    Text(viewModel.dictationActiveLanguage.displayName)
+                        .font(.system(size: 12, weight: .medium))
+                        .lineLimit(1)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+        }
+    }
+
+    private var dictationView: some View {
+        let manager = viewModel.dictationManager
+
+        return VStack(spacing: 0) {
+            switch manager.state {
+            case .downloadingModel(let language, let progress):
+                VStack(spacing: 12) {
+                    Spacer()
+                    Image(systemName: "arrow.down.circle")
+                        .font(.system(size: 32, weight: .light))
+                        .foregroundStyle(.secondary)
+                    Text("Downloading \(language.displayName) speech model…")
+                        .font(.headline)
+                    ProgressView(value: progress)
+                        .progressViewStyle(.linear)
+                        .frame(width: 260)
+                    Text("\(Int((progress * 100).rounded()))%")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(24)
+
+            case .error(let message):
+                VStack(spacing: 12) {
+                    Spacer()
+                    Image(systemName: "microphone.slash")
+                        .font(.system(size: 32, weight: .light))
+                        .foregroundStyle(.secondary)
+                    Text(message)
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 440)
+                    HStack(spacing: 10) {
+                        Button("Try Again") {
+                            viewModel.restartDictation()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        Button("Dictation Settings…") {
+                            viewModel.onDismiss?()
+                            viewModel.onOpenDictationSettings?()
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                    Spacer()
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(24)
+
+            case .idle, .preparing, .recording, .finalizing:
+                VStack(spacing: 0) {
+                    // Live waveform bar
+                    HStack(spacing: 12) {
+                        Image(systemName: manager.state == .recording ? "microphone.fill" : "microphone")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(manager.state == .recording ? Color.red : Color.secondary)
+                            .frame(width: 20)
+
+                        HStack(alignment: .center, spacing: 0) {
+                            ForEach(Array(manager.audioLevels.enumerated()), id: \.offset) { _, level in
+                                let barHeight = max(4, CGFloat(level) * 26)
+                                Capsule()
+                                    .fill(manager.state == .recording ? Color.accentColor : Color.secondary.opacity(0.35))
+                                    .frame(width: 3, height: barHeight)
+                                    .frame(maxWidth: .infinity)
+                                    .animation(.easeOut(duration: 0.08), value: level)
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 28)
+
+                        if manager.state == .preparing {
+                            HStack(spacing: 6) {
+                                ProgressView()
+                                    .controlSize(.small)
+                                Text("Starting…")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .fixedSize()
+                        } else if manager.state == .finalizing {
+                            HStack(spacing: 6) {
+                                ProgressView()
+                                    .controlSize(.small)
+                                Text("Finalizing…")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .fixedSize()
+                        } else {
+                            Text(Self.formatElapsed(manager.elapsedSeconds))
+                                .font(.system(size: 12, weight: .medium).monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .fixedSize()
+                        }
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 12)
+
+                    Divider()
+                        .opacity(0.3)
+
+                    // Live transcript preview
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 0) {
+                                if manager.combinedTranscript.isEmpty {
+                                    Text("Speak into your microphone…")
+                                        .font(.system(size: 16))
+                                        .foregroundStyle(.tertiary)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                } else {
+                                    let separator = (!manager.finalizedTranscript.isEmpty && !manager.volatileTranscript.isEmpty) ? " " : ""
+                                    Text("\(Text(manager.finalizedTranscript).foregroundStyle(.primary))\(separator)\(Text(manager.volatileTranscript).foregroundStyle(.secondary))")
+                                        .font(.system(size: 16, weight: .regular))
+                                        .lineSpacing(4)
+                                        .textSelection(.enabled)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                                Color.clear
+                                    .frame(height: 1)
+                                    .id("dictationTranscriptBottom")
+                            }
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 14)
+                        }
+                        .onChange(of: manager.combinedTranscript) { _, _ in
+                            proxy.scrollTo("dictationTranscriptBottom", anchor: .bottom)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private static func formatElapsed(_ seconds: Int) -> String {
+        let mins = seconds / 60
+        let secs = seconds % 60
+        return String(format: "%d:%02d", mins, secs)
     }
 
     private var translatorHeaderControls: some View {
