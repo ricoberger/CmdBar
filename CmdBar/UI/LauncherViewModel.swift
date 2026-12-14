@@ -1988,12 +1988,14 @@ final class LauncherViewModel {
             let target = previousApp
             let centerW = settings.windowCenterWidthPercent
             let centerH = settings.windowCenterHeightPercent
+            let cycleHalves = settings.windowCycleHalves
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
                 _ = Windows.applyLayout(
                     action,
                     to: target,
                     centerWidthPercent: centerW,
-                    centerHeightPercent: centerH
+                    centerHeightPercent: centerH,
+                    cycleHalves: cycleHalves
                 )
             }
 

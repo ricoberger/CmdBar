@@ -54,9 +54,10 @@ dependencies.
   concealed/transient pasteboard entries, `⌘⌫` deletion, and an optional direct
   toggle shortcut
 - **Windows**: Snap and resize windows (maximize, center with configurable
-  width/height percentage, halves, horizontal/vertical thirds and two-thirds)
-  with optional per-layout global shortcuts, plus **Window: Switch** to search
-  and focus open windows
+  width/height percentage, halves with optional `½ → ⅓ → ⅔` repeat-press
+  cycling, quarters, horizontal/vertical thirds and two-thirds, and move to
+  next/previous display) with optional per-layout global shortcuts, plus
+  **Window: Switch** to search and focus open windows
 - **Safari**: Search and focus open Safari tabs (**Safari: Tabs**) and search
   and open bookmarks (**Safari: Bookmarks**) and Reading List items (**Safari:
   Reading List**) from `~/Library/Safari/Bookmarks.plist`, each with an optional

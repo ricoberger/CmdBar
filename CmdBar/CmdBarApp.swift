@@ -373,7 +373,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                         action,
                         to: targetApp,
                         centerWidthPercent: self.settings.windowCenterWidthPercent,
-                        centerHeightPercent: self.settings.windowCenterHeightPercent
+                        centerHeightPercent: self.settings.windowCenterHeightPercent,
+                        cycleHalves: self.settings.windowCycleHalves
                     )
                 }
             }
