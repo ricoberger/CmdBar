@@ -239,9 +239,9 @@ struct CmdBarTests {
             clipboardMonitor: clipboardMonitor
         )
 
-        // Root overview shows exactly the 16 root commands (alphabetical, Settings last)
+        // Root overview shows exactly the 17 root commands (alphabetical, Settings last)
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 16)
+        #expect(vm.results.count == 17)
         #expect(vm.results.map(\.title) == [
             "Apps",
             "Calendar",
@@ -249,6 +249,7 @@ struct CmdBarTests {
             "Emoji",
             "Files",
             "Generator",
+            "Menu Bar",
             "Notes",
             "Reminders",
             "Safari",
@@ -276,10 +277,10 @@ struct CmdBarTests {
         #expect(vm.results.count == 1)
         #expect(vm.results[0].category == .clipboard)
 
-        // Exiting returns to the 16 root commands
+        // Exiting returns to the 17 root commands
         vm.exitToRoot()
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 16)
+        #expect(vm.results.count == 17)
     }
 
     // MARK: - Apps Settings & Custom Search Paths
@@ -2727,5 +2728,67 @@ struct CmdBarTests {
         #expect(destSettings.translatorQuickSwitchLanguages == ["fr", "es", "de"])
         #expect(destSettings.translatorAutoFillSelectedText == false)
         #expect(destSettings.translatorHotkey == HotkeyCombo(keyCode: 17, modifiers: 2048))
+    }
+
+    @Test func menuBarShortcutFormattingAndSettingsRoundTrip() throws {
+        // Default modifier (0) implies Command (⌘)
+        #expect(MenuBar.formatShortcut(cmdChar: "n", cmdGlyph: nil, modifiers: 0) == "⌘N")
+        #expect(MenuBar.formatShortcut(cmdChar: "n", cmdGlyph: nil, modifiers: nil) == "⌘N")
+
+        // Shift (1) + Command -> ⇧⌘
+        #expect(MenuBar.formatShortcut(cmdChar: "n", cmdGlyph: nil, modifiers: 1) == "⇧⌘N")
+
+        // Option (2) + Command -> ⌥⌘
+        #expect(MenuBar.formatShortcut(cmdChar: "i", cmdGlyph: nil, modifiers: 2) == "⌥⌘I")
+
+        // Control (4) + Option (2) + Shift (1) + Command -> ⌃⌥⇧⌘
+        #expect(MenuBar.formatShortcut(cmdChar: "k", cmdGlyph: nil, modifiers: 1 | 2 | 4) == "⌃⌥⇧⌘K")
+
+        // Bit 3 (8) suppresses Command
+        #expect(MenuBar.formatShortcut(cmdChar: "f", cmdGlyph: nil, modifiers: 4 | 8) == "⌃F")
+        #expect(MenuBar.formatShortcut(cmdChar: nil, cmdGlyph: 111, modifiers: 8) == "F1")
+
+        // Glyphs take precedence over cmdChar
+        #expect(MenuBar.formatShortcut(cmdChar: "\r", cmdGlyph: 11, modifiers: 0) == "⌘↩")
+        #expect(MenuBar.formatShortcut(cmdChar: nil, cmdGlyph: 23, modifiers: 0) == "⌘⌫")
+        #expect(MenuBar.formatShortcut(cmdChar: nil, cmdGlyph: 27, modifiers: 2) == "⌥⌘⎋")
+
+        // Empty / missing key produces nil
+        #expect(MenuBar.formatShortcut(cmdChar: nil, cmdGlyph: nil, modifiers: 0) == nil)
+        #expect(MenuBar.formatShortcut(cmdChar: "", cmdGlyph: nil, modifiers: 0) == nil)
+
+        // MenuBarItem path formatting
+        let item = MenuBarItem(
+            id: "test-1",
+            title: "Show Sidebar",
+            menuPath: ["View", "Sidebar"],
+            shortcutDisplay: "⌥⌘S",
+            pid: 123,
+            axElement: nil
+        )
+        #expect(item.subtitle == "View › Sidebar")
+        #expect(item.fullPath == "View › Sidebar › Show Sidebar")
+
+        // Settings persistence & export/import round-trip
+        let srcSuite = "cmdbar.tests.menubar.src.\(UUID().uuidString)"
+        let dstSuite = "cmdbar.tests.menubar.dst.\(UUID().uuidString)"
+        let srcDefaults = try #require(UserDefaults(suiteName: srcSuite))
+        let dstDefaults = try #require(UserDefaults(suiteName: dstSuite))
+        defer {
+            srcDefaults.removePersistentDomain(forName: srcSuite)
+            dstDefaults.removePersistentDomain(forName: dstSuite)
+        }
+
+        let source = SettingsStore(defaults: srcDefaults)
+        #expect(source.isCommandEnabled(.menuBar) == true)
+        source.menuBarHotkey = HotkeyCombo(keyCode: 46, modifiers: 2048)
+        source.setCommandEnabled(.menuBar, false)
+        #expect(source.isCommandEnabled(.menuBar) == false)
+
+        let exported = try source.exportSettingsData()
+        let dest = SettingsStore(defaults: dstDefaults)
+        try dest.importSettingsData(exported)
+        #expect(dest.menuBarHotkey == HotkeyCombo(keyCode: 46, modifiers: 2048))
+        #expect(dest.isCommandEnabled(.menuBar) == false)
     }
 }

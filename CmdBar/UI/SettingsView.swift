@@ -13,6 +13,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     case emoji
     case files
     case generator
+    case menuBar
     case notes
     case reminders
     case safari
@@ -32,6 +33,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .calendar: return "Calendar"
         case .files: return "Files"
         case .generator: return "Generator"
+        case .menuBar: return "Menu Bar"
         case .notes: return "Notes"
         case .reminders: return "Reminders"
         case .clipboard: return "Clipboard"
@@ -53,6 +55,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .calendar: return "calendar"
         case .files: return "folder"
         case .generator: return "key"
+        case .menuBar: return "menubar.rectangle"
         case .notes: return "note.text"
         case .reminders: return "checklist"
         case .clipboard: return "clipboard"
@@ -74,6 +77,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .calendar: return ["calendar", "events", "meetings", "schedule", "range", "today", "shortcut", "hotkey"]
         case .files: return ["files", "file", "folder", "folders", "find", "fzf", "fd", "paths", "exclude", "exclusions", "index", "refresh", "shortcut", "hotkey"]
         case .generator: return ["generator", "generate", "random", "string", "password", "hex", "pin", "lorem", "ipsum", "words", "lowercase", "uppercase", "digits", "symbols", "ambiguous", "length"]
+        case .menuBar: return ["menu", "menubar", "actions", "commands", "app", "shortcut", "hotkey"]
         case .notes: return ["notes", "note", "memo", "apple notes", "shortcut", "hotkey"]
         case .reminders: return ["reminders", "reminder", "tasks", "todo", "checklist", "filter", "shortcut", "hotkey", "menu bar"]
         case .clipboard: return ["clipboard", "history", "retention", "database", "clear", "days", "shortcut", "hotkey"]
@@ -178,6 +182,8 @@ struct SettingsView: View {
             filesPane
         case .generator:
             generatorPane
+        case .menuBar:
+            menuBarPane
         case .notes:
             notesPane
         case .reminders:
@@ -241,6 +247,16 @@ struct SettingsView: View {
                 }
 
                 Toggle("Show in menu bar", isOn: $settings.showCalendarInMenuBar)
+            }
+        }
+    }
+
+    private var menuBarPane: some View {
+        commandSettingsForm(.menuBar) {
+            Section {
+                LabeledContent("Toggle Menu Bar") {
+                    OptionalHotkeyRecorderView(hotkey: $settings.menuBarHotkey)
+                }
             }
         }
     }

@@ -61,6 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         static let openReminders: UInt32 = 17
         static let openNotes: UInt32 = 18
         static let openTranslator: UInt32 = 19
+        static let openMenuBar: UInt32 = 20
         static let windowLayoutBase: UInt32 = 100
         static let scriptSourceBase: UInt32 = 200
         static let systemActionBase: UInt32 = 300
@@ -220,6 +221,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         if settings.isCommandEnabled(.calendar), let calendarHotkey = settings.calendarHotkey {
             hotkeyManager.register(id: HotkeyID.openCalendar, hotkey: calendarHotkey) { [weak self] in
                 self?.toggleLauncher(rootCommand: .calendar)
+            }
+        }
+
+        if settings.isCommandEnabled(.menuBar), let menuBarHotkey = settings.menuBarHotkey {
+            hotkeyManager.register(id: HotkeyID.openMenuBar, hotkey: menuBarHotkey) { [weak self] in
+                self?.toggleLauncher(rootCommand: .menuBar)
             }
         }
 

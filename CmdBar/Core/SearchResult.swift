@@ -8,6 +8,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
     case emoji
     case files
     case generator
+    case menuBar
     case notes
     case reminders
     case safari
@@ -27,6 +28,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .calendar: return "Calendar"
         case .files: return "Files"
         case .generator: return "Generator"
+        case .menuBar: return "Menu Bar"
         case .notes: return "Notes"
         case .reminders: return "Reminders"
         case .clipboard: return "Clipboard"
@@ -48,6 +50,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .calendar: return "View upcoming events and create new events"
         case .files: return "Fuzzy search files and folders"
         case .generator: return "Generate random strings, PINs, UUIDs, hex, and Lorem Ipsum"
+        case .menuBar: return "Search and trigger menu bar items of the active app"
         case .notes: return "Search Apple Notes and create new notes"
         case .reminders: return "View, complete, and create reminders"
         case .clipboard: return "Search copied text and files"
@@ -69,6 +72,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .calendar: return "calendar"
         case .files: return "folder"
         case .generator: return "key"
+        case .menuBar: return "menubar.rectangle"
         case .notes: return "note.text"
         case .reminders: return "checklist"
         case .clipboard: return "clipboard"
@@ -90,6 +94,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .calendar: return "Search events…"
         case .files: return "Search files and folders…"
         case .generator: return "Search generators…"
+        case .menuBar: return "Search menu bar items…"
         case .notes: return "Search notes…"
         case .reminders: return "Search reminders…"
         case .clipboard: return "Search clipboard…"
@@ -111,6 +116,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .calendar: return ["calendar", "events", "schedule", "meetings", "agenda", "today", "tomorrow"]
         case .files: return ["files", "file", "folder", "folders", "find", "fzf", "fd", "finder", "documents", "downloads"]
         case .generator: return ["generator", "generate", "random", "string", "password", "pw", "uuid", "hex", "pin", "lorem", "ipsum"]
+        case .menuBar: return ["menu", "menubar", "actions", "commands", "app"]
         case .notes: return ["notes", "note", "memo", "memos", "writing"]
         case .reminders: return ["reminders", "reminder", "tasks", "todo", "todos", "checklist"]
         case .clipboard: return ["clipboard", "clip", "history", "paste", "copy"]
@@ -135,6 +141,7 @@ enum ResultCategory: String, CaseIterable {
     case generator = "Generator"
     case app = "App"
     case calendar = "Calendar"
+    case menuBar = "Menu Bar"
     case notes = "Notes"
     case reminders = "Reminders"
     case file = "File"
@@ -168,6 +175,7 @@ enum SearchResultKind {
     case unitConversion(UnitConversionResult)
     case app(AppItem)
     case calendarEvent(CalendarEventItem)
+    case menuBarItem(MenuBarItem)
     case note(NoteItem)
     case reminder(ReminderItem)
     case file(FileEntry)

@@ -169,6 +169,9 @@ final class LauncherViewModel {
 
     private(set) var previousApp: NSRunningApplication?
     private var openWindows: [OpenWindowItem] = []
+    private var menuBarItems: [MenuBarItem] = []
+    private var menuBarAppName: String?
+    private var menuBarAppIcon: NSImage?
     private var safariTabs: [SafariTab] = []
     private var safariBookmarks: [SafariBookmark] = []
     private var safariReadingList: [SafariReadingListItem] = []
@@ -312,6 +315,9 @@ final class LauncherViewModel {
         if activeRootCommand == .windows && windowSwitcherOnly {
             return "Window: Switch"
         }
+        if activeRootCommand == .menuBar, let appName = menuBarAppName, !appName.isEmpty {
+            return "Menu Bar: \(appName)"
+        }
         return activeRootCommand?.title
     }
 
@@ -430,6 +436,8 @@ final class LauncherViewModel {
                 hints.append(FooterShortcutHint(key: "↩", label: "Apply"))
             case .openWindow, .safariTab:
                 hints.append(FooterShortcutHint(key: "↩", label: "Focus"))
+            case .menuBarItem:
+                hints.append(FooterShortcutHint(key: "↩", label: "Run"))
             case .calculator, .unitConversion, .emoji:
                 if settings.autoPasteOnSelect {
                     hints.append(FooterShortcutHint(key: "↩", label: "Paste"))
@@ -468,6 +476,10 @@ final class LauncherViewModel {
             if scriptForm != nil {
                 hints.append(FooterShortcutHint(key: "⌘N", label: "New"))
             }
+        }
+
+        if activeRootCommand == .menuBar {
+            hints.append(FooterShortcutHint(key: "⌘R", label: "Refresh"))
         }
 
         if activeRootCommand == .calendar && !isCreatingCalendarEvent && calendarManager.accessState == .authorized {
@@ -597,6 +609,9 @@ final class LauncherViewModel {
         self.selectedIndex = 0
         self.statusMessage = nil
         self.openWindows = Windows.listOpenWindows()
+        self.menuBarItems = []
+        self.menuBarAppName = nil
+        self.menuBarAppIcon = nil
         self.clipboardStore.pruneExpired(retentionDays: settings.clipboardRetentionDays)
         self.clipboardStore.reloadEntries()
 
@@ -618,6 +633,8 @@ final class LauncherViewModel {
         } else if self.activeRootCommand == .calendar {
             activeCalendarRange = settings.calendarRange
             loadCalendarData()
+        } else if self.activeRootCommand == .menuBar {
+            loadMenuBarData()
         } else if self.activeRootCommand == .notes {
             activeNotesFolderName = nil
             loadNotesData()
@@ -681,6 +698,8 @@ final class LauncherViewModel {
         } else if command == .calendar {
             activeCalendarRange = settings.calendarRange
             loadCalendarData()
+        } else if command == .menuBar {
+            loadMenuBarData()
         } else if command == .notes {
             activeNotesFolderName = nil
             loadNotesData()
@@ -750,6 +769,34 @@ final class LauncherViewModel {
         } else {
             query = ""
             selectedIndex = 0
+        }
+    }
+
+    private func loadMenuBarData() {
+        emptyStateMessage = nil
+        emptyStateActionTitle = nil
+        emptyStateAction = nil
+        menuBarItems = []
+        menuBarAppName = nil
+        menuBarAppIcon = nil
+
+        switch MenuBar.listMenuItems(for: previousApp) {
+        case .success(let items, let appName, let appIcon):
+            menuBarItems = items
+            menuBarAppName = appName
+            menuBarAppIcon = appIcon
+        case .permissionDenied:
+            emptyStateMessage = "Accessibility permission is required to read menu bar items."
+            emptyStateActionTitle = "Open Accessibility Settings"
+            emptyStateAction = {
+                Windows.requestAccessibilityPermission()
+                Windows.openAccessibilitySettings()
+            }
+        case .noTargetApp:
+            emptyStateMessage = "No active application found. Focus an app before opening Menu Bar."
+        case .noMenuItems(let appName):
+            menuBarAppName = appName
+            emptyStateMessage = "No menu bar items available for \(appName)."
         }
     }
 
@@ -1715,6 +1762,12 @@ final class LauncherViewModel {
             refreshActiveScript()
             return
         }
+        if activeRootCommand == .menuBar {
+            loadMenuBarData()
+            selectedIndex = 0
+            rebuildResults()
+            return
+        }
         guard activeGeneratorSubcommand?.supportsRegenerate == true else { return }
         rebuildResults()
     }
@@ -1892,6 +1945,11 @@ final class LauncherViewModel {
             } else {
                 CalendarManager.openInCalendar(event: event)
             }
+
+        case .menuBarItem(let item):
+            let target = previousApp
+            onDismiss?()
+            MenuBar.trigger(item, targetApp: target)
 
         case .note(let note):
             onDismiss?()
@@ -2380,6 +2438,8 @@ final class LauncherViewModel {
             return buildAppsResults(query: trimmed)
         case .calendar:
             return buildCalendarResults(query: trimmed)
+        case .menuBar:
+            return buildMenuBarResults(query: trimmed)
         case .notes:
             return buildNotesResults(query: trimmed)
         case .reminders:
@@ -2408,6 +2468,65 @@ final class LauncherViewModel {
             return buildWebSearchResults(query: trimmed)
         case .settings:
             return []
+        }
+    }
+
+    private func buildMenuBarResults(query trimmed: String) -> [SearchResult] {
+        guard !menuBarItems.isEmpty else { return [] }
+
+        if trimmed.isEmpty {
+            return menuBarItems.enumerated().map { index, item in
+                SearchResult(
+                    id: item.id,
+                    title: item.title,
+                    subtitle: item.subtitle,
+                    category: .menuBar,
+                    symbolName: menuBarAppIcon == nil ? "menubar.rectangle" : nil,
+                    badge: item.shortcutDisplay ?? "",
+                    appIcon: menuBarAppIcon,
+                    kind: .menuBarItem(item),
+                    score: 10000 - index
+                )
+            }
+        }
+
+        var matches: [SearchResult] = []
+        for item in menuBarItems {
+            let titleScore = FuzzyMatcher.score(query: trimmed, candidate: item.title)
+            let pathScore = FuzzyMatcher.score(query: trimmed, candidate: item.fullPath)
+
+            let bestScore: Int?
+            switch (titleScore, pathScore) {
+            case let (t?, p?):
+                bestScore = max(t + 200, p)
+            case let (t?, nil):
+                bestScore = t + 200
+            case let (nil, p?):
+                bestScore = p
+            case (nil, nil):
+                bestScore = nil
+            }
+
+            if let score = bestScore {
+                matches.append(
+                    SearchResult(
+                        id: item.id,
+                        title: item.title,
+                        subtitle: item.subtitle,
+                        category: .menuBar,
+                        symbolName: menuBarAppIcon == nil ? "menubar.rectangle" : nil,
+                        badge: item.shortcutDisplay ?? "",
+                        appIcon: menuBarAppIcon,
+                        kind: .menuBarItem(item),
+                        score: score
+                    )
+                )
+            }
+        }
+
+        return matches.sorted {
+            if $0.score != $1.score { return $0.score > $1.score }
+            return $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
         }
     }
 

@@ -169,6 +169,7 @@ nonisolated struct SettingsSnapshot: Codable, Equatable, Sendable {
     var hotkey: HotkeyCombo?
     var appsHotkey: HotkeyCombo?
     var calendarHotkey: HotkeyCombo?
+    var menuBarHotkey: HotkeyCombo?
     var notesHotkey: HotkeyCombo?
     var remindersHotkey: HotkeyCombo?
     var clipboardHotkey: HotkeyCombo?
@@ -247,6 +248,10 @@ final class SettingsStore {
 
     var remindersHotkey: HotkeyCombo? {
         didSet { saveOptionalCodable(remindersHotkey, forKey: Keys.remindersHotkey); onHotkeysChanged?() }
+    }
+
+    var menuBarHotkey: HotkeyCombo? {
+        didSet { saveOptionalCodable(menuBarHotkey, forKey: Keys.menuBarHotkey); onHotkeysChanged?() }
     }
 
     var notesHotkey: HotkeyCombo? {
@@ -527,6 +532,7 @@ final class SettingsStore {
         static let calendarRange = "cmdbar.calendarRange"
         static let showCalendarInMenuBar = "cmdbar.showCalendarInMenuBar"
         static let remindersHotkey = "cmdbar.remindersHotkey"
+        static let menuBarHotkey = "cmdbar.menuBarHotkey"
         static let notesHotkey = "cmdbar.notesHotkey"
         static let remindersFilter = "cmdbar.remindersFilter"
         static let showRemindersInMenuBar = "cmdbar.showRemindersInMenuBar"
@@ -579,6 +585,7 @@ final class SettingsStore {
         self.calendarRange = defaults.string(forKey: Keys.calendarRange).flatMap(CalendarRange.init(rawValue:)) ?? .next7Days
         self.showCalendarInMenuBar = defaults.object(forKey: Keys.showCalendarInMenuBar) as? Bool ?? false
         self.remindersHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.remindersHotkey)
+        self.menuBarHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.menuBarHotkey)
         self.notesHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.notesHotkey)
         self.remindersFilter = defaults.string(forKey: Keys.remindersFilter).flatMap(ReminderFilter.init(rawValue:)) ?? .all
         self.showRemindersInMenuBar = defaults.object(forKey: Keys.showRemindersInMenuBar) as? Bool ?? false
@@ -703,6 +710,7 @@ final class SettingsStore {
             hotkey: hotkey,
             appsHotkey: appsHotkey,
             calendarHotkey: calendarHotkey,
+            menuBarHotkey: menuBarHotkey,
             notesHotkey: notesHotkey,
             remindersHotkey: remindersHotkey,
             clipboardHotkey: clipboardHotkey,
@@ -764,6 +772,7 @@ final class SettingsStore {
         if let v = snapshot.hotkey { hotkey = v }
         appsHotkey = snapshot.appsHotkey
         calendarHotkey = snapshot.calendarHotkey
+        menuBarHotkey = snapshot.menuBarHotkey
         notesHotkey = snapshot.notesHotkey
         remindersHotkey = snapshot.remindersHotkey
         clipboardHotkey = snapshot.clipboardHotkey

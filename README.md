@@ -33,6 +33,11 @@ dependencies.
   Lorem Ipsum (by word count) generator (`SecRandomCopyBytes` with rejection
   sampling), configurable default lengths/word count and character sets, inline
   numeric length/word-count override, and `⌘R` regeneration
+- **Menu Bar**: Fuzzy search and trigger enabled menu bar items of the frontmost
+  app via Accessibility (`AXUIElement`), matching both item titles and full menu
+  paths, showing native keyboard shortcuts (`⌘⇧N`) as badges, with `↩` Run,
+  `⌘R` Refresh, and an optional direct toggle shortcut in **Settings → Menu
+  Bar**
 - **Notes**: Search Apple Notes via read-only `SQLite3` (`NoteStore.sqlite`,
   requires Full Disk Access) with an inline folder dropdown (`⇥` / `⇧⇥` to cycle
   folders), `↩` Open in Notes (`applenotes://`), `⌘N` to create a new note
@@ -248,7 +253,8 @@ CmdBar is a non-sandboxed menu-bar app and uses the following macOS permissions
 (manageable under **Settings → General → Permissions**):
 
 - **Accessibility**: Required for window positioning/sizing, open window search,
-  synthetic `⌘V` auto-paste, and reading selected text for Translator auto-fill.
+  searching and triggering app menu bar items, synthetic `⌘V` auto-paste, and
+  reading selected text for Translator auto-fill.
 - **Automation (Safari)**: Prompted automatically when listing or focusing open
   Safari tabs.
 - **Full Disk Access**: Required to read Safari bookmarks from
