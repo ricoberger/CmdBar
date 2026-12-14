@@ -982,6 +982,180 @@ struct CmdBarTests {
         #expect(vm.results[1].title == "2023-11-14T22:13:20Z")
     }
 
+    @Test func currencyConverterHandlesCodesSymbolsNamesAndFormatting() {
+        let rates = CurrencyRates(
+            base: "EUR",
+            date: "2026-04-17",
+            rates: [
+                "USD": 1.10,
+                "GBP": 0.85,
+                "CHF": 0.96,
+                "JPY": 165.0,
+            ],
+            fetchedAt: Date()
+        )
+
+        let usdToEur = UnitConverter.convertAll("100 usd to eur", currencyRates: rates)
+        #expect(usdToEur.count == 1)
+        #expect(usdToEur[0].formattedOutput == "90.91 EUR")
+        #expect(usdToEur[0].subtitle == "= 100 USD · 1 USD = 0.9091 EUR (2026-04-17)")
+
+        let leadingDollar = UnitConverter.convertAll("$100 in eur", currencyRates: rates)
+        #expect(leadingDollar.first?.formattedOutput == "90.91 EUR")
+
+        let leadingEuro = UnitConverter.convertAll("€50 -> usd", currencyRates: rates)
+        #expect(leadingEuro.first?.formattedOutput == "55.00 USD")
+
+        let leadingPound = UnitConverter.convertAll("£85 as eur", currencyRates: rates)
+        #expect(leadingPound.first?.formattedOutput == "100.00 EUR")
+
+        // Thousand separators & zero-decimal currency (JPY)
+        let thousandToJpy = UnitConverter.convertAll("1,000 eur to jpy", currencyRates: rates)
+        #expect(thousandToJpy.first?.formattedOutput == "165000 JPY")
+
+        // Currency names
+        let names = UnitConverter.convertAll("100 euros in dollars", currencyRates: rates)
+        #expect(names.first?.formattedOutput == "110.00 USD")
+
+        // Explicit target required; bare currency rejected
+        #expect(UnitConverter.convertAll("$100", currencyRates: rates).isEmpty)
+        #expect(UnitConverter.convertAll("100 usd", currencyRates: rates).isEmpty)
+
+        // Detection helper for lazy fetching
+        #expect(CurrencyConverter.looksLikeCurrencyQuery("100 usd to eur"))
+        #expect(CurrencyConverter.looksLikeCurrencyQuery("$50 -> chf"))
+        #expect(!CurrencyConverter.looksLikeCurrencyQuery("100 m to cm"))
+        #expect(!CurrencyConverter.looksLikeCurrencyQuery("$100"))
+
+        // Physical units still take precedence
+        #expect(UnitConverter.convertAll("10 ft to m", currencyRates: rates).first?.formattedOutput == "3.048 m")
+    }
+
+    @Test func timeZoneConverterHandlesCitiesCountriesAndTimeConversions() {
+        // 2026-04-17T12:00:00Z (Friday, CEST active in Europe/Berlin = UTC+2, EDT in New York = UTC-4)
+        let fixedNow = Date(timeIntervalSince1970: 1_776_427_200)
+        let berlin = TimeZone(identifier: "Europe/Berlin")!
+
+        // World clock: single city
+        let tokyo = UnitConverter.convertAll("time in tokyo", now: fixedNow, timeZone: berlin)
+        #expect(tokyo.count == 1)
+        #expect(tokyo[0].formattedOutput == "21:00 JST")
+        #expect(tokyo[0].subtitle.contains("Tokyo"))
+        #expect(tokyo[0].subtitle.contains("UTC+9"))
+        #expect(tokyo[0].subtitle.contains("+7h from local"))
+
+        // World clock: single-timezone country matching local timezone
+        let germany = UnitConverter.convertAll("time in germany", now: fixedNow, timeZone: berlin)
+        #expect(germany.count == 1)
+        #expect(germany[0].formattedOutput == "14:00 CEST")
+        #expect(germany[0].subtitle.contains("same as local"))
+
+        // World clock: multi-timezone country
+        let usa = UnitConverter.convertAll("time in usa", now: fixedNow, timeZone: berlin)
+        #expect(usa.count == 4)
+        #expect(usa[0].formattedOutput == "08:00 EDT")
+        #expect(usa[3].formattedOutput == "05:00 PDT")
+
+        // `now in <place>`
+        let nowLondon = UnitConverter.convertAll("now in london", now: fixedNow, timeZone: berlin)
+        #expect(nowLondon.count == 1)
+        #expect(nowLondon[0].formattedOutput == "13:00 BST")
+
+        // Explicit timezone conversion: 12h & 24h
+        let nycToBerlin = UnitConverter.convertAll("3pm nyc in berlin", now: fixedNow, timeZone: berlin)
+        #expect(nycToBerlin.count == 1)
+        #expect(nycToBerlin[0].formattedOutput == "21:00 CEST")
+
+        let utcToTokyo = UnitConverter.convertAll("15:00 utc to tokyo", now: fixedNow, timeZone: berlin)
+        #expect(utcToTokyo.count == 1)
+        #expect(utcToTokyo[0].formattedOutput == "00:00 JST")
+        #expect(utcToTokyo[0].subtitle.contains("Sat, Apr 18"))
+
+        // Default local source: `<time> in <place>` (15:00 Berlin CEST -> 22:00 Tokyo JST)
+        let localToTokyo = UnitConverter.convertAll("15:00 in tokyo", now: fixedNow, timeZone: berlin)
+        #expect(localToTokyo.count == 1)
+        #expect(localToTokyo[0].formattedOutput == "22:00 JST")
+
+        // Unknown place returns empty
+        #expect(UnitConverter.convertAll("time in atlantisxyz", now: fixedNow, timeZone: berlin).isEmpty)
+    }
+
+    @Test func dateDurationConverterHandlesUntilSinceFormatsAndUnits() {
+        // 2026-04-17T12:00:00Z (Friday, April 17, 2026)
+        let fixedNow = Date(timeIntervalSince1970: 1_776_427_200)
+        let utc = TimeZone(secondsFromGMT: 0)!
+
+        // Natural calendar breakdown
+        let untilEOY = UnitConverter.convertAll("time until 2026-12-31", now: fixedNow, timeZone: utc)
+        #expect(untilEOY.count == 1)
+        #expect(untilEOY[0].formattedOutput == "8 months, 14 days")
+        #expect(untilEOY[0].subtitle.contains("258 days"))
+
+        // Specific units
+        #expect(UnitConverter.convertAll("days until 2026-12-31", now: fixedNow, timeZone: utc).first?.formattedOutput == "258 days")
+        #expect(UnitConverter.convertAll("weeks until 2026-05-01", now: fixedNow, timeZone: utc).first?.formattedOutput == "2 weeks")
+        #expect(UnitConverter.convertAll("days until tomorrow", now: fixedNow, timeZone: utc).first?.formattedOutput == "1 day")
+
+        // Time-of-day targets
+        #expect(UnitConverter.convertAll("time until 17:00", now: fixedNow, timeZone: utc).first?.formattedOutput == "5 hours")
+        #expect(UnitConverter.convertAll("hours until 5pm", now: fixedNow, timeZone: utc).first?.formattedOutput == "5 hours")
+
+        // European dot DMY, US slash MDY, month names, rolling year, weekdays & holidays
+        #expect(UnitConverter.convertAll("days until 25.12.2026", now: fixedNow, timeZone: utc).first?.formattedOutput == "252 days")
+        #expect(UnitConverter.convertAll("days until 12/25/2026", now: fixedNow, timeZone: utc).first?.formattedOutput == "252 days")
+        #expect(UnitConverter.convertAll("days until Dec 25", now: fixedNow, timeZone: utc).first?.formattedOutput == "252 days")
+        #expect(UnitConverter.convertAll("days until 25 Dec 2026", now: fixedNow, timeZone: utc).first?.formattedOutput == "252 days")
+        #expect(UnitConverter.convertAll("days until christmas", now: fixedNow, timeZone: utc).first?.formattedOutput == "252 days")
+        #expect(UnitConverter.convertAll("days until friday", now: fixedNow, timeZone: utc).first?.formattedOutput == "7 days")
+
+        // Graceful past date in `until` and `since` queries
+        #expect(UnitConverter.convertAll("time until 2020-04-17", now: fixedNow, timeZone: utc).first?.formattedOutput == "6 years ago")
+        #expect(UnitConverter.convertAll("time since 2020-04-17", now: fixedNow, timeZone: utc).first?.formattedOutput == "6 years")
+        #expect(UnitConverter.convertAll("days since 2026-04-10", now: fixedNow, timeZone: utc).first?.formattedOutput == "7 days")
+
+        // Rejects invalid calendar dates
+        #expect(UnitConverter.convertAll("time until 2026-02-30", now: fixedNow, timeZone: utc).isEmpty)
+    }
+
+    @Test @MainActor func rootSearchIntegratesCurrencyTimeZoneAndDateDurationConverters() {
+        let suiteName = "cmdbar.test.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        let clipboardStore = ClipboardStore(databasePath: ":memory:", retentionDays: 30)
+        let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
+        let sampleRates = CurrencyRates(
+            base: "EUR",
+            date: "2026-04-17",
+            rates: ["USD": 1.10],
+            fetchedAt: Date()
+        )
+        let rateStore = CurrencyRateStore(cacheURL: nil, initialRates: sampleRates)
+        let vm = LauncherViewModel(
+            settings: settings,
+            apps: Apps(searchPaths: []),
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor,
+            currencyRateStore: rateStore
+        )
+
+        vm.query = "100 usd to eur"
+        #expect(vm.results.first?.category == .converter)
+        #expect(vm.results.first?.symbolName == "arrow.left.arrow.right")
+        #expect(vm.results.first?.title == "90.91 EUR")
+
+        vm.query = "time in tokyo"
+        #expect(vm.results.first?.category == .converter)
+        #expect(vm.results.first?.symbolName == "arrow.left.arrow.right")
+        #expect(vm.results.first?.title.hasSuffix("JST") == true)
+
+        vm.query = "days until tomorrow"
+        #expect(vm.results.first?.category == .converter)
+        #expect(vm.results.first?.symbolName == "arrow.left.arrow.right")
+        #expect(vm.results.first?.title == "1 day")
+    }
+
     @Test @MainActor func footerHintsAdaptToContextAndNeverShowSettings() {
         let suiteName = "cmdbar.test.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
