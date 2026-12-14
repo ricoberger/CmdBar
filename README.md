@@ -54,11 +54,11 @@ dependencies.
   concealed/transient pasteboard entries, `⌘⌫` deletion, and an optional direct
   toggle shortcut
 - **Dictation**: On-device speech-to-text powered by Apple's native
-  `SpeechAnalyzer` / `SpeechTranscriber` and `AssetInventory` with live audio
-  waveform and streaming transcript preview inside CmdBar, configurable
-  **Toggle** or **Hold to Talk** global shortcut, selectable microphone,
-  **Default** and **Quick Switch** languages (`⇥` / `⇧⇥` to cycle, `⌘R` to
-  restart), `↩` to auto-paste while preserving your previous clipboard
+  `SpeechAnalyzer` / `SpeechTranscriber` and `AssetInventory` with a full-width
+  live audio waveform and streaming transcript preview inside CmdBar, optional
+  direct toggle shortcut, selectable microphone, automatic output muting while
+  recording, **Default** and **Quick Switch** languages (`⇥` / `⇧⇥` to cycle,
+  `⌘R` to restart), `↩` to auto-paste while preserving your previous clipboard
   (`⌘↩` copy only), and on-demand speech model downloads in **Settings →
   Dictation**
 - **Windows**: Snap and resize windows (maximize, center with configurable

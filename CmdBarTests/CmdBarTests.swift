@@ -3027,12 +3027,10 @@ struct CmdBarTests {
 
         let source = SettingsStore(defaults: srcDefaults)
         #expect(source.isCommandEnabled(.dictation) == true)
-        #expect(source.dictationActivationMode == .toggle)
         #expect(source.dictationMicrophoneUID == "")
         #expect(source.dictationMuteAudioWhileRecording == true)
 
         source.dictationHotkey = HotkeyCombo(keyCode: 2, modifiers: 2048)
-        source.dictationActivationMode = .holdToTalk
         source.dictationMicrophoneUID = "BuiltInMicrophoneDevice"
         source.dictationDefaultLanguage = "de-DE"
         source.dictationQuickSwitchLanguages = ["de-DE", "en-US"]
@@ -3044,7 +3042,6 @@ struct CmdBarTests {
         try dest.importSettingsData(exported)
 
         #expect(dest.dictationHotkey == HotkeyCombo(keyCode: 2, modifiers: 2048))
-        #expect(dest.dictationActivationMode == .holdToTalk)
         #expect(dest.dictationMicrophoneUID == "BuiltInMicrophoneDevice")
         #expect(dest.dictationDefaultLanguage == "de-DE")
         #expect(dest.dictationQuickSwitchLanguages == ["de-DE", "en-US"])

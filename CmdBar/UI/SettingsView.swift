@@ -84,7 +84,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .notes: return ["notes", "note", "memo", "apple notes", "shortcut", "hotkey"]
         case .reminders: return ["reminders", "reminder", "tasks", "todo", "checklist", "filter", "shortcut", "hotkey", "menu bar"]
         case .clipboard: return ["clipboard", "history", "retention", "database", "clear", "days", "shortcut", "hotkey"]
-        case .dictation: return ["dictation", "dictate", "speech", "voice", "microphone", "mic", "transcribe", "language", "model", "download", "shortcut", "hotkey", "hold", "toggle"]
+        case .dictation: return ["dictation", "dictate", "speech", "voice", "microphone", "mic", "transcribe", "language", "model", "download", "mute", "shortcut", "hotkey"]
         case .windows: return ["window", "windows", "switch", "switcher", "layout", "tile", "snap", "center", "width", "height", "half", "third", "maximize", "shortcut", "hotkey"]
         case .safari: return ["safari", "tabs", "bookmarks", "reading list", "browser", "shortcut", "hotkey"]
         case .timer: return ["timer", "countdown", "alarm", "clock", "presets", "menu bar", "shortcut", "hotkey"]
@@ -623,12 +623,6 @@ struct SettingsView: View {
             Section {
                 LabeledContent("Toggle Dictation") {
                     OptionalHotkeyRecorderView(hotkey: $settings.dictationHotkey)
-                }
-
-                Picker("Activation Mode", selection: $settings.dictationActivationMode) {
-                    ForEach(DictationActivationMode.allCases) { mode in
-                        Text(mode.displayName).tag(mode)
-                    }
                 }
 
                 Picker("Microphone", selection: $settings.dictationMicrophoneUID) {

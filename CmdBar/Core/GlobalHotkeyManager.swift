@@ -6,7 +6,6 @@ final class GlobalHotkeyManager {
     private struct Registration {
         let ref: EventHotKeyRef
         let handler: () -> Void
-        let onRelease: (() -> Void)?
     }
 
     private var registrations: [UInt32: Registration] = [:]
@@ -26,12 +25,7 @@ final class GlobalHotkeyManager {
     }
 
     @discardableResult
-    func register(
-        id: UInt32,
-        hotkey: HotkeyCombo,
-        onRelease: (() -> Void)? = nil,
-        handler: @escaping () -> Void
-    ) -> Bool {
+    func register(id: UInt32, hotkey: HotkeyCombo, handler: @escaping () -> Void) -> Bool {
         unregister(id: id)
 
         let hotKeyID = EventHotKeyID(signature: Self.signature, id: id)
@@ -49,7 +43,7 @@ final class GlobalHotkeyManager {
             return false
         }
 
-        registrations[id] = Registration(ref: ref, handler: handler, onRelease: onRelease)
+        registrations[id] = Registration(ref: ref, handler: handler)
         return true
     }
 
@@ -66,25 +60,15 @@ final class GlobalHotkeyManager {
         registrations.removeAll()
     }
 
-    private func handleHotKey(id: UInt32, isRelease: Bool) {
-        if isRelease {
-            registrations[id]?.onRelease?()
-        } else {
-            registrations[id]?.handler()
-        }
+    private func handleHotKey(id: UInt32) {
+        registrations[id]?.handler()
     }
 
     private func installEventHandler() {
-        var eventTypes = [
-            EventTypeSpec(
-                eventClass: OSType(kEventClassKeyboard),
-                eventKind: UInt32(kEventHotKeyPressed)
-            ),
-            EventTypeSpec(
-                eventClass: OSType(kEventClassKeyboard),
-                eventKind: UInt32(kEventHotKeyReleased)
-            )
-        ]
+        var eventType = EventTypeSpec(
+            eventClass: OSType(kEventClassKeyboard),
+            eventKind: UInt32(kEventHotKeyPressed)
+        )
 
         let userData = Unmanaged.passUnretained(self).toOpaque()
         let callback: EventHandlerUPP = { _, eventRef, userData in
@@ -108,10 +92,9 @@ final class GlobalHotkeyManager {
             }
 
             let id = hotKeyID.id
-            let isRelease = GetEventKind(eventRef) == UInt32(kEventHotKeyReleased)
             let manager = Unmanaged<GlobalHotkeyManager>.fromOpaque(userData).takeUnretainedValue()
             DispatchQueue.main.async {
-                manager.handleHotKey(id: id, isRelease: isRelease)
+                manager.handleHotKey(id: id)
             }
             return noErr
         }
@@ -119,8 +102,8 @@ final class GlobalHotkeyManager {
         InstallEventHandler(
             GetApplicationEventTarget(),
             callback,
-            eventTypes.count,
-            &eventTypes,
+            1,
+            &eventType,
             userData,
             &eventHandlerRef
         )

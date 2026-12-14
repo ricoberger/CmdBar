@@ -333,22 +333,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
 
         if settings.isCommandEnabled(.dictation), let dictationHotkey = settings.dictationHotkey {
-            let isHoldToTalk = settings.dictationActivationMode == .holdToTalk
-            hotkeyManager.register(
-                id: HotkeyID.openDictation,
-                hotkey: dictationHotkey,
-                onRelease: isHoldToTalk ? { [weak self] in
-                    guard let self else { return }
-                    if self.panel?.isVisible == true, self.viewModel.activeRootCommand == .dictation {
-                        self.viewModel.finishDictation(copyOnly: false)
-                    }
-                } : nil
-            ) { [weak self] in
+            hotkeyManager.register(id: HotkeyID.openDictation, hotkey: dictationHotkey) { [weak self] in
                 guard let self else { return }
                 if self.panel?.isVisible == true, self.viewModel.activeRootCommand == .dictation {
-                    if !isHoldToTalk {
-                        self.viewModel.finishDictation(copyOnly: false)
-                    }
+                    self.viewModel.finishDictation(copyOnly: false)
                 } else {
                     self.showLauncher(rootCommand: .dictation)
                 }

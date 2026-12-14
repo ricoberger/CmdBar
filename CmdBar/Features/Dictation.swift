@@ -6,20 +6,6 @@ import Foundation
 import Observation
 import Speech
 
-nonisolated enum DictationActivationMode: String, CaseIterable, Identifiable, Codable, Sendable {
-    case toggle
-    case holdToTalk
-
-    var id: String { rawValue }
-
-    var displayName: String {
-        switch self {
-        case .toggle: return "Toggle"
-        case .holdToTalk: return "Hold to Talk"
-        }
-    }
-}
-
 nonisolated struct DictationLanguage: Identifiable, Hashable, Codable, Sendable {
     let identifier: String
 

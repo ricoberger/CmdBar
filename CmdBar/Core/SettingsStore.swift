@@ -218,7 +218,6 @@ nonisolated struct SettingsSnapshot: Codable, Equatable, Sendable {
     var translatorFallbackTargetLanguage: String?
     var translatorQuickSwitchLanguages: [String]?
     var translatorAutoFillSelectedText: Bool?
-    var dictationActivationMode: DictationActivationMode?
     var dictationMicrophoneUID: String?
     var dictationDefaultLanguage: String?
     var dictationQuickSwitchLanguages: [String]?
@@ -334,10 +333,6 @@ final class SettingsStore {
 
     var dictationHotkey: HotkeyCombo? {
         didSet { saveOptionalCodable(dictationHotkey, forKey: Keys.dictationHotkey); onHotkeysChanged?() }
-    }
-
-    var dictationActivationMode: DictationActivationMode {
-        didSet { defaults.set(dictationActivationMode.rawValue, forKey: Keys.dictationActivationMode); onHotkeysChanged?() }
     }
 
     var dictationMicrophoneUID: String {
@@ -586,7 +581,6 @@ final class SettingsStore {
         static let translatorQuickSwitchLanguages = "cmdbar.translatorQuickSwitchLanguages"
         static let translatorAutoFillSelectedText = "cmdbar.translatorAutoFillSelectedText"
         static let dictationHotkey = "cmdbar.dictationHotkey"
-        static let dictationActivationMode = "cmdbar.dictationActivationMode"
         static let dictationMicrophoneUID = "cmdbar.dictationMicrophoneUID"
         static let dictationDefaultLanguage = "cmdbar.dictationDefaultLanguage"
         static let dictationQuickSwitchLanguages = "cmdbar.dictationQuickSwitchLanguages"
@@ -668,8 +662,6 @@ final class SettingsStore {
             self.translatorAutoFillSelectedText = true
         }
         self.dictationHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.dictationHotkey)
-        self.dictationActivationMode = defaults.string(forKey: Keys.dictationActivationMode)
-            .flatMap(DictationActivationMode.init(rawValue:)) ?? .toggle
         self.dictationMicrophoneUID = defaults.string(forKey: Keys.dictationMicrophoneUID) ?? ""
         let defaultDictationLang: String
         if let storedDictationLang = defaults.string(forKey: Keys.dictationDefaultLanguage), !storedDictationLang.isEmpty {
@@ -826,7 +818,6 @@ final class SettingsStore {
             translatorFallbackTargetLanguage: translatorFallbackTargetLanguage,
             translatorQuickSwitchLanguages: translatorQuickSwitchLanguages,
             translatorAutoFillSelectedText: translatorAutoFillSelectedText,
-            dictationActivationMode: dictationActivationMode,
             dictationMicrophoneUID: dictationMicrophoneUID,
             dictationDefaultLanguage: dictationDefaultLanguage,
             dictationQuickSwitchLanguages: dictationQuickSwitchLanguages,
@@ -920,9 +911,6 @@ final class SettingsStore {
         }
         if let v = snapshot.translatorAutoFillSelectedText {
             translatorAutoFillSelectedText = v
-        }
-        if let v = snapshot.dictationActivationMode {
-            dictationActivationMode = v
         }
         if let v = snapshot.dictationMicrophoneUID {
             dictationMicrophoneUID = v
