@@ -106,13 +106,17 @@ dependencies.
   percentages (`15% of 200`, `200 * 15%`), constants (`pi`/`π`, `e`), and
   functions (`sqrt`, `abs`, `round`, `floor`, `ceil`, `sin`, `cos`, `tan`,
   `log`, `ln`)
-- **Converter**: Inline offline unit and Unix timestamp / datetime converter in
-  root search — convert physical and digital units (`1m in cm`, `72f to c`,
-  `100Mb to MB`, `1 GiB to MiB`, `30 mpg to L/100km`) across length, mass,
-  temperature, area, volume, speed, duration, data, energy, power, pressure,
-  angle, frequency, and fuel efficiency, or convert Unix timestamps and ISO
-  datetimes (`1700000000`, `2026-04-12T14:30:00Z`, `epoch`, `now to ms`,
-  `0 to utc`)
+- **Converter**: Inline unit, currency, world clock, date duration, and Unix
+  timestamp / datetime converter in root search — convert physical and digital
+  units (`1m in cm`, `72f to c`, `100Mb to MB`, `1 GiB to MiB`, `30 mpg to
+  L/100km`) across length, mass, temperature, area, volume, speed, duration,
+  data, energy, power, pressure, angle, frequency, and fuel efficiency; convert
+  currencies (`100 usd to eur`, `$50 in gbp`, `€20 -> jpy`) using lazily cached
+  ECB rates from Frankfurter; check world times and convert timezones (`time in
+  tokyo`, `time in usa`, `3pm nyc in berlin`, `15:00 in tokyo`); calculate date
+  durations (`time until 2026-12-31`, `days until christmas`, `time since
+  2020-01-01`); or convert Unix timestamps and ISO datetimes (`1700000000`,
+  `2026-04-12T14:30:00Z`, `epoch`, `now to ms`, `0 to utc`)
 - **Auto-paste on Enter**: Enabled by default (configurable in **Settings →
   General**) to automatically send `⌘V` into the previously focused app for
   Clipboard, Dictation, Generator, Emoji, Calculator, Converter, and Translator

@@ -76,6 +76,7 @@ final class LauncherViewModel {
     let clipboardStore: ClipboardStore
     let clipboardMonitor: ClipboardMonitor
     let updateCheckService: UpdateCheckService
+    let currencyRateStore: CurrencyRateStore
     let timerManager: TimerManager
     let calendarManager: CalendarManager
     let notesManager: NotesManager
@@ -231,6 +232,7 @@ final class LauncherViewModel {
         clipboardStore: ClipboardStore,
         clipboardMonitor: ClipboardMonitor,
         updateCheckService: UpdateCheckService = UpdateCheckService(),
+        currencyRateStore: CurrencyRateStore = CurrencyRateStore(),
         timerManager: TimerManager = TimerManager(enableNotifications: false),
         calendarManager: CalendarManager = CalendarManager(),
         notesManager: NotesManager = NotesManager(),
@@ -246,6 +248,7 @@ final class LauncherViewModel {
         self.clipboardStore = clipboardStore
         self.clipboardMonitor = clipboardMonitor
         self.updateCheckService = updateCheckService
+        self.currencyRateStore = currencyRateStore
         self.timerManager = timerManager
         self.calendarManager = calendarManager
         self.notesManager = notesManager
@@ -256,6 +259,9 @@ final class LauncherViewModel {
         self.activeRemindersFilter = settings.remindersFilter
         self.translatorTargetLanguage = TranslatorLanguage(identifier: settings.translatorDefaultTargetLanguage)
         self.dictationActiveLanguage = DictationLanguage(identifier: settings.dictationDefaultLanguage)
+        self.currencyRateStore.onRatesUpdated = { [weak self] in
+            self?.rebuildResults()
+        }
         rebuildResults()
     }
 
@@ -2249,7 +2255,13 @@ final class LauncherViewModel {
                 )
             )
         } else {
-            let conversions = UnitConverter.convertAll(trimmed)
+            if CurrencyConverter.looksLikeCurrencyQuery(trimmed) {
+                currencyRateStore.refreshIfNeeded()
+            }
+            let conversions = UnitConverter.convertAll(
+                trimmed,
+                currencyRates: currencyRateStore.cachedRates
+            )
             for (index, conversion) in conversions.enumerated() {
                 scored.append(
                     SearchResult(
