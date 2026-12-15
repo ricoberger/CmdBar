@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 
 enum RootCommand: String, CaseIterable, Identifiable {
+    case ai
     case apps
     case calendar
     case clipboard
@@ -26,6 +27,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
+        case .ai: return "AI"
         case .apps: return "Apps"
         case .calendar: return "Calendar"
         case .files: return "Files"
@@ -50,6 +52,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
 
     var subtitle: String {
         switch self {
+        case .ai: return "Chat with AI, run quick actions on text, and browse history"
         case .apps: return "Browse and launch installed applications"
         case .calendar: return "View upcoming events and create new events"
         case .files: return "Fuzzy search files and folders"
@@ -74,6 +77,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
 
     var symbolName: String {
         switch self {
+        case .ai: return "sparkles"
         case .apps: return "square.grid.2x2"
         case .calendar: return "calendar"
         case .files: return "folder"
@@ -98,6 +102,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
 
     var searchPlaceholder: String {
         switch self {
+        case .ai: return "Search AI…"
         case .apps: return "Search apps…"
         case .calendar: return "Search events…"
         case .files: return "Search files and folders…"
@@ -122,6 +127,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
 
     var keywords: [String] {
         switch self {
+        case .ai: return ["ai", "chat", "ask", "llm", "gpt", "claude", "gemini", "assistant", "rewrite", "grammar", "summarize"]
         case .apps: return ["apps", "applications", "launcher"]
         case .calendar: return ["calendar", "events", "schedule", "meetings", "agenda", "today", "tomorrow"]
         case .files: return ["files", "file", "folder", "folders", "find", "fzf", "fd", "finder", "documents", "downloads"]
@@ -147,6 +153,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
 
 enum ResultCategory: String, CaseIterable {
     case update = "Update"
+    case ai = "AI"
     case timer = "Timer"
     case calculator = "Calculator"
     case converter = "Converter"
@@ -178,6 +185,10 @@ struct GeneratorPreview: Identifiable, Equatable {
 enum SearchResultKind {
     case updateAvailable(UpdateCheckService.AvailableUpdate)
     case rootCommand(RootCommand)
+    case aiSubcommand(AISubcommand)
+    case aiAskFallback(String)
+    case aiQuickAction(AIQuickAction)
+    case aiHistoryItem(AIConversationSummary)
     case generatorSubcommand(GeneratorSubcommand)
     case windowSwitcher
     case safariSubcommand(SafariSubcommand)
@@ -251,7 +262,7 @@ struct SearchResult: Identifiable {
 
     var isDeletable: Bool {
         switch kind {
-        case .clipboard, .activeTimer, .reminder:
+        case .clipboard, .activeTimer, .reminder, .aiHistoryItem:
             return true
         case .app(let app):
             return app.isUninstallable

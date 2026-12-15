@@ -2,6 +2,11 @@ import AppKit
 import Foundation
 import Observation
 
+nonisolated struct AIScrollRequest: Equatable {
+    let id = UUID()
+    let delta: CGFloat
+}
+
 nonisolated struct FooterShortcutHint: Identifiable, Equatable {
     let key: String
     let label: String
@@ -86,6 +91,22 @@ final class LauncherViewModel {
     let translatorManager: TranslatorManager
     let dictationManager: DictationManager
     let stocksService: StocksService
+    let aiManager: AIManager
+
+    private(set) var activeAISubcommand: AISubcommand?
+    private(set) var activeAIQuickAction: AIQuickAction?
+    private var enteredAISubviewFromRootSearch: Bool = false
+    private var enteredAIChatFromHistory: Bool = false
+    private(set) var aiHistoryItems: [AIConversationSummary] = []
+    private(set) var aiScrollRequest: AIScrollRequest?
+
+    var isShowingAIChat: Bool {
+        activeRootCommand == .ai && activeAISubcommand == .newChat && activeAIQuickAction == nil
+    }
+
+    var isShowingAIQuickAction: Bool {
+        activeRootCommand == .ai && activeAIQuickAction != nil
+    }
 
     private(set) var stockDetailSymbol: String?
     private(set) var stockDetailFallbackName: String?
@@ -256,7 +277,8 @@ final class LauncherViewModel {
         remindersManager: RemindersManager = RemindersManager(),
         translatorManager: TranslatorManager = TranslatorManager(),
         dictationManager: DictationManager = DictationManager(),
-        stocksService: StocksService = StocksService()
+        stocksService: StocksService = StocksService(),
+        aiManager: AIManager? = nil
     ) {
         self.settings = settings
         self.apps = apps
@@ -274,6 +296,7 @@ final class LauncherViewModel {
         self.translatorManager = translatorManager
         self.dictationManager = dictationManager
         self.stocksService = stocksService
+        self.aiManager = aiManager ?? AIManager(settings: settings)
         self.activeCalendarRange = settings.calendarRange
         self.activeRemindersFilter = settings.remindersFilter
         self.translatorTargetLanguage = TranslatorLanguage(identifier: settings.translatorDefaultTargetLanguage)
@@ -352,6 +375,15 @@ final class LauncherViewModel {
         if isShowingScriptForm {
             return scriptForm?.title ?? "New \(activeScriptSource?.title ?? "Item")"
         }
+        if let action = activeAIQuickAction {
+            return "AI: \(action.name)"
+        }
+        if let aiSub = activeAISubcommand {
+            switch aiSub {
+            case .newChat: return "AI: Chat"
+            case .history: return "AI: History"
+            }
+        }
         if let symbol = stockDetailSymbol {
             return "Stocks: \(symbol)"
         }
@@ -400,6 +432,40 @@ final class LauncherViewModel {
                 }
             }
             hints.append(FooterShortcutHint(key: "⎋", label: "Cancel"))
+            return hints
+        }
+
+        if isShowingAIChat {
+            if !aiManager.isStreaming {
+                hints.append(FooterShortcutHint(key: "↩", label: "Send"))
+                hints.append(FooterShortcutHint(key: "⇧↩", label: "Newline"))
+                if aiManager.lastAssistantReply != nil {
+                    hints.append(FooterShortcutHint(key: "⌘↩", label: "Copy"))
+                }
+            }
+            if aiManager.availableModelOptions().count > 1 {
+                hints.append(FooterShortcutHint(key: "⇥", label: "Model"))
+            }
+            hints.append(FooterShortcutHint(key: "⎋", label: "Back"))
+            return hints
+        }
+
+        if isShowingAIQuickAction {
+            if aiManager.quickActionNeedsInput {
+                hints.append(FooterShortcutHint(key: "↩", label: "Run"))
+            } else if aiManager.isQuickActionStreaming {
+                hints.append(FooterShortcutHint(key: "⎋", label: "Cancel"))
+                return hints
+            } else if !aiManager.quickActionResultText.isEmpty {
+                hints.append(FooterShortcutHint(
+                    key: "↩",
+                    label: settings.autoPasteOnSelect ? "Replace" : "Copy"
+                ))
+                if settings.autoPasteOnSelect {
+                    hints.append(FooterShortcutHint(key: "⌘↩", label: "Copy"))
+                }
+            }
+            hints.append(FooterShortcutHint(key: "⎋", label: "Back"))
             return hints
         }
 
@@ -473,8 +539,15 @@ final class LauncherViewModel {
 
         if let selected = selectedResult {
             switch selected.kind {
-            case .rootCommand, .generatorSubcommand, .windowSwitcher, .safariSubcommand, .scriptSource, .quicklink:
+            case .rootCommand, .aiSubcommand, .generatorSubcommand, .windowSwitcher, .safariSubcommand, .scriptSource, .quicklink:
                 hints.append(FooterShortcutHint(key: "↩", label: "Select"))
+            case .aiAskFallback:
+                hints.append(FooterShortcutHint(key: "↩", label: "Ask AI"))
+            case .aiQuickAction:
+                hints.append(FooterShortcutHint(key: "↩", label: "Run"))
+            case .aiHistoryItem:
+                hints.append(FooterShortcutHint(key: "↩", label: "Open"))
+                hints.append(FooterShortcutHint(key: "⌘⌫", label: "Delete"))
             case .systemSubcommand(let sub):
                 hints.append(FooterShortcutHint(key: "↩", label: sub.opensSubView ? "Select" : "Run"))
             case .audioDevice(let device, _):
@@ -562,6 +635,9 @@ final class LauncherViewModel {
         }
 
         if activeScriptSource != nil {
+            if scriptFilters.count > 1 {
+                hints.append(FooterShortcutHint(key: "⇥", label: "Filter"))
+            }
             hints.append(FooterShortcutHint(key: "⌘R", label: "Refresh"))
             if scriptForm != nil {
                 hints.append(FooterShortcutHint(key: "⌘N", label: "New"))
@@ -576,16 +652,25 @@ final class LauncherViewModel {
             hints.append(FooterShortcutHint(key: "⌘R", label: "Refresh"))
         }
 
-        if activeRootCommand == .calendar && !isCreatingCalendarEvent && calendarManager.accessState == .authorized {
-            hints.append(FooterShortcutHint(key: "⌘N", label: "New"))
+        if activeRootCommand == .calendar && !isCreatingCalendarEvent {
+            hints.append(FooterShortcutHint(key: "⇥", label: "Range"))
+            if calendarManager.accessState == .authorized {
+                hints.append(FooterShortcutHint(key: "⌘N", label: "New"))
+            }
         }
 
         if activeRootCommand == .notes && !isCreatingNote {
+            if !noteFolders.isEmpty {
+                hints.append(FooterShortcutHint(key: "⇥", label: "Folder"))
+            }
             hints.append(FooterShortcutHint(key: "⌘N", label: "New"))
         }
 
-        if activeRootCommand == .reminders && !isCreatingReminder && remindersManager.accessState == .authorized {
-            hints.append(FooterShortcutHint(key: "⌘N", label: "New"))
+        if activeRootCommand == .reminders && !isCreatingReminder {
+            hints.append(FooterShortcutHint(key: "⇥", label: "Filter"))
+            if remindersManager.accessState == .authorized {
+                hints.append(FooterShortcutHint(key: "⌘N", label: "New"))
+            }
         }
 
         hints.append(FooterShortcutHint(key: "⎋", label: isInSubView ? "Back" : "Close"))
@@ -607,6 +692,20 @@ final class LauncherViewModel {
         }
         if isShowingScriptForm {
             return scriptForm?.title ?? "New \(activeScriptSource?.title ?? "Item")"
+        }
+        if isShowingAIChat {
+            return "Ask anything…"
+        }
+        if isShowingAIQuickAction {
+            return aiManager.quickActionNeedsInput
+                ? "Type or paste text to process…"
+                : (activeAIQuickAction?.name ?? "Quick Action")
+        }
+        if let aiSub = activeAISubcommand {
+            switch aiSub {
+            case .newChat: return "Ask anything…"
+            case .history: return "Search AI history…"
+            }
         }
         if let symbol = stockDetailSymbol {
             return stockDetailChart?.quote.displayName ?? stockDetailFallbackName ?? symbol
@@ -652,11 +751,15 @@ final class LauncherViewModel {
         initialSystemAudioDirection: AudioDirection? = nil,
         initialSettingSystemVolume: Bool = false,
         initialScriptSourceID: String? = nil,
-        initialQuicklinkID: UUID? = nil
+        initialQuicklinkID: UUID? = nil,
+        initialAISubcommand: AISubcommand? = nil,
+        initialAIQuickActionID: UUID? = nil,
+        capturedQuickActionText: String? = nil
     ) {
         cancelActiveScriptRun()
         clearUninstallState()
         clearStocksState()
+        aiManager.resetQuickActionState()
         let effectiveRoot: RootCommand? = {
             guard let initialRootCommand,
                   initialRootCommand != .settings,
@@ -666,6 +769,10 @@ final class LauncherViewModel {
         }()
         self.previousApp = previousApp
         self.activeRootCommand = effectiveRoot
+        self.activeAISubcommand = nil
+        self.activeAIQuickAction = nil
+        self.enteredAISubviewFromRootSearch = false
+        self.enteredAIChatFromHistory = false
         self.windowSwitcherOnly = (effectiveRoot == .windows) && windowSwitcherOnly
         self.activeGeneratorSubcommand = nil
         self.activeSafariSubcommand = (effectiveRoot == .safari) ? initialSafariSubcommand : nil
@@ -715,6 +822,18 @@ final class LauncherViewModel {
         self.menuBarAppIcon = nil
         self.clipboardStore.pruneExpired(retentionDays: settings.clipboardRetentionDays)
         self.clipboardStore.reloadEntries()
+
+        if settings.isCommandEnabled(.ai),
+           let actionID = initialAIQuickActionID,
+           let action = settings.aiQuickActions.first(where: { $0.id == actionID }) {
+            enterAIQuickAction(action, fromRootSearch: true, preCapturedText: capturedQuickActionText)
+            return
+        }
+
+        if settings.isCommandEnabled(.ai), let aiSub = initialAISubcommand {
+            enterAISubcommand(aiSub, fromRootSearch: true)
+            return
+        }
 
         if settings.isCommandEnabled(.scripts),
            let scriptID = initialScriptSourceID,
@@ -1753,6 +1872,48 @@ final class LauncherViewModel {
             return
         }
 
+        if activeAIQuickAction != nil {
+            let wasFromRoot = enteredAISubviewFromRootSearch
+            aiManager.resetQuickActionState()
+            activeAIQuickAction = nil
+            activeAISubcommand = nil
+            enteredAISubviewFromRootSearch = false
+            activeRootCommand = wasFromRoot ? nil : .ai
+            if query.isEmpty {
+                selectedIndex = 0
+                rebuildResults()
+            } else {
+                query = ""
+                selectedIndex = 0
+            }
+            return
+        }
+
+        if let aiSub = activeAISubcommand {
+            if aiSub == .newChat && enteredAIChatFromHistory {
+                enteredAIChatFromHistory = false
+                activeAISubcommand = .history
+                refreshAIHistory()
+            } else if enteredAISubviewFromRootSearch {
+                enteredAISubviewFromRootSearch = false
+                enteredAIChatFromHistory = false
+                activeAISubcommand = nil
+                activeRootCommand = nil
+            } else {
+                enteredAIChatFromHistory = false
+                activeAISubcommand = nil
+                activeRootCommand = .ai
+            }
+            if query.isEmpty {
+                selectedIndex = 0
+                rebuildResults()
+            } else {
+                query = ""
+                selectedIndex = 0
+            }
+            return
+        }
+
         if activeSafariSubcommand != nil {
             activeSafariSubcommand = nil
             activeRootCommand = .safari
@@ -1804,6 +1965,11 @@ final class LauncherViewModel {
         clearTranslatorState()
         clearDictationState()
         clearStocksState()
+        aiManager.resetQuickActionState()
+        activeAISubcommand = nil
+        activeAIQuickAction = nil
+        enteredAISubviewFromRootSearch = false
+        enteredAIChatFromHistory = false
         activeGeneratorSubcommand = nil
         activeSafariSubcommand = nil
         activeSystemAudioDirection = nil
@@ -1950,6 +2116,14 @@ final class LauncherViewModel {
             }
         case .app(let app):
             beginUninstall(app)
+        case .aiHistoryItem(let summary):
+            let prevIndex = selectedIndex
+            aiManager.deleteConversation(id: summary.id)
+            refreshAIHistory()
+            rebuildResults()
+            if !results.isEmpty {
+                selectedIndex = min(prevIndex, results.count - 1)
+            }
         case .reminder(let item):
             let prevIndex = selectedIndex
             do {
@@ -2019,6 +2193,18 @@ final class LauncherViewModel {
         switch result.kind {
         case .rootCommand(let command):
             enterRootCommand(command)
+
+        case .aiSubcommand(let subcommand):
+            enterAISubcommand(subcommand, fromRootSearch: activeRootCommand == nil)
+
+        case .aiAskFallback(let prompt):
+            enterAIChatWithPrompt(prompt)
+
+        case .aiQuickAction(let action):
+            enterAIQuickAction(action, fromRootSearch: activeRootCommand == nil, preCapturedText: nil)
+
+        case .aiHistoryItem(let summary):
+            openAIHistoryConversation(summary)
 
         case .generatorSubcommand(let subcommand):
             enterGeneratorSubcommand(subcommand)
@@ -2457,6 +2643,44 @@ final class LauncherViewModel {
             }
         }
 
+        // 1b. AI subcommands & quick actions
+        if settings.isCommandEnabled(.ai) {
+            for sub in AISubcommand.allCases {
+                if let s = FuzzyMatcher.bestScore(query: trimmed, primary: sub.rootTitle, keywords: sub.keywords) {
+                    scored.append(
+                        SearchResult(
+                            id: "ai-sub-\(sub.id)",
+                            title: sub.rootTitle,
+                            subtitle: sub.subtitle,
+                            category: .ai,
+                            symbolName: sub.symbolName,
+                            appIcon: nil,
+                            kind: .aiSubcommand(sub),
+                            score: s + 480
+                        )
+                    )
+                }
+            }
+            for action in settings.aiQuickActions {
+                let displayTitle = "AI: \(action.name)"
+                let keywords = (action.builtInKind?.keywords ?? []) + ["ai", "quick", "action", action.name.lowercased()]
+                if let s = FuzzyMatcher.bestScore(query: trimmed, primary: displayTitle, keywords: keywords) {
+                    scored.append(
+                        SearchResult(
+                            id: "ai-qa-\(action.id.uuidString)",
+                            title: displayTitle,
+                            subtitle: "AI Quick Action",
+                            category: .ai,
+                            symbolName: action.symbolName,
+                            appIcon: nil,
+                            kind: .aiQuickAction(action),
+                            score: s + 470
+                        )
+                    )
+                }
+            }
+        }
+
         // 2. Generator subcommands
         if settings.isCommandEnabled(.generator) {
             for sub in GeneratorSubcommand.allCases {
@@ -2623,11 +2847,27 @@ final class LauncherViewModel {
             }
         }
 
-        if scored.isEmpty, settings.isCommandEnabled(.quicklinks) {
-            let fallbacks = settings.quicklinks.filter(\.effectiveIsFallback)
-            for (idx, link) in fallbacks.enumerated() {
-                if let resolution = Quicklinks.resolve(link, argument: trimmed) {
-                    scored.append(makeQuicklinkResolutionResult(for: resolution, score: 100 - idx))
+        if scored.isEmpty {
+            if settings.isCommandEnabled(.ai), settings.aiSearchFallback {
+                scored.append(
+                    SearchResult(
+                        id: "ai-fallback",
+                        title: "Ask AI: \"\(trimmed)\"",
+                        subtitle: aiManager.label(for: aiManager.resolvedSelection(settings.aiDefaultModel)),
+                        category: .ai,
+                        symbolName: "sparkles",
+                        appIcon: nil,
+                        kind: .aiAskFallback(trimmed),
+                        score: 200
+                    )
+                )
+            }
+            if settings.isCommandEnabled(.quicklinks) {
+                let fallbacks = settings.quicklinks.filter(\.effectiveIsFallback)
+                for (idx, link) in fallbacks.enumerated() {
+                    if let resolution = Quicklinks.resolve(link, argument: trimmed) {
+                        scored.append(makeQuicklinkResolutionResult(for: resolution, score: 100 - idx))
+                    }
                 }
             }
         }
@@ -2644,6 +2884,8 @@ final class LauncherViewModel {
 
     private func buildScopedResults(for root: RootCommand, query trimmed: String) -> [SearchResult] {
         switch root {
+        case .ai:
+            return buildAIResults(query: trimmed)
         case .apps:
             return buildAppsResults(query: trimmed)
         case .calendar:
@@ -4493,5 +4735,234 @@ final class LauncherViewModel {
               let url = StocksLinks.appleStocksURL(for: symbol) else { return }
         onDismiss?()
         NSWorkspace.shared.open(url)
+    }
+
+    // MARK: - AI Navigation & Actions
+
+    func enterAISubcommand(_ subcommand: AISubcommand, fromRootSearch: Bool = false) {
+        activeRootCommand = .ai
+        activeAIQuickAction = nil
+        enteredAISubviewFromRootSearch = fromRootSearch
+        enteredAIChatFromHistory = false
+        activeAISubcommand = subcommand
+        query = ""
+        selectedIndex = 0
+
+        switch subcommand {
+        case .newChat:
+            aiManager.startNewChat()
+        case .history:
+            refreshAIHistory()
+        }
+        rebuildResults()
+    }
+
+    func enterAIChatWithPrompt(_ prompt: String) {
+        activeRootCommand = .ai
+        activeAIQuickAction = nil
+        enteredAISubviewFromRootSearch = true
+        enteredAIChatFromHistory = false
+        activeAISubcommand = .newChat
+        query = ""
+        selectedIndex = 0
+        aiManager.startNewChat()
+        rebuildResults()
+        aiManager.sendMessage(prompt)
+    }
+
+    func openAIHistoryConversation(_ summary: AIConversationSummary) {
+        activeRootCommand = .ai
+        activeAIQuickAction = nil
+        enteredAIChatFromHistory = true
+        activeAISubcommand = .newChat
+        query = ""
+        selectedIndex = 0
+        aiManager.openConversation(summary)
+        rebuildResults()
+    }
+
+    func enterAIQuickAction(_ action: AIQuickAction, fromRootSearch: Bool, preCapturedText: String?) {
+        activeRootCommand = .ai
+        activeAISubcommand = nil
+        activeAIQuickAction = action
+        enteredAISubviewFromRootSearch = fromRootSearch
+        query = ""
+        selectedIndex = 0
+        rebuildResults()
+
+        if let preCapturedText {
+            aiManager.prepareQuickAction(action, inputText: preCapturedText)
+            return
+        }
+
+        let targetApp = previousApp
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let captured = await self.clipboardMonitor.captureSelectedText(from: targetApp)
+            guard self.activeAIQuickAction?.id == action.id else { return }
+            self.aiManager.prepareQuickAction(action, inputText: captured)
+        }
+    }
+
+    func sendAIChatMessage() {
+        let prompt = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !prompt.isEmpty else { return }
+        query = ""
+        aiManager.sendMessage(prompt)
+    }
+
+    func stopAIChatStreaming() {
+        aiManager.stopChatStreaming()
+    }
+
+    func cycleAIChatModel(by delta: Int) {
+        aiManager.cycleChatModel(by: delta)
+    }
+
+    func pasteLastAIChatReply(copyOnly: Bool) {
+        guard let reply = aiManager.lastAssistantReply else { return }
+        let targetApp = previousApp
+        let autoPaste = !copyOnly && settings.autoPasteOnSelect
+        onDismiss?()
+        clipboardMonitor.pasteTextRestoringClipboard(
+            reply,
+            previousApp: targetApp,
+            autoPaste: autoPaste
+        )
+    }
+
+    func submitAIQuickActionInput() {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        query = ""
+        aiManager.submitQuickActionInput(text)
+    }
+
+    func applyAIQuickActionResult(copyOnly: Bool) {
+        let result = aiManager.quickActionResultText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !result.isEmpty else { return }
+        let targetApp = previousApp
+        let autoPaste = !copyOnly && settings.autoPasteOnSelect
+        onDismiss?()
+        clipboardMonitor.pasteTextRestoringClipboard(
+            result,
+            previousApp: targetApp,
+            autoPaste: autoPaste
+        )
+    }
+
+    func cancelAIQuickAction() {
+        aiManager.cancelQuickAction()
+    }
+
+    func scrollAIView(by delta: CGFloat) {
+        aiScrollRequest = AIScrollRequest(delta: delta)
+    }
+
+    func refreshAIHistory() {
+        aiHistoryItems = aiManager.listHistory(query: query)
+    }
+
+    private func buildAIResults(query trimmed: String) -> [SearchResult] {
+        if isShowingAIChat || isShowingAIQuickAction {
+            return []
+        }
+
+        if let sub = activeAISubcommand {
+            switch sub {
+            case .newChat:
+                return []
+
+            case .history:
+                let items = aiManager.listHistory(query: trimmed)
+                aiHistoryItems = items
+                let formatter = RelativeDateTimeFormatter()
+                formatter.unitsStyle = .abbreviated
+                let now = Date()
+                return items.enumerated().map { idx, item in
+                    let rel = formatter.localizedString(for: item.updatedAt, relativeTo: now)
+                    return SearchResult(
+                        id: "ai-hist-\(item.id.uuidString)",
+                        title: item.title,
+                        subtitle: "\(item.modelLabel) · \(rel)",
+                        category: .ai,
+                        symbolName: "bubble.left.and.bubble.right",
+                        badge: "\(item.messageCount)",
+                        appIcon: nil,
+                        kind: .aiHistoryItem(item),
+                        score: 1000 - idx
+                    )
+                }
+            }
+        }
+
+        // Top-level AI menu: AI: New Chat, AI: History, then all Quick Actions directly
+        let actions = settings.aiQuickActions
+        if trimmed.isEmpty {
+            var list: [SearchResult] = AISubcommand.allCases.enumerated().map { idx, sub in
+                SearchResult(
+                    id: "ai-menu-\(sub.id)",
+                    title: sub.rootTitle,
+                    subtitle: sub.subtitle,
+                    category: .ai,
+                    symbolName: sub.symbolName,
+                    appIcon: nil,
+                    kind: .aiSubcommand(sub),
+                    score: 1000 - idx
+                )
+            }
+            for (idx, action) in actions.enumerated() {
+                list.append(
+                    SearchResult(
+                        id: "ai-qa-\(action.id.uuidString)",
+                        title: "AI: \(action.name)",
+                        subtitle: action.prompt,
+                        category: .ai,
+                        symbolName: action.symbolName,
+                        appIcon: nil,
+                        kind: .aiQuickAction(action),
+                        score: 500 - idx
+                    )
+                )
+            }
+            return list
+        }
+
+        var scored: [SearchResult] = []
+        for sub in AISubcommand.allCases {
+            if let s = FuzzyMatcher.bestScore(query: trimmed, primary: sub.rootTitle, keywords: sub.keywords) {
+                scored.append(
+                    SearchResult(
+                        id: "ai-menu-\(sub.id)",
+                        title: sub.rootTitle,
+                        subtitle: sub.subtitle,
+                        category: .ai,
+                        symbolName: sub.symbolName,
+                        appIcon: nil,
+                        kind: .aiSubcommand(sub),
+                        score: s + 10
+                    )
+                )
+            }
+        }
+        for action in actions {
+            let displayTitle = "AI: \(action.name)"
+            let keywords = (action.builtInKind?.keywords ?? []) + [action.prompt]
+            if let s = FuzzyMatcher.bestScore(query: trimmed, primary: displayTitle, keywords: keywords) {
+                scored.append(
+                    SearchResult(
+                        id: "ai-qa-\(action.id.uuidString)",
+                        title: displayTitle,
+                        subtitle: action.prompt,
+                        category: .ai,
+                        symbolName: action.symbolName,
+                        appIcon: nil,
+                        kind: .aiQuickAction(action),
+                        score: s
+                    )
+                )
+            }
+        }
+        return scored.sorted { $0.score > $1.score }
     }
 }

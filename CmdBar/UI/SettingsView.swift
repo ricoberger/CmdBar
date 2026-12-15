@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 
 enum SettingsSection: String, CaseIterable, Identifiable {
     case general
+    case ai
     case apps
     case calendar
     case clipboard
@@ -31,6 +32,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .general: return "General"
+        case .ai: return "AI"
         case .apps: return "Apps"
         case .calendar: return "Calendar"
         case .files: return "Files"
@@ -55,6 +57,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     var symbolName: String {
         switch self {
         case .general: return "gearshape"
+        case .ai: return "sparkles"
         case .apps: return "square.grid.2x2"
         case .calendar: return "calendar"
         case .files: return "folder"
@@ -79,6 +82,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     var keywords: [String] {
         switch self {
         case .general: return ["general", "hotkey", "shortcut", "launch", "login", "startup", "update", "version", "accessibility", "full disk access", "permissions", "paste", "auto-paste", "display", "screen", "monitor", "export", "import", "backup"]
+        case .ai: return ["ai", "chat", "llm", "apple intelligence", "openai", "anthropic", "claude", "gemini", "openrouter", "ollama", "api", "key", "model", "quick actions", "grammar", "rewrite", "summarize", "history", "system prompt", "shortcut", "hotkey"]
         case .apps: return ["app", "apps", "applications", "index", "refresh", "paths", "folders", "shortcut", "hotkey"]
         case .calendar: return ["calendar", "events", "meetings", "schedule", "range", "today", "shortcut", "hotkey"]
         case .files: return ["files", "file", "folder", "folders", "find", "fzf", "fd", "paths", "exclude", "exclusions", "index", "refresh", "shortcut", "hotkey"]
@@ -117,6 +121,7 @@ struct SettingsView: View {
     let translatorManager: TranslatorManager
     let dictationManager: DictationManager
     let stocksService: StocksService
+    let aiManager: AIManager
 
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var searchText: String = ""
@@ -197,6 +202,12 @@ struct SettingsView: View {
         switch router.selectedSection ?? .general {
         case .general:
             generalPane
+        case .ai:
+            AISettingsView(
+                settings: settings,
+                aiManager: aiManager,
+                isEnabled: commandEnabledBinding(.ai)
+            )
         case .apps:
             appsPane
         case .calendar:
