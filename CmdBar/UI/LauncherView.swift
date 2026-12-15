@@ -31,6 +31,8 @@ struct LauncherView: View {
                 translatorView
             } else if viewModel.activeRootCommand == .dictation {
                 dictationView
+            } else if viewModel.isShowingStockDetail {
+                stockDetailView
             } else if let preview = viewModel.activeGeneratorPreview {
                 generatorPreviewView(preview: preview)
             } else if viewModel.results.isEmpty {
@@ -788,15 +790,46 @@ struct LauncherView: View {
         return currentDay
     }
 
+    private func stockSectionHeader(at index: Int) -> String? {
+        guard viewModel.activeRootCommand == .stocks,
+              !viewModel.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else {
+            return nil
+        }
+        let isSearchMatch: Bool
+        switch viewModel.results[index].kind {
+        case .stockWatchlist:
+            isSearchMatch = false
+        case .stockSearchMatch:
+            isSearchMatch = true
+        default:
+            return nil
+        }
+        if index == 0 {
+            return isSearchMatch ? "Search Results" : "Watchlist"
+        }
+        let prevIsSearchMatch: Bool
+        switch viewModel.results[index - 1].kind {
+        case .stockSearchMatch:
+            prevIsSearchMatch = true
+        default:
+            prevIsSearchMatch = false
+        }
+        if isSearchMatch != prevIsSearchMatch {
+            return isSearchMatch ? "Search Results" : "Watchlist"
+        }
+        return nil
+    }
+
     private var resultsList: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 2) {
                     ForEach(Array(viewModel.results.enumerated()), id: \.element.id) { index, result in
                         VStack(alignment: .leading, spacing: 2) {
-                            if let dayHeader = calendarDayHeader(at: index) {
+                            if let header = calendarDayHeader(at: index) ?? stockSectionHeader(at: index) {
                                 HStack(spacing: 8) {
-                                    Text(dayHeader)
+                                    Text(header)
                                         .font(.system(size: 11, weight: .semibold))
                                         .foregroundStyle(.secondary)
                                     Rectangle()
@@ -1430,6 +1463,198 @@ struct LauncherView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    private var stockDetailView: some View {
+        let symbol = viewModel.stockDetailSymbol ?? ""
+        let chart = viewModel.stockDetailChart
+        let quote = chart?.quote ?? viewModel.stocksService.cachedQuote(for: symbol)
+        let isPositive = chart?.isPositive ?? quote?.isPositive ?? true
+        let accentColor: Color = isPositive ? .green : .red
+
+        return VStack(alignment: .leading, spacing: 10) {
+            // Header: price + change + metadata
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(quote?.formattedPrice ?? "—")
+                        .font(.system(size: 26, weight: .bold).monospacedDigit())
+                        .foregroundStyle(.primary)
+
+                    if let change = chart?.rangeChange ?? quote?.change,
+                       let pct = chart?.rangeChangePercent ?? quote?.changePercent {
+                        HStack(spacing: 4) {
+                            Text(StocksFormatter.formatSignedDelta(change))
+                            Text("(\(StocksFormatter.formatPercent(pct)))")
+                        }
+                        .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(accentColor)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(accentColor.opacity(0.14), in: Capsule())
+                    }
+
+                    if viewModel.isLoadingStockDetail {
+                        ProgressView()
+                            .controlSize(.small)
+                            .scaleEffect(0.75)
+                    }
+
+                    Spacer()
+                }
+
+                let metaParts = [
+                    quote?.displayName ?? viewModel.stockDetailFallbackName,
+                    quote?.exchangeName,
+                    quote?.currency
+                ].compactMap { $0 }.filter { !$0.isEmpty }
+                if !metaParts.isEmpty {
+                    Text(metaParts.joined(separator: " · "))
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+            }
+
+            // Range selector bar (matching Apple Stocks ranges)
+            HStack(spacing: 2) {
+                ForEach(StockChartRange.allCases) { range in
+                    let isActive = viewModel.stockDetailRange == range
+                    Button {
+                        viewModel.selectStockChartRange(range)
+                    } label: {
+                        Text(range.title)
+                            .font(.system(size: 11, weight: isActive ? .semibold : .medium))
+                            .foregroundStyle(isActive ? .primary : .secondary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 4)
+                            .background(
+                                isActive ? Color.accentColor.opacity(0.22) : Color.clear,
+                                in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            )
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(2)
+            .background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+            // Chart area
+            Group {
+                if let chart, chart.points.count >= 2 {
+                    StockChartView(
+                        points: chart.points,
+                        referencePrice: chart.effectiveReferencePrice,
+                        currency: chart.quote.currency,
+                        lineColor: accentColor
+                    )
+                } else if viewModel.isLoadingStockDetail {
+                    VStack(spacing: 8) {
+                        ProgressView()
+                            .controlSize(.regular)
+                        Text("Loading chart…")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if let error = viewModel.stockDetailError {
+                    VStack(spacing: 6) {
+                        Image(systemName: "exclamationmark.triangle")
+                            .font(.system(size: 18))
+                            .foregroundStyle(.secondary)
+                        Text(error)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    Text("No chart data available for this range.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 144)
+            .padding(10)
+            .background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(.primary.opacity(0.08), lineWidth: 1)
+            )
+
+            // Stats grid (3 columns x 2 rows)
+            let currency = quote?.currency
+            LazyVGrid(
+                columns: [
+                    GridItem(.flexible(), spacing: 12),
+                    GridItem(.flexible(), spacing: 12),
+                    GridItem(.flexible(), spacing: 12)
+                ],
+                alignment: .leading,
+                spacing: 10
+            ) {
+                stockStatCell(
+                    label: "Prev Close",
+                    value: quote?.previousClose.map { StocksFormatter.formatPrice($0, currency: currency) } ?? "—"
+                )
+                stockStatCell(
+                    label: "Day Range",
+                    value: {
+                        if let lo = quote?.dayLow, let hi = quote?.dayHigh {
+                            return "\(StocksFormatter.formatPrice(lo, currency: currency)) – \(StocksFormatter.formatPrice(hi, currency: currency))"
+                        }
+                        return "—"
+                    }()
+                )
+                stockStatCell(
+                    label: "52W Range",
+                    value: {
+                        if let lo = quote?.fiftyTwoWeekLow, let hi = quote?.fiftyTwoWeekHigh {
+                            return "\(StocksFormatter.formatPrice(lo, currency: currency)) – \(StocksFormatter.formatPrice(hi, currency: currency))"
+                        }
+                        return "—"
+                    }()
+                )
+                stockStatCell(
+                    label: "Volume",
+                    value: quote?.volume.map(StocksFormatter.formatVolume) ?? "—"
+                )
+                stockStatCell(
+                    label: "Exchange",
+                    value: quote?.exchangeName ?? "—"
+                )
+                stockStatCell(
+                    label: "Type",
+                    value: quote?.instrumentType ?? "—"
+                )
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(.primary.opacity(0.08), lineWidth: 1)
+            )
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    private func stockStatCell(label: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.system(size: 12, weight: .medium).monospacedDigit())
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+    }
+
     private var footerBar: some View {
         HStack(spacing: 12) {
             if let status = viewModel.statusMessage {
@@ -1614,18 +1839,7 @@ private struct ResultRowView: View {
 
             Spacer(minLength: 8)
 
-            let badgeText = result.badge ?? result.category.rawValue
-            if !badgeText.isEmpty {
-                Text(badgeText)
-                    .font(.caption2.weight(.medium))
-                    .foregroundStyle(isSelected ? .primary : .secondary)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(
-                        (isSelected ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.07)),
-                        in: Capsule()
-                    )
-            }
+            trailingView
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
@@ -1680,5 +1894,129 @@ private struct ResultRowView: View {
             }
         }
         return isSelected ? Color.accentColor : .secondary
+    }
+
+    @ViewBuilder
+    private var trailingView: some View {
+        if case .stockWatchlist(_, _, let quote) = result.kind, let quote {
+            HStack(spacing: 8) {
+                Text(quote.formattedPrice)
+                    .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(.primary)
+
+                if let pct = quote.formattedChangePercent {
+                    let color: Color = quote.isPositive ? .green : .red
+                    Text(pct)
+                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(color)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(color.opacity(0.14), in: Capsule())
+                }
+            }
+        } else {
+            let badgeText = result.badge ?? result.category.rawValue
+            if !badgeText.isEmpty {
+                Text(badgeText)
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(isSelected ? .primary : .secondary)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(
+                        (isSelected ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.07)),
+                        in: Capsule()
+                    )
+            }
+        }
+    }
+}
+
+private struct StockChartView: View {
+    let points: [StockChartPoint]
+    let referencePrice: Double?
+    let currency: String?
+    let lineColor: Color
+
+    var body: some View {
+        let prices = points.map(\.close)
+        let rawMin = min(prices.min() ?? 0, referencePrice ?? .infinity)
+        let rawMax = max(prices.max() ?? 0, referencePrice ?? -.infinity)
+        let span = max(rawMax - rawMin, max(abs(rawMax) * 0.001, 0.0001))
+        let paddedMin = rawMin - span * 0.06
+        let paddedMax = rawMax + span * 0.06
+        let paddedSpan = paddedMax - paddedMin
+
+        HStack(spacing: 8) {
+            Canvas { context, size in
+                guard points.count >= 2, size.width > 0, size.height > 0 else { return }
+
+                func yFor(_ price: Double) -> CGFloat {
+                    let normalized = (price - paddedMin) / paddedSpan
+                    return size.height * (1.0 - CGFloat(normalized))
+                }
+
+                // Dashed horizontal reference line
+                if let ref = referencePrice {
+                    let refY = yFor(ref)
+                    var refPath = Path()
+                    refPath.move(to: CGPoint(x: 0, y: refY))
+                    refPath.addLine(to: CGPoint(x: size.width, y: refY))
+                    context.stroke(
+                        refPath,
+                        with: .color(.secondary.opacity(0.35)),
+                        style: StrokeStyle(lineWidth: 1, dash: [4, 4])
+                    )
+                }
+
+                var linePath = Path()
+                let stepX = size.width / CGFloat(points.count - 1)
+                for (index, point) in points.enumerated() {
+                    let pt = CGPoint(x: CGFloat(index) * stepX, y: yFor(point.close))
+                    if index == 0 {
+                        linePath.move(to: pt)
+                    } else {
+                        linePath.addLine(to: pt)
+                    }
+                }
+
+                // Gradient fill under the curve
+                var fillPath = linePath
+                fillPath.addLine(to: CGPoint(x: size.width, y: size.height))
+                fillPath.addLine(to: CGPoint(x: 0, y: size.height))
+                fillPath.closeSubpath()
+
+                context.fill(
+                    fillPath,
+                    with: .linearGradient(
+                        Gradient(colors: [lineColor.opacity(0.22), lineColor.opacity(0.01)]),
+                        startPoint: CGPoint(x: 0, y: 0),
+                        endPoint: CGPoint(x: 0, y: size.height)
+                    )
+                )
+
+                context.stroke(
+                    linePath,
+                    with: .color(lineColor),
+                    style: StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round)
+                )
+            }
+
+            VStack(alignment: .trailing) {
+                Text(StocksFormatter.formatPrice(rawMax, currency: currency))
+                    .font(.system(size: 10, weight: .medium).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if let ref = referencePrice {
+                    Text(StocksFormatter.formatPrice(ref, currency: currency))
+                        .font(.system(size: 10).monospacedDigit())
+                        .foregroundStyle(.tertiary)
+                    Spacer()
+                }
+                Text(StocksFormatter.formatPrice(rawMin, currency: currency))
+                    .font(.system(size: 10, weight: .medium).monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            .frame(minWidth: 56, alignment: .trailing)
+        }
     }
 }

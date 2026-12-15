@@ -415,9 +415,9 @@ struct CmdBarTests {
             clipboardMonitor: clipboardMonitor
         )
 
-        // Root overview shows exactly the 18 root commands (alphabetical, Settings last)
+        // Root overview shows exactly the 19 root commands (alphabetical, Settings last)
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 18)
+        #expect(vm.results.count == 19)
         #expect(vm.results.map(\.title) == [
             "Apps",
             "Calendar",
@@ -431,6 +431,7 @@ struct CmdBarTests {
             "Reminders",
             "Safari",
             "Scripts",
+            "Stocks",
             "System",
             "Timer",
             "Translator",
@@ -454,10 +455,10 @@ struct CmdBarTests {
         #expect(vm.results.count == 1)
         #expect(vm.results[0].category == .clipboard)
 
-        // Exiting returns to the 18 root commands
+        // Exiting returns to the 19 root commands
         vm.exitToRoot()
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 18)
+        #expect(vm.results.count == 19)
     }
 
     // MARK: - Apps Settings & Custom Search Paths
@@ -3237,5 +3238,232 @@ struct CmdBarTests {
         dest.setCommandEnabled(.dictation, true)
         vm.rebuildResults()
         #expect(vm.results.contains(where: { $0.title == "Dictation" }))
+    }
+
+    // MARK: - Stocks
+
+    @Test func stocksParserDecodesChartAndSearchResponses() throws {
+        let chartJSON = """
+        {
+          "chart": {
+            "result": [
+              {
+                "meta": {
+                  "symbol": "AAPL",
+                  "shortName": "Apple Inc.",
+                  "longName": "Apple Inc.",
+                  "currency": "USD",
+                  "exchangeName": "NMS",
+                  "instrumentType": "EQUITY",
+                  "regularMarketPrice": 210.50,
+                  "chartPreviousClose": 200.00,
+                  "regularMarketDayHigh": 212.00,
+                  "regularMarketDayLow": 205.25,
+                  "fiftyTwoWeekHigh": 237.49,
+                  "fiftyTwoWeekLow": 164.08,
+                  "regularMarketVolume": 45200000,
+                  "regularMarketTime": 1700000000
+                },
+                "timestamp": [1700000000, 1700000300, 1700000600],
+                "indicators": {
+                  "quote": [
+                    { "close": [206.0, null, 210.5] }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+        """
+        let chartData = try StocksParser.parseChartResponse(
+            Data(chartJSON.utf8),
+            requestedSymbol: "aapl",
+            range: .oneDay
+        )
+        #expect(chartData.quote.symbol == "AAPL")
+        #expect(chartData.quote.displayName == "Apple Inc.")
+        #expect(chartData.quote.price == 210.50)
+        #expect(chartData.quote.previousClose == 200.00)
+        #expect(chartData.quote.change == 10.50)
+        #expect(abs((chartData.quote.changePercent ?? 0) - 5.25) < 0.001)
+        #expect(chartData.quote.isPositive == true)
+        #expect(chartData.quote.volume == 45_200_000)
+        #expect(chartData.points.count == 2)
+        #expect(chartData.points.first?.close == 206.0)
+        #expect(chartData.points.last?.close == 210.5)
+
+        let searchJSON = """
+        {
+          "quotes": [
+            { "symbol": "SAP.DE", "shortname": "SAP    SE", "exchDisp": "XETRA", "quoteType": "EQUITY" },
+            { "symbol": "sap.de", "shortname": "Duplicate", "exchDisp": "XETRA", "quoteType": "EQUITY" },
+            { "symbol": "SAP", "longname": "SAP SE ADR", "exchange": "NYQ", "quoteType": "EQUITY" }
+          ]
+        }
+        """
+        let matches = try StocksParser.parseSearchResponse(Data(searchJSON.utf8))
+        #expect(matches.count == 2)
+        #expect(matches[0].symbol == "SAP.DE")
+        #expect(matches[0].name == "SAP SE")
+        #expect(matches[0].exchange == "XETRA")
+        #expect(matches[1].symbol == "SAP")
+        #expect(matches[1].name == "SAP SE ADR")
+    }
+
+    @Test func stocksFormatterAndLinks() {
+        #expect(StocksFormatter.formatPrice(332.32, currency: "USD") == "$332.32")
+        #expect(StocksFormatter.formatPrice(142.5, currency: "EUR") == "€142.50")
+        #expect(StocksFormatter.formatPrice(450.0, currency: "GBp") == "GBp 450.00")
+        #expect(StocksFormatter.formatPrice(0.0452, currency: "USD") == "$0.0452")
+        #expect(StocksFormatter.formatSignedDelta(4.12) == "+4.12")
+        #expect(StocksFormatter.formatSignedDelta(-6.33) == "-6.33")
+        #expect(StocksFormatter.formatPercent(1.234) == "+1.23%")
+        #expect(StocksFormatter.formatPercent(-1.876) == "-1.88%")
+        #expect(StocksFormatter.formatVolume(33_700_000) == "33.70M")
+        #expect(StocksFormatter.formatVolume(1_250_000_000) == "1.25B")
+        #expect(StocksFormatter.formatVolume(450_500) == "450.5K")
+
+        #expect(StockChartRange.oneDay.cycled(by: 1) == .oneWeek)
+        #expect(StockChartRange.oneDay.cycled(by: -1) == .all)
+        #expect(StockChartRange.all.cycled(by: 1) == .oneDay)
+
+        #expect(StocksLinks.yahooFinanceURL(for: "AAPL")?.absoluteString == "https://finance.yahoo.com/quote/AAPL")
+        #expect(StocksLinks.yahooFinanceURL(for: "^GSPC")?.absoluteString == "https://finance.yahoo.com/quote/%5EGSPC")
+        #expect(StocksLinks.appleStocksURL(for: "AAPL")?.absoluteString == "stocks://?symbol=AAPL")
+    }
+
+    @MainActor
+    @Test func stocksServiceHostFallbackAndDiskCache() async throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cmdbar-stocks-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let cacheURL = tempDir.appendingPathComponent("stocks-cache.json")
+
+        let payload = Data("""
+        {
+          "chart": {
+            "result": [
+              {
+                "meta": {
+                  "symbol": "MSFT",
+                  "shortName": "Microsoft",
+                  "currency": "USD",
+                  "exchangeName": "NMS",
+                  "regularMarketPrice": 420.00,
+                  "chartPreviousClose": 410.00
+                },
+                "timestamp": [1700000000, 1700000300],
+                "indicators": { "quote": [{ "close": [415.0, 420.0] }] }
+              }
+            ]
+          }
+        }
+        """.utf8)
+
+        let service = StocksService(cacheURL: cacheURL) { url in
+            if url.host == "query1.finance.yahoo.com" {
+                return (Data(), 503)
+            }
+            return (payload, 200)
+        }
+
+        await service.refreshWatchlist(symbols: ["MSFT"], force: true)
+        let quote = try #require(service.cachedQuote(for: "MSFT"))
+        #expect(quote.price == 420.0)
+        #expect(quote.displayName == "Microsoft")
+
+        // Reload from disk into a fresh StocksService without hitting network
+        let reloaded = StocksService(cacheURL: cacheURL) { _ in
+            throw StocksError.httpStatus(500)
+        }
+        let persisted = try #require(reloaded.cachedQuote(for: "MSFT"))
+        #expect(persisted.price == 420.0)
+        #expect(persisted.symbol == "MSFT")
+
+        // Removing a symbol clears both memory and disk cache
+        reloaded.removeCachedSymbol("MSFT")
+        #expect(reloaded.cachedQuote(for: "MSFT") == nil)
+        let afterRemoval = StocksService(cacheURL: cacheURL) { _ in
+            throw StocksError.httpStatus(500)
+        }
+        #expect(afterRemoval.cachedQuote(for: "MSFT") == nil)
+    }
+
+    @MainActor
+    @Test func stocksSettingsRoundTripAndLauncherNavigation() throws {
+        let srcSuite = "cmdbar.tests.stocks.src.\(UUID().uuidString)"
+        let dstSuite = "cmdbar.tests.stocks.dst.\(UUID().uuidString)"
+        let srcDefaults = try #require(UserDefaults(suiteName: srcSuite))
+        let dstDefaults = try #require(UserDefaults(suiteName: dstSuite))
+        defer {
+            srcDefaults.removePersistentDomain(forName: srcSuite)
+            dstDefaults.removePersistentDomain(forName: dstSuite)
+        }
+
+        let source = SettingsStore(defaults: srcDefaults)
+        #expect(source.isCommandEnabled(.stocks) == true)
+        #expect(source.stockWatchlist == StockWatchlistItem.defaultWatchlist)
+
+        let customWatchlist = [
+            StockWatchlistItem(symbol: "SAP.DE", name: "SAP SE"),
+            StockWatchlistItem(symbol: "AAPL", name: "Apple Inc.")
+        ]
+        source.stocksHotkey = HotkeyCombo(keyCode: 1, modifiers: 2048)
+        source.stockWatchlist = customWatchlist
+        source.setCommandEnabled(.stocks, false)
+
+        let exported = try source.exportSettingsData()
+        let dest = SettingsStore(defaults: dstDefaults)
+        try dest.importSettingsData(exported)
+
+        #expect(dest.stocksHotkey == HotkeyCombo(keyCode: 1, modifiers: 2048))
+        #expect(dest.stockWatchlist == customWatchlist)
+        #expect(dest.isCommandEnabled(.stocks) == false)
+
+        let clipStore = ClipboardStore(databasePath: ":memory:")
+        let clipMonitor = ClipboardMonitor(store: clipStore, settings: dest)
+        let stocksService = StocksService(cacheURL: nil) { _ in (Data(), 500) }
+        let vm = LauncherViewModel(
+            settings: dest,
+            apps: Apps(searchPaths: []),
+            clipboardStore: clipStore,
+            clipboardMonitor: clipMonitor,
+            stocksService: stocksService
+        )
+
+        #expect(!vm.results.contains(where: { $0.title == "Stocks" }))
+
+        dest.setCommandEnabled(.stocks, true)
+        vm.rebuildResults()
+        #expect(vm.results.contains(where: { $0.title == "Stocks" }))
+
+        vm.enterRootCommand(.stocks)
+        #expect(vm.activeRootCommand == .stocks)
+        #expect(vm.results.map(\.title) == ["SAP.DE", "AAPL"])
+
+        // Cmd+Enter is intentionally unbound in the Stocks list view
+        vm.executeSelected(copyOnly: true)
+        #expect(vm.isShowingStockDetail == false)
+
+        // Enter opens the in-panel Stock Detail view
+        vm.executeSelected(copyOnly: false)
+        #expect(vm.isShowingStockDetail == true)
+        #expect(vm.stockDetailSymbol == "SAP.DE")
+        #expect(vm.stockDetailRange == .oneDay)
+
+        // Tab / Shift+Tab cycles chart range
+        vm.cycleStockChartRange(by: 1)
+        #expect(vm.stockDetailRange == .oneWeek)
+        vm.cycleStockChartRange(by: -1)
+        #expect(vm.stockDetailRange == .oneDay)
+
+        // Esc returns from detail view to Stocks list, then to root
+        vm.navigateBack()
+        #expect(vm.isShowingStockDetail == false)
+        #expect(vm.activeRootCommand == .stocks)
+
+        vm.navigateBack()
+        #expect(vm.activeRootCommand == nil)
     }
 }

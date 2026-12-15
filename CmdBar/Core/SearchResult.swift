@@ -14,6 +14,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
     case reminders
     case safari
     case scripts
+    case stocks
     case system
     case timer
     case translator
@@ -41,6 +42,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .webSearch: return "Web Search"
         case .emoji: return "Emoji"
         case .scripts: return "Scripts"
+        case .stocks: return "Stocks"
         case .system: return "System"
         case .settings: return "Settings"
         }
@@ -64,6 +66,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .webSearch: return "Search the web in your default browser"
         case .emoji: return "Search and copy emojis"
         case .scripts: return "Run custom scripts and browse their output"
+        case .stocks: return "View watchlist quotes and search stock prices"
         case .system: return "Lock, sleep, audio devices, and macOS actions"
         case .settings: return "Configure shortcuts, permissions, and preferences"
         }
@@ -87,6 +90,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .webSearch: return "globe"
         case .emoji: return "face.smiling"
         case .scripts: return "terminal"
+        case .stocks: return "chart.line.uptrend.xyaxis"
         case .system: return "macbook"
         case .settings: return "gearshape"
         }
@@ -110,6 +114,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .webSearch: return "Search the web…"
         case .emoji: return "Search emojis…"
         case .scripts: return "Search scripts…"
+        case .stocks: return "Search stocks…"
         case .system: return "Search system commands…"
         case .settings: return "Search settings…"
         }
@@ -133,6 +138,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .webSearch: return ["web", "search", "google", "duckduckgo", "bing", "kagi", "browser", "internet"]
         case .emoji: return ["emoji", "emojis", "smiley", "emoticon", "reaction"]
         case .scripts: return ["scripts", "script", "commands", "custom", "extensions"]
+        case .stocks: return ["stocks", "stock", "shares", "share", "ticker", "quote", "quotes", "market", "etf", "crypto", "finance"]
         case .system: return ["system", "mac", "power", "audio", "volume", "media", "bluetooth", "dark", "lock", "sleep", "trash", "eject"]
         case .settings: return ["settings", "preferences", "config", "hotkey", "options"]
         }
@@ -157,6 +163,7 @@ enum ResultCategory: String, CaseIterable {
     case safari = "Safari"
     case emoji = "Emoji"
     case script = "Script"
+    case stock = "Stocks"
     case system = "System"
     case webSearch = "Web"
     case command = "Command"
@@ -194,6 +201,8 @@ enum SearchResultKind {
     case emoji(EmojiItem, String)
     case scriptSource(ScriptSource)
     case scriptItem(ScriptItem)
+    case stockWatchlist(symbol: String, name: String?, quote: StockQuote?)
+    case stockSearchMatch(StockSearchMatch)
     case systemSubcommand(SystemSubcommand)
     case audioDevice(AudioDevice, AudioDirection)
     case setVolume(Int)

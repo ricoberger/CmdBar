@@ -83,6 +83,21 @@ final class LauncherViewModel {
     let remindersManager: RemindersManager
     let translatorManager: TranslatorManager
     let dictationManager: DictationManager
+    let stocksService: StocksService
+
+    private(set) var stockDetailSymbol: String?
+    private(set) var stockDetailFallbackName: String?
+    var stockDetailRange: StockChartRange = .oneDay
+    private(set) var stockDetailChart: StockChartData?
+    private(set) var isLoadingStockDetail: Bool = false
+    private(set) var stockDetailError: String?
+    private(set) var stockSearchMatches: [StockSearchMatch] = []
+    private(set) var isSearchingStocks: Bool = false
+    private(set) var stockSearchError: String?
+    private var stockWatchlistTask: Task<Void, Never>?
+    private var stockSearchTask: Task<Void, Never>?
+    private var stockDetailTask: Task<Void, Never>?
+    private var lastStockSearchQuery: String = ""
 
     var dictationActiveLanguage: DictationLanguage = DictationLanguage(identifier: "en-US")
     private var dictationTask: Task<Void, Never>?
@@ -238,7 +253,8 @@ final class LauncherViewModel {
         notesManager: NotesManager = NotesManager(),
         remindersManager: RemindersManager = RemindersManager(),
         translatorManager: TranslatorManager = TranslatorManager(),
-        dictationManager: DictationManager = DictationManager()
+        dictationManager: DictationManager = DictationManager(),
+        stocksService: StocksService = StocksService()
     ) {
         self.settings = settings
         self.apps = apps
@@ -255,12 +271,21 @@ final class LauncherViewModel {
         self.remindersManager = remindersManager
         self.translatorManager = translatorManager
         self.dictationManager = dictationManager
+        self.stocksService = stocksService
         self.activeCalendarRange = settings.calendarRange
         self.activeRemindersFilter = settings.remindersFilter
         self.translatorTargetLanguage = TranslatorLanguage(identifier: settings.translatorDefaultTargetLanguage)
         self.dictationActiveLanguage = DictationLanguage(identifier: settings.dictationDefaultLanguage)
         self.currencyRateStore.onRatesUpdated = { [weak self] in
             self?.rebuildResults()
+        }
+        self.stocksService.onQuotesUpdated = { [weak self] in
+            guard let self, self.activeRootCommand == .stocks else { return }
+            let prevIndex = self.selectedIndex
+            self.rebuildResults()
+            if !self.results.isEmpty {
+                self.selectedIndex = min(prevIndex, self.results.count - 1)
+            }
         }
         rebuildResults()
     }
@@ -277,6 +302,15 @@ final class LauncherViewModel {
             || isCreatingNote
             || isCreatingReminder
             || isShowingScriptForm
+            || isShowingStockDetail
+    }
+
+    var isShowingStockDetail: Bool {
+        stockDetailSymbol != nil
+    }
+
+    var isAppleStocksInstalled: Bool {
+        StocksLinks.isAppleStocksInstalled
     }
 
     var isSearchInputDisabled: Bool {
@@ -288,6 +322,7 @@ final class LauncherViewModel {
             || isCreatingNote
             || isCreatingReminder
             || isShowingScriptForm
+            || isShowingStockDetail
     }
 
     var uninstallSelectedCount: Int {
@@ -313,6 +348,9 @@ final class LauncherViewModel {
         }
         if isShowingScriptForm {
             return scriptForm?.title ?? "New \(activeScriptSource?.title ?? "Item")"
+        }
+        if let symbol = stockDetailSymbol {
+            return "Stocks: \(symbol)"
         }
         if let sub = activeGeneratorSubcommand {
             return sub.title
@@ -356,6 +394,17 @@ final class LauncherViewModel {
                 }
             }
             hints.append(FooterShortcutHint(key: "⎋", label: "Cancel"))
+            return hints
+        }
+
+        if isShowingStockDetail {
+            hints.append(FooterShortcutHint(key: "↩", label: "Yahoo Finance"))
+            if isAppleStocksInstalled {
+                hints.append(FooterShortcutHint(key: "⌘↩", label: "Apple Stocks"))
+            }
+            hints.append(FooterShortcutHint(key: "⇥", label: "Range"))
+            hints.append(FooterShortcutHint(key: "⌘R", label: "Refresh"))
+            hints.append(FooterShortcutHint(key: "⎋", label: "Back"))
             return hints
         }
 
@@ -501,6 +550,8 @@ final class LauncherViewModel {
             case .activeTimer(let timer):
                 hints.append(FooterShortcutHint(key: "↩", label: timer.isPaused ? "Resume" : "Pause"))
                 hints.append(FooterShortcutHint(key: "⌘⌫", label: "Cancel"))
+            case .stockWatchlist, .stockSearchMatch:
+                hints.append(FooterShortcutHint(key: "↩", label: "Details"))
             }
         }
 
@@ -509,6 +560,10 @@ final class LauncherViewModel {
             if scriptForm != nil {
                 hints.append(FooterShortcutHint(key: "⌘N", label: "New"))
             }
+        }
+
+        if activeRootCommand == .stocks && !isShowingStockDetail {
+            hints.append(FooterShortcutHint(key: "⌘R", label: "Refresh"))
         }
 
         if activeRootCommand == .menuBar {
@@ -546,6 +601,9 @@ final class LauncherViewModel {
         }
         if isShowingScriptForm {
             return scriptForm?.title ?? "New \(activeScriptSource?.title ?? "Item")"
+        }
+        if let symbol = stockDetailSymbol {
+            return stockDetailChart?.quote.displayName ?? stockDetailFallbackName ?? symbol
         }
         if let sub = activeGeneratorSubcommand {
             switch sub {
@@ -591,6 +649,7 @@ final class LauncherViewModel {
     ) {
         cancelActiveScriptRun()
         clearUninstallState()
+        clearStocksState()
         let effectiveRoot: RootCommand? = {
             guard let initialRootCommand,
                   initialRootCommand != .settings,
@@ -678,6 +737,8 @@ final class LauncherViewModel {
             files.refreshIfStale()
         } else if self.activeRootCommand == .scripts {
             scripts.refresh()
+        } else if self.activeRootCommand == .stocks {
+            loadStocksWatchlist(force: false)
         } else if self.activeRootCommand == .translator {
             enterTranslator()
         } else if self.activeRootCommand == .dictation {
@@ -696,6 +757,7 @@ final class LauncherViewModel {
 
         cancelActiveScriptRun()
         clearUninstallState()
+        clearStocksState()
         activeRootCommand = command
         windowSwitcherOnly = false
         activeGeneratorSubcommand = nil
@@ -745,6 +807,8 @@ final class LauncherViewModel {
             files.refreshIfStale()
         } else if command == .scripts {
             scripts.refresh()
+        } else if command == .stocks {
+            loadStocksWatchlist(force: false)
         } else if command == .translator {
             enterTranslator()
         } else if command == .dictation {
@@ -1520,6 +1584,17 @@ final class LauncherViewModel {
         emptyStateActionTitle = nil
         emptyStateAction = nil
 
+        if isShowingStockDetail {
+            stockDetailTask?.cancel()
+            stockDetailTask = nil
+            stockDetailSymbol = nil
+            stockDetailFallbackName = nil
+            stockDetailChart = nil
+            stockDetailError = nil
+            isLoadingStockDetail = false
+            return
+        }
+
         if isCreatingCalendarEvent {
             isCreatingCalendarEvent = false
             newEventErrorMessage = nil
@@ -1673,6 +1748,8 @@ final class LauncherViewModel {
             clearTranslatorState()
         } else if activeRootCommand == .dictation {
             clearDictationState()
+        } else if activeRootCommand == .stocks {
+            clearStocksState()
         }
         activeRootCommand = nil
         windowSwitcherOnly = false
@@ -1690,6 +1767,7 @@ final class LauncherViewModel {
         clearUninstallState()
         clearTranslatorState()
         clearDictationState()
+        clearStocksState()
         activeGeneratorSubcommand = nil
         activeSafariSubcommand = nil
         activeSystemAudioDirection = nil
@@ -1798,6 +1876,14 @@ final class LauncherViewModel {
     }
 
     func regenerateValue() {
+        if isShowingStockDetail {
+            refreshStockDetail()
+            return
+        }
+        if activeRootCommand == .stocks {
+            loadStocksWatchlist(force: true)
+            return
+        }
         if activeScriptSource != nil {
             refreshActiveScript()
             return
@@ -2080,6 +2166,14 @@ final class LauncherViewModel {
             let target = previousApp
             onDismiss?()
             clipboardMonitor.pasteIntoPreviousApp(previousApp: target, autoPaste: shouldPaste)
+
+        case .stockWatchlist(let symbol, let name, let quote):
+            guard !copyOnly else { return }
+            openStockDetail(symbol: symbol, fallbackName: quote?.displayName ?? name)
+
+        case .stockSearchMatch(let match):
+            guard !copyOnly else { return }
+            openStockDetail(symbol: match.symbol, fallbackName: match.name)
 
         case .scriptSource(let source):
             enterScriptSource(source)
@@ -2512,6 +2606,8 @@ final class LauncherViewModel {
             return buildEmojiResults(query: trimmed)
         case .scripts:
             return buildScriptsResults(query: trimmed)
+        case .stocks:
+            return buildStocksResults(query: trimmed)
         case .system:
             return buildSystemResults(query: trimmed)
         case .webSearch:
@@ -3971,5 +4067,279 @@ final class LauncherViewModel {
         dictationTask = nil
         dictationManager.onMaxDurationReached = nil
         dictationManager.cancel()
+    }
+
+    // MARK: - Stocks
+
+    private func clearStocksState() {
+        stockWatchlistTask?.cancel()
+        stockWatchlistTask = nil
+        stockSearchTask?.cancel()
+        stockSearchTask = nil
+        stockDetailTask?.cancel()
+        stockDetailTask = nil
+        stockDetailSymbol = nil
+        stockDetailFallbackName = nil
+        stockDetailRange = .oneDay
+        stockDetailChart = nil
+        isLoadingStockDetail = false
+        stockDetailError = nil
+        stockSearchMatches = []
+        isSearchingStocks = false
+        stockSearchError = nil
+        lastStockSearchQuery = ""
+    }
+
+    func loadStocksWatchlist(force: Bool = false) {
+        stockWatchlistTask?.cancel()
+        let symbols = settings.stockWatchlist.map(\.symbol)
+        guard !symbols.isEmpty else { return }
+        stockWatchlistTask = Task { [weak self] in
+            guard let self else { return }
+            await self.stocksService.refreshWatchlist(symbols: symbols, force: force)
+            guard !Task.isCancelled, self.activeRootCommand == .stocks else { return }
+            let prevIndex = self.selectedIndex
+            self.rebuildResults()
+            if !self.results.isEmpty {
+                self.selectedIndex = min(prevIndex, self.results.count - 1)
+            }
+        }
+    }
+
+    private func scheduleStockSearch(for trimmed: String) {
+        if trimmed.isEmpty {
+            stockSearchTask?.cancel()
+            stockSearchTask = nil
+            lastStockSearchQuery = ""
+            stockSearchMatches = []
+            isSearchingStocks = false
+            stockSearchError = nil
+            return
+        }
+
+        guard trimmed != lastStockSearchQuery else { return }
+        lastStockSearchQuery = trimmed
+        stockSearchTask?.cancel()
+        isSearchingStocks = true
+        stockSearchError = nil
+
+        stockSearchTask = Task { [weak self] in
+            do {
+                try await Task.sleep(for: .milliseconds(300))
+            } catch {
+                return
+            }
+            guard let self, !Task.isCancelled, self.activeRootCommand == .stocks else { return }
+            do {
+                let matches = try await self.stocksService.searchSymbols(query: trimmed)
+                guard !Task.isCancelled, self.lastStockSearchQuery == trimmed else { return }
+                self.stockSearchMatches = matches
+                self.isSearchingStocks = false
+                self.stockSearchError = nil
+                let prevIndex = self.selectedIndex
+                self.rebuildResults()
+                if !self.results.isEmpty {
+                    self.selectedIndex = min(prevIndex, self.results.count - 1)
+                }
+            } catch {
+                guard !Task.isCancelled, self.lastStockSearchQuery == trimmed else { return }
+                self.stockSearchMatches = []
+                self.isSearchingStocks = false
+                self.stockSearchError = error.localizedDescription
+                self.rebuildResults()
+            }
+        }
+    }
+
+    private func buildStocksResults(query trimmed: String) -> [SearchResult] {
+        scheduleStockSearch(for: trimmed)
+
+        let watchlist = settings.stockWatchlist
+        var output: [SearchResult] = []
+        var includedSymbols = Set<String>()
+
+        if trimmed.isEmpty {
+            for (index, item) in watchlist.enumerated() {
+                let symbol = item.symbol.uppercased()
+                includedSymbols.insert(symbol)
+                let quote = stocksService.cachedQuote(for: symbol)
+                output.append(makeWatchlistStockResult(item: item, quote: quote, score: 1000 - index))
+            }
+            if output.isEmpty {
+                emptyStateMessage = "Your watchlist is empty. Add stocks in Settings → Stocks, or type to search any ticker."
+            } else {
+                emptyStateMessage = nil
+            }
+            return output
+        }
+
+        // Filter watchlist locally first
+        var matchedWatchlist: [(item: StockWatchlistItem, quote: StockQuote?, score: Int)] = []
+        for item in watchlist {
+            let symbol = item.symbol.uppercased()
+            let quote = stocksService.cachedQuote(for: symbol)
+            let displayName = quote?.displayName ?? item.name ?? symbol
+            let symScore = FuzzyMatcher.score(query: trimmed, candidate: symbol) ?? 0
+            let nameScore = FuzzyMatcher.score(query: trimmed, candidate: displayName) ?? 0
+            let best = max(symScore + 40, nameScore)
+            if symScore > 0 || nameScore > 0 {
+                matchedWatchlist.append((item, quote, best))
+            }
+        }
+        matchedWatchlist.sort { $0.score > $1.score }
+
+        for entry in matchedWatchlist {
+            let symbol = entry.item.symbol.uppercased()
+            includedSymbols.insert(symbol)
+            output.append(makeWatchlistStockResult(item: entry.item, quote: entry.quote, score: entry.score + 500))
+        }
+
+        // Append Yahoo search results not already in matched watchlist
+        for (index, match) in stockSearchMatches.enumerated() {
+            let symbol = match.symbol.uppercased()
+            guard !includedSymbols.contains(symbol) else { continue }
+            includedSymbols.insert(symbol)
+            output.append(
+                SearchResult(
+                    id: "stock-search-\(symbol)",
+                    title: symbol,
+                    subtitle: match.subtitle,
+                    category: .stock,
+                    symbolName: "chart.line.uptrend.xyaxis",
+                    symbolColor: nil,
+                    badge: nil,
+                    appIcon: nil,
+                    kind: .stockSearchMatch(match),
+                    score: 300 - index
+                )
+            )
+        }
+
+        if output.isEmpty {
+            if isSearchingStocks {
+                emptyStateMessage = "Searching Yahoo Finance…"
+            } else if let err = stockSearchError {
+                emptyStateMessage = err
+            } else {
+                emptyStateMessage = "No matching stocks for \"\(trimmed)\"."
+            }
+        } else {
+            emptyStateMessage = nil
+        }
+
+        return output
+    }
+
+    private func makeWatchlistStockResult(
+        item: StockWatchlistItem,
+        quote: StockQuote?,
+        score: Int
+    ) -> SearchResult {
+        let symbol = item.symbol.uppercased()
+        let subtitle: String
+        let color: ScriptIconColor?
+        let badge: String?
+        if let quote {
+            var parts = [quote.displayName]
+            if let exchange = quote.exchangeName, !exchange.isEmpty {
+                parts.append(exchange)
+            }
+            subtitle = parts.joined(separator: " · ")
+            color = quote.isPositive ? .green : .red
+            badge = quote.formattedBadge
+        } else {
+            subtitle = item.name ?? (stocksService.isRefreshingWatchlist ? "Loading…" : symbol)
+            color = nil
+            badge = stocksService.isRefreshingWatchlist ? "…" : nil
+        }
+
+        return SearchResult(
+            id: "stock-watchlist-\(symbol)",
+            title: symbol,
+            subtitle: subtitle,
+            category: .stock,
+            symbolName: "chart.line.uptrend.xyaxis",
+            symbolColor: color,
+            badge: badge,
+            appIcon: nil,
+            kind: .stockWatchlist(symbol: symbol, name: item.name, quote: quote),
+            score: score
+        )
+    }
+
+    func openStockDetail(symbol: String, fallbackName: String?) {
+        let normalized = symbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard !normalized.isEmpty else { return }
+        stockDetailSymbol = normalized
+        stockDetailFallbackName = fallbackName
+        stockDetailRange = .oneDay
+        stockDetailChart = stocksService.cachedChart(for: normalized, range: .oneDay)
+        stockDetailError = nil
+        statusMessage = nil
+        loadStockDetailChart(force: false)
+    }
+
+    func selectStockChartRange(_ range: StockChartRange) {
+        guard isShowingStockDetail, stockDetailRange != range else { return }
+        stockDetailRange = range
+        if let symbol = stockDetailSymbol {
+            stockDetailChart = stocksService.cachedChart(for: symbol, range: range) ?? stockDetailChart
+        }
+        loadStockDetailChart(force: false)
+    }
+
+    func cycleStockChartRange(by delta: Int) {
+        selectStockChartRange(stockDetailRange.cycled(by: delta))
+    }
+
+    func refreshStockDetail() {
+        guard isShowingStockDetail else { return }
+        loadStockDetailChart(force: true)
+    }
+
+    private func loadStockDetailChart(force: Bool) {
+        guard let symbol = stockDetailSymbol else { return }
+        let range = stockDetailRange
+        let isWatchlistSymbol = settings.stockWatchlist.contains {
+            $0.symbol.caseInsensitiveCompare(symbol) == .orderedSame
+        }
+        stockDetailTask?.cancel()
+        isLoadingStockDetail = true
+        stockDetailError = nil
+
+        stockDetailTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let data = try await self.stocksService.fetchChart(
+                    symbol: symbol,
+                    range: range,
+                    force: force,
+                    persistQuote: isWatchlistSymbol
+                )
+                guard !Task.isCancelled, self.stockDetailSymbol == symbol, self.stockDetailRange == range else { return }
+                self.stockDetailChart = data
+                self.isLoadingStockDetail = false
+                self.stockDetailError = nil
+            } catch {
+                guard !Task.isCancelled, self.stockDetailSymbol == symbol, self.stockDetailRange == range else { return }
+                self.isLoadingStockDetail = false
+                self.stockDetailError = error.localizedDescription
+            }
+        }
+    }
+
+    func openStockDetailInYahooFinance() {
+        guard let symbol = stockDetailSymbol,
+              let url = StocksLinks.yahooFinanceURL(for: symbol) else { return }
+        onDismiss?()
+        NSWorkspace.shared.open(url)
+    }
+
+    func openStockDetailInAppleStocks() {
+        guard isAppleStocksInstalled,
+              let symbol = stockDetailSymbol,
+              let url = StocksLinks.appleStocksURL(for: symbol) else { return }
+        onDismiss?()
+        NSWorkspace.shared.open(url)
     }
 }

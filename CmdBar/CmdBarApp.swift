@@ -32,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private let remindersManager = RemindersManager()
     private let translatorManager = TranslatorManager()
     private let dictationManager = DictationManager()
+    private let stocksService = StocksService()
     private let settingsRouter = SettingsRouter()
     private let emojiCatalog = EmojiCatalog()
     private var apps: Apps!
@@ -64,6 +65,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         static let openTranslator: UInt32 = 19
         static let openMenuBar: UInt32 = 20
         static let openDictation: UInt32 = 21
+        static let openStocks: UInt32 = 22
         static let windowLayoutBase: UInt32 = 100
         static let scriptSourceBase: UInt32 = 200
         static let systemActionBase: UInt32 = 300
@@ -99,7 +101,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             notesManager: notesManager,
             remindersManager: remindersManager,
             translatorManager: translatorManager,
-            dictationManager: dictationManager
+            dictationManager: dictationManager,
+            stocksService: stocksService
         )
         viewModel.onDismiss = { [weak self] in
             self?.hideLauncher()
@@ -329,6 +332,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         if settings.isCommandEnabled(.translator), let translatorHotkey = settings.translatorHotkey {
             hotkeyManager.register(id: HotkeyID.openTranslator, hotkey: translatorHotkey) { [weak self] in
                 self?.toggleLauncher(rootCommand: .translator)
+            }
+        }
+
+        if settings.isCommandEnabled(.stocks), let stocksHotkey = settings.stocksHotkey {
+            hotkeyManager.register(id: HotkeyID.openStocks, hotkey: stocksHotkey) { [weak self] in
+                self?.toggleLauncher(rootCommand: .stocks)
             }
         }
 
@@ -637,6 +646,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 }
             }
 
+            // Stock detail view handles Esc, Return (Yahoo Finance), Cmd+Return (Apple Stocks),
+            // Tab/Shift+Tab (cycle chart range), Cmd+R (refresh), and Cmd+,.
+            if self.viewModel.isShowingStockDetail {
+                switch Int(event.keyCode) {
+                case kVK_Escape:
+                    self.viewModel.navigateBack()
+                    return nil
+                case kVK_Return, kVK_ANSI_KeypadEnter:
+                    if mods == .command {
+                        self.viewModel.openStockDetailInAppleStocks()
+                    } else if mods.isEmpty {
+                        self.viewModel.openStockDetailInYahooFinance()
+                    }
+                    return nil
+                case kVK_Tab where mods.isEmpty || mods == .shift:
+                    self.viewModel.cycleStockChartRange(by: mods == .shift ? -1 : 1)
+                    return nil
+                case kVK_ANSI_R where mods == .command:
+                    self.viewModel.refreshStockDetail()
+                    return nil
+                case kVK_ANSI_Comma where mods == .command:
+                    self.hideLauncher()
+                    self.openSettings(section: .stocks)
+                    return nil
+                default:
+                    return nil
+                }
+            }
+
             // When creating a new calendar event, note, reminder, or script form, let text fields & pickers
             // handle normal typing/arrows/Return, while intercepting Esc and Cmd+Return.
             if self.viewModel.isCreatingCalendarEvent
@@ -836,7 +874,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 clipboardStore: clipboardStore,
                 updateCheckService: updateCheckService,
                 translatorManager: translatorManager,
-                dictationManager: dictationManager
+                dictationManager: dictationManager,
+                stocksService: stocksService
             )
         )
         self.settingsWindow = window
