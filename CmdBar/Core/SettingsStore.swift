@@ -2,7 +2,7 @@ import Carbon.HIToolbox
 import Foundation
 import Observation
 
-nonisolated struct HotkeyCombo: Equatable, Codable, Sendable {
+nonisolated struct HotkeyCombo: Equatable, Hashable, Codable, Sendable {
     var keyCode: UInt32
     var modifiers: UInt32 // Carbon modifier flags (cmdKey, optionKey, controlKey, shiftKey)
 
@@ -183,7 +183,7 @@ nonisolated struct SettingsSnapshot: Codable, Equatable, Sendable {
     var timerHotkey: HotkeyCombo?
     var translatorHotkey: HotkeyCombo?
     var dictationHotkey: HotkeyCombo?
-    var webSearchHotkey: HotkeyCombo?
+    var quicklinksHotkey: HotkeyCombo?
     var emojiHotkey: HotkeyCombo?
     var filesHotkey: HotkeyCombo?
     var scriptsHotkey: HotkeyCombo?
@@ -211,8 +211,7 @@ nonisolated struct SettingsSnapshot: Codable, Equatable, Sendable {
     var emojiSkinTone: EmojiSkinTone?
     var autoPasteOnSelect: Bool?
     var displayPreference: DisplayPreference?
-    var webSearchEngine: WebSearchEngine?
-    var webSearchCustomURLTemplate: String?
+    var quicklinks: [Quicklink]?
     var calendarRange: CalendarRange?
     var remindersFilter: ReminderFilter?
     var translatorDefaultTargetLanguage: String?
@@ -353,16 +352,15 @@ final class SettingsStore {
         didSet { defaults.set(dictationMuteAudioWhileRecording, forKey: Keys.dictationMuteAudioWhileRecording) }
     }
 
-    var webSearchHotkey: HotkeyCombo? {
-        didSet { saveOptionalCodable(webSearchHotkey, forKey: Keys.webSearchHotkey); onHotkeysChanged?() }
+    var quicklinksHotkey: HotkeyCombo? {
+        didSet { saveOptionalCodable(quicklinksHotkey, forKey: Keys.quicklinksHotkey); onHotkeysChanged?() }
     }
 
-    var webSearchEngine: WebSearchEngine {
-        didSet { defaults.set(webSearchEngine.rawValue, forKey: Keys.webSearchEngine) }
-    }
-
-    var webSearchCustomURLTemplate: String {
-        didSet { defaults.set(webSearchCustomURLTemplate, forKey: Keys.webSearchCustomURLTemplate) }
+    var quicklinks: [Quicklink] {
+        didSet {
+            saveCodable(quicklinks, forKey: Keys.quicklinks)
+            onHotkeysChanged?()
+        }
     }
 
     var disabledRootCommands: Set<String> {
@@ -595,9 +593,8 @@ final class SettingsStore {
         static let dictationDefaultLanguage = "cmdbar.dictationDefaultLanguage"
         static let dictationQuickSwitchLanguages = "cmdbar.dictationQuickSwitchLanguages"
         static let dictationMuteAudioWhileRecording = "cmdbar.dictationMuteAudioWhileRecording"
-        static let webSearchHotkey = "cmdbar.webSearchHotkey"
-        static let webSearchEngine = "cmdbar.webSearchEngine"
-        static let webSearchCustomURLTemplate = "cmdbar.webSearchCustomURLTemplate"
+        static let quicklinksHotkey = "cmdbar.quicklinksHotkey"
+        static let quicklinks = "cmdbar.quicklinks"
         static let disabledRootCommands = "cmdbar.disabledRootCommands"
         static let emojiHotkey = "cmdbar.emojiHotkey"
         static let emojiSkinTone = "cmdbar.emojiSkinTone"
@@ -694,9 +691,8 @@ final class SettingsStore {
         } else {
             self.dictationMuteAudioWhileRecording = true
         }
-        self.webSearchHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.webSearchHotkey)
-        self.webSearchEngine = defaults.string(forKey: Keys.webSearchEngine).flatMap(WebSearchEngine.init(rawValue:)) ?? .google
-        self.webSearchCustomURLTemplate = defaults.string(forKey: Keys.webSearchCustomURLTemplate) ?? ""
+        self.quicklinksHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.quicklinksHotkey)
+        self.quicklinks = Self.loadCodable([Quicklink].self, from: defaults, forKey: Keys.quicklinks) ?? Quicklinks.defaultQuicklinks
         self.disabledRootCommands = Set(defaults.stringArray(forKey: Keys.disabledRootCommands) ?? [])
         self.emojiHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.emojiHotkey)
         self.emojiSkinTone = defaults.string(forKey: Keys.emojiSkinTone).flatMap(EmojiSkinTone.init(rawValue:)) ?? .none
@@ -801,7 +797,7 @@ final class SettingsStore {
             timerHotkey: timerHotkey,
             translatorHotkey: translatorHotkey,
             dictationHotkey: dictationHotkey,
-            webSearchHotkey: webSearchHotkey,
+            quicklinksHotkey: quicklinksHotkey,
             emojiHotkey: emojiHotkey,
             filesHotkey: filesHotkey,
             scriptsHotkey: scriptsHotkey,
@@ -825,8 +821,7 @@ final class SettingsStore {
             emojiSkinTone: emojiSkinTone,
             autoPasteOnSelect: autoPasteOnSelect,
             displayPreference: displayPreference,
-            webSearchEngine: webSearchEngine,
-            webSearchCustomURLTemplate: webSearchCustomURLTemplate,
+            quicklinks: quicklinks,
             calendarRange: calendarRange,
             remindersFilter: remindersFilter,
             translatorDefaultTargetLanguage: translatorDefaultTargetLanguage,
@@ -871,7 +866,7 @@ final class SettingsStore {
         timerHotkey = snapshot.timerHotkey
         translatorHotkey = snapshot.translatorHotkey
         dictationHotkey = snapshot.dictationHotkey
-        webSearchHotkey = snapshot.webSearchHotkey
+        quicklinksHotkey = snapshot.quicklinksHotkey
         emojiHotkey = snapshot.emojiHotkey
         filesHotkey = snapshot.filesHotkey
         scriptsHotkey = snapshot.scriptsHotkey
@@ -913,8 +908,7 @@ final class SettingsStore {
         if let v = snapshot.emojiSkinTone { emojiSkinTone = v }
         if let v = snapshot.autoPasteOnSelect { autoPasteOnSelect = v }
         if let v = snapshot.displayPreference { displayPreference = v }
-        if let v = snapshot.webSearchEngine { webSearchEngine = v }
-        if let v = snapshot.webSearchCustomURLTemplate { webSearchCustomURLTemplate = v }
+        if let v = snapshot.quicklinks { quicklinks = v }
         if let v = snapshot.calendarRange { calendarRange = v }
         if let v = snapshot.remindersFilter { remindersFilter = v }
         if let v = snapshot.translatorDefaultTargetLanguage, !v.isEmpty {

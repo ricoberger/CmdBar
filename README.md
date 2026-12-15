@@ -81,11 +81,13 @@ dependencies.
   cycle configured Quick Switch languages, `⌘S` to swap languages, `↩` to
   copy/auto-paste (`⌘↩` copy only, `⇧↩` newline), and an optional direct toggle
   shortcut in **Settings → Translator**
-- **Web Search**: Quick web search in your default browser with configurable
-  search engine (**Google**, **DuckDuckGo**, **Bing**, **Yahoo**, **Ecosia**,
-  **Kagi**, or **Custom** `{query}` URL template), automatic root-search
-  fallback when no local results match, `⌘↩` Copy URL, and an optional direct
-  toggle shortcut in **Settings → Web Search**
+- **Quicklinks**: Unlimited static and parameterized URL, app deep-link
+  (`obsidian://`, `slack://`, `vscode://`), and local file/folder
+  (`~/Projects`) shortcuts with single named `{name}` placeholders (`gh
+  {query}`, `jira {ticket}`), inline `<alias> <arg>` root-search triggers,
+  fuzzy title/alias search, ordered root-search fallbacks (defaulting to
+  **Google** and **GitHub**), `↩` Open / `⌘↩` Copy URL or Reveal in Finder,
+  per-Quicklink global shortcuts, and presets in **Settings → Quicklinks**
 - **Emoji**: Fuzzy search across 1,800+ standard Unicode emojis by name,
   category, keywords, or `:shortcode:`, with recently used emojis pinned at the
   top, configurable default skin tone, auto-paste support (`↩` / `⌘↩`), and an

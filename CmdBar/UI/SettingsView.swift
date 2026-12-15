@@ -16,6 +16,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     case generator
     case menuBar
     case notes
+    case quicklinks
     case reminders
     case safari
     case scripts
@@ -23,7 +24,6 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     case system
     case timer
     case translator
-    case webSearch
     case windows
 
     var id: String { rawValue }
@@ -44,7 +44,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .safari: return "Safari"
         case .timer: return "Timer"
         case .translator: return "Translator"
-        case .webSearch: return "Web Search"
+        case .quicklinks: return "Quicklinks"
         case .emoji: return "Emoji"
         case .scripts: return "Scripts"
         case .stocks: return "Stocks"
@@ -68,7 +68,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .safari: return "safari"
         case .timer: return "timer"
         case .translator: return "translate"
-        case .webSearch: return "globe"
+        case .quicklinks: return "link"
         case .emoji: return "face.smiling"
         case .scripts: return "terminal"
         case .stocks: return "chart.line.uptrend.xyaxis"
@@ -92,7 +92,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .safari: return ["safari", "tabs", "bookmarks", "reading list", "browser", "shortcut", "hotkey"]
         case .timer: return ["timer", "countdown", "alarm", "clock", "presets", "menu bar", "shortcut", "hotkey"]
         case .translator: return ["translate", "translator", "translation", "language", "languages", "pack", "packs", "download", "shortcut", "hotkey"]
-        case .webSearch: return ["web", "search", "google", "duckduckgo", "bing", "yahoo", "ecosia", "kagi", "engine", "custom", "url", "shortcut", "hotkey"]
+        case .quicklinks: return ["quicklinks", "quicklink", "links", "link", "web", "search", "google", "duckduckgo", "bing", "kagi", "github", "custom", "url", "folder", "alias", "fallback", "shortcut", "hotkey"]
         case .emoji: return ["emoji", "emojis", "smiley", "skin", "tone", "recent", "shortcut", "hotkey"]
         case .scripts: return ["scripts", "script", "commands", "custom", "extensions", "folder", "directory", "shortcut", "hotkey"]
         case .stocks: return ["stocks", "stock", "shares", "share", "ticker", "quote", "quotes", "watchlist", "market", "etf", "crypto", "yahoo", "shortcut", "hotkey"]
@@ -123,6 +123,7 @@ struct SettingsView: View {
     @State private var stockSearchQuery: String = ""
     @State private var stockSearchMatches: [StockSearchMatch] = []
     @State private var isSearchingStockWatchlist: Bool = false
+    @State private var editingQuicklinkSheet: QuicklinkSheetMode?
     @State private var stockSearchError: String?
     @State private var stockSearchTask: Task<Void, Never>?
     @State private var translationDownloadConfig: TranslationSession.Configuration?
@@ -230,8 +231,8 @@ struct SettingsView: View {
             stocksPane
         case .system:
             systemPane
-        case .webSearch:
-            webSearchPane
+        case .quicklinks:
+            quicklinksPane
         }
     }
 
@@ -1096,29 +1097,138 @@ struct SettingsView: View {
         )
     }
 
-    private var webSearchPane: some View {
-        commandSettingsForm(.webSearch) {
+    private var quicklinksPane: some View {
+        commandSettingsForm(.quicklinks) {
             Section {
-                LabeledContent("Toggle Web Search") {
-                    OptionalHotkeyRecorderView(hotkey: $settings.webSearchHotkey)
+                LabeledContent("Toggle Quicklinks") {
+                    OptionalHotkeyRecorderView(hotkey: $settings.quicklinksHotkey)
                 }
+            }
 
-                Picker("Search Engine", selection: $settings.webSearchEngine) {
-                    ForEach(WebSearchEngine.allCases) { engine in
-                        Text(engine.title).tag(engine)
+            Section("Quicklinks") {
+                if settings.quicklinks.isEmpty {
+                    Text("No quicklinks configured.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(Array(settings.quicklinks.enumerated()), id: \.element.id) { index, link in
+                        HStack(spacing: 8) {
+                            Image(systemName: link.resolvedSymbolName)
+                                .foregroundStyle(.secondary)
+                                .frame(width: 16)
+
+                            Text(link.title)
+                                .lineLimit(1)
+
+                            if !link.normalizedAlias.isEmpty {
+                                Text(link.normalizedAlias)
+                                    .font(.caption.monospaced())
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1)
+                                    .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 4))
+                            }
+
+                            if link.effectiveIsFallback {
+                                Text("Fallback")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1)
+                                    .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 4))
+                            }
+
+                            Text(link.target)
+                                .font(.caption)
+                                .foregroundStyle(.tertiary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+
+                            Spacer(minLength: 8)
+
+                            if settings.quicklinks.count > 1 {
+                                Button {
+                                    moveQuicklink(at: index, offset: -1)
+                                } label: {
+                                    Image(systemName: "chevron.up")
+                                        .foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(index == 0)
+                                .help("Move up")
+
+                                Button {
+                                    moveQuicklink(at: index, offset: 1)
+                                } label: {
+                                    Image(systemName: "chevron.down")
+                                        .foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(index == settings.quicklinks.count - 1)
+                                .help("Move down")
+                            }
+
+                            Button {
+                                editingQuicklinkSheet = .edit(link)
+                            } label: {
+                                Image(systemName: "pencil")
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                            .help("Edit quicklink")
+
+                            Button {
+                                settings.quicklinks.removeAll { $0.id == link.id }
+                            } label: {
+                                Image(systemName: "minus.circle")
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                            .help("Remove quicklink")
+                        }
                     }
                 }
 
-                if settings.webSearchEngine == .custom {
-                    TextField(
-                        "URL Template",
-                        text: $settings.webSearchCustomURLTemplate,
-                        prompt: Text("https://example.com/search?q={query}")
-                    )
+                HStack(spacing: 8) {
+                    Button("Add Quicklink…") {
+                        editingQuicklinkSheet = .create
+                    }
+
+                    Menu("Add Preset…") {
+                        ForEach(Quicklinks.presets) { preset in
+                            Button("\(preset.title) (\(preset.alias))") {
+                                settings.quicklinks.append(preset.makeQuicklink())
+                            }
+                        }
+                    }
+                    .fixedSize()
+
+                    Spacer()
+
+                    if settings.quicklinks != Quicklinks.defaultQuicklinks {
+                        Button("Reset") {
+                            settings.quicklinks = Quicklinks.defaultQuicklinks
+                        }
+                    }
                 }
             }
         }
-        .navigationTitle("Web Search")
+        .navigationTitle("Quicklinks")
+        .sheet(item: $editingQuicklinkSheet) { mode in
+            QuicklinkEditorSheet(mode: mode) { saved in
+                if let idx = settings.quicklinks.firstIndex(where: { $0.id == saved.id }) {
+                    settings.quicklinks[idx] = saved
+                } else {
+                    settings.quicklinks.append(saved)
+                }
+            }
+        }
+    }
+
+    private func moveQuicklink(at index: Int, offset: Int) {
+        let target = index + offset
+        guard settings.quicklinks.indices.contains(index),
+              settings.quicklinks.indices.contains(target) else { return }
+        settings.quicklinks.swapAt(index, target)
     }
 
     private var timerPane: some View {
@@ -1758,5 +1868,148 @@ struct SettingsView: View {
 
     private func refreshSample() {
         sampleString = Generator.generateString(options: settings.generatorOptions)
+    }
+}
+
+private enum QuicklinkSheetMode: Identifiable {
+    case create
+    case edit(Quicklink)
+
+    var id: String {
+        switch self {
+        case .create: return "create"
+        case .edit(let link): return link.id.uuidString
+        }
+    }
+}
+
+private struct QuicklinkEditorSheet: View {
+    let mode: QuicklinkSheetMode
+    let onSave: (Quicklink) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var title: String
+    @State private var target: String
+    @State private var alias: String
+    @State private var symbolName: String
+    @State private var isFallback: Bool
+    @State private var hotkey: HotkeyCombo?
+
+    init(mode: QuicklinkSheetMode, onSave: @escaping (Quicklink) -> Void) {
+        self.mode = mode
+        self.onSave = onSave
+        switch mode {
+        case .create:
+            _title = State(initialValue: "")
+            _target = State(initialValue: "")
+            _alias = State(initialValue: "")
+            _symbolName = State(initialValue: "")
+            _isFallback = State(initialValue: false)
+            _hotkey = State(initialValue: nil)
+        case .edit(let link):
+            _title = State(initialValue: link.title)
+            _target = State(initialValue: link.target)
+            _alias = State(initialValue: link.alias)
+            _symbolName = State(initialValue: link.symbolName ?? "")
+            _isFallback = State(initialValue: link.isFallback)
+            _hotkey = State(initialValue: link.hotkey)
+        }
+    }
+
+    private var trimmedTitle: String {
+        title.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var trimmedTarget: String {
+        target.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var isTargetValid: Bool {
+        Quicklinks.isValidTarget(trimmedTarget)
+    }
+
+    private var isParameterized: Bool {
+        Quicklinks.placeholderName(in: trimmedTarget) != nil
+    }
+
+    private var canSave: Bool {
+        !trimmedTitle.isEmpty && isTargetValid
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(mode.isEditing ? "Edit Quicklink" : "New Quicklink")
+                .font(.headline)
+
+            Form {
+                TextField("Title", text: $title, prompt: Text(verbatim: "e.g. GitHub"))
+                TextField(
+                    "Target",
+                    text: $target,
+                    prompt: Text(verbatim: "https://github.com/search?q={query} or ~/Projects")
+                )
+                TextField("Alias", text: $alias, prompt: Text(verbatim: "Optional, e.g. gh"))
+                TextField(
+                    "SF Symbol",
+                    text: $symbolName,
+                    prompt: Text(verbatim: "Optional, auto-detected if empty")
+                )
+
+                Toggle("Use as Fallback", isOn: $isFallback)
+                    .disabled(!isParameterized)
+
+                LabeledContent("Shortcut") {
+                    OptionalHotkeyRecorderView(hotkey: $hotkey)
+                }
+            }
+            .formStyle(.columns)
+            .textFieldStyle(.roundedBorder)
+
+            if !trimmedTarget.isEmpty && !isTargetValid {
+                Text("Enter a valid http(s) URL, app URL scheme, or local path.")
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+
+            Divider()
+
+            HStack {
+                Spacer()
+                Button("Cancel") {
+                    dismiss()
+                }
+                .keyboardShortcut(.cancelAction)
+
+                Button(mode.isEditing ? "Save" : "Add") {
+                    let existingID: UUID = switch mode {
+                    case .create: UUID()
+                    case .edit(let link): link.id
+                    }
+                    let quicklink = Quicklink(
+                        id: existingID,
+                        title: trimmedTitle,
+                        target: trimmedTarget,
+                        alias: alias,
+                        symbolName: symbolName,
+                        isFallback: isParameterized ? isFallback : false,
+                        hotkey: hotkey
+                    )
+                    onSave(quicklink)
+                    dismiss()
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(!canSave)
+            }
+        }
+        .padding(20)
+        .frame(width: 480)
+    }
+}
+
+private extension QuicklinkSheetMode {
+    var isEditing: Bool {
+        if case .edit = self { return true }
+        return false
     }
 }

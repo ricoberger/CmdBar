@@ -58,7 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         static let openSystem: UInt32 = 12
         static let openAudioOutput: UInt32 = 13
         static let openAudioInput: UInt32 = 14
-        static let openWebSearch: UInt32 = 15
+        static let openQuicklinks: UInt32 = 15
         static let openCalendar: UInt32 = 16
         static let openReminders: UInt32 = 17
         static let openNotes: UInt32 = 18
@@ -69,6 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         static let windowLayoutBase: UInt32 = 100
         static let scriptSourceBase: UInt32 = 200
         static let systemActionBase: UInt32 = 300
+        static let quicklinkBase: UInt32 = 400
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -352,9 +353,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             }
         }
 
-        if settings.isCommandEnabled(.webSearch), let webSearchHotkey = settings.webSearchHotkey {
-            hotkeyManager.register(id: HotkeyID.openWebSearch, hotkey: webSearchHotkey) { [weak self] in
-                self?.toggleLauncher(rootCommand: .webSearch)
+        if settings.isCommandEnabled(.quicklinks), let quicklinksHotkey = settings.quicklinksHotkey {
+            hotkeyManager.register(id: HotkeyID.openQuicklinks, hotkey: quicklinksHotkey) { [weak self] in
+                self?.toggleLauncher(rootCommand: .quicklinks)
+            }
+        }
+
+        if settings.isCommandEnabled(.quicklinks) {
+            for (index, link) in settings.quicklinks.enumerated() {
+                guard let combo = link.hotkey else { continue }
+                let capturedLink = link
+                hotkeyManager.register(id: HotkeyID.quicklinkBase + UInt32(index), hotkey: combo) { [weak self] in
+                    guard let self else { return }
+                    if capturedLink.isParameterized {
+                        self.toggleLauncher(rootCommand: .quicklinks, quicklinkID: capturedLink.id)
+                    } else if let resolution = Quicklinks.resolve(capturedLink) {
+                        Quicklinks.open(resolution)
+                    }
+                }
             }
         }
 
@@ -508,7 +524,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         safariSubcommand: SafariSubcommand? = nil,
         systemAudioDirection: AudioDirection? = nil,
         settingSystemVolume: Bool = false,
-        scriptSourceID: String? = nil
+        scriptSourceID: String? = nil,
+        quicklinkID: UUID? = nil
     ) {
         if panel?.isVisible == true {
             if rootCommand == nil
@@ -517,7 +534,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                     && viewModel.activeSafariSubcommand == safariSubcommand
                     && viewModel.activeSystemAudioDirection == systemAudioDirection
                     && viewModel.isSettingSystemVolume == settingSystemVolume
-                    && viewModel.activeScriptSource?.id == scriptSourceID) {
+                    && viewModel.activeScriptSource?.id == scriptSourceID
+                    && viewModel.activeQuicklink?.id == quicklinkID) {
                 hideLauncher(restorePreviousApp: true)
                 return
             }
@@ -528,7 +546,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             safariSubcommand: safariSubcommand,
             systemAudioDirection: systemAudioDirection,
             settingSystemVolume: settingSystemVolume,
-            scriptSourceID: scriptSourceID
+            scriptSourceID: scriptSourceID,
+            quicklinkID: quicklinkID
         )
     }
 
@@ -538,7 +557,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         safariSubcommand: SafariSubcommand? = nil,
         systemAudioDirection: AudioDirection? = nil,
         settingSystemVolume: Bool = false,
-        scriptSourceID: String? = nil
+        scriptSourceID: String? = nil,
+        quicklinkID: UUID? = nil
     ) {
         guard let panel else { return }
 
@@ -556,7 +576,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             initialSafariSubcommand: safariSubcommand,
             initialSystemAudioDirection: systemAudioDirection,
             initialSettingSystemVolume: settingSystemVolume,
-            initialScriptSourceID: scriptSourceID
+            initialScriptSourceID: scriptSourceID,
+            initialQuicklinkID: quicklinkID
         )
 
         panel.positionOnScreen(
