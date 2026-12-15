@@ -48,6 +48,7 @@ final class LauncherViewModel {
     private(set) var isSettingSystemVolume: Bool = false
     private(set) var currentSystemVolumePercent: Int = 50
     private(set) var activeScriptSource: ScriptSource?
+    private(set) var activeQuicklink: Quicklink?
     private(set) var isLoadingScript: Bool = false
     private(set) var uninstallingApp: AppItem?
     var uninstallItems: [AppUninstallItem] = []
@@ -58,6 +59,7 @@ final class LauncherViewModel {
     private var enteredSystemAudioFromRootSearch: Bool = false
     private var enteredSystemVolumeFromRootSearch: Bool = false
     private var enteredScriptSourceFromRootSearch: Bool = false
+    private var enteredQuicklinkFromRootSearch: Bool = false
     private var enteredUninstallFromRootSearch: Bool = false
 
     private(set) var results: [SearchResult] = []
@@ -297,6 +299,7 @@ final class LauncherViewModel {
             || activeSystemAudioDirection != nil
             || isSettingSystemVolume
             || activeScriptSource != nil
+            || activeQuicklink != nil
             || uninstallingApp != nil
             || isCreatingCalendarEvent
             || isCreatingNote
@@ -366,6 +369,9 @@ final class LauncherViewModel {
         }
         if let script = activeScriptSource {
             return script.displayTitle
+        }
+        if let link = activeQuicklink {
+            return link.displayTitle
         }
         if activeRootCommand == .windows && windowSwitcherOnly {
             return "Window: Switch"
@@ -467,7 +473,7 @@ final class LauncherViewModel {
 
         if let selected = selectedResult {
             switch selected.kind {
-            case .rootCommand, .generatorSubcommand, .windowSwitcher, .safariSubcommand, .scriptSource:
+            case .rootCommand, .generatorSubcommand, .windowSwitcher, .safariSubcommand, .scriptSource, .quicklink:
                 hints.append(FooterShortcutHint(key: "↩", label: "Select"))
             case .systemSubcommand(let sub):
                 hints.append(FooterShortcutHint(key: "↩", label: sub.opensSubView ? "Select" : "Run"))
@@ -475,9 +481,9 @@ final class LauncherViewModel {
                 hints.append(FooterShortcutHint(key: "↩", label: device.isDefault ? "Active" : "Switch"))
             case .setVolume:
                 hints.append(FooterShortcutHint(key: "↩", label: "Set"))
-            case .webSearch:
-                hints.append(FooterShortcutHint(key: "↩", label: "Search"))
-                hints.append(FooterShortcutHint(key: "⌘↩", label: "Copy URL"))
+            case .quicklinkResolution(let resolution):
+                hints.append(FooterShortcutHint(key: "↩", label: "Open"))
+                hints.append(FooterShortcutHint(key: "⌘↩", label: resolution.isLocalFile ? "Reveal" : "Copy URL"))
             case .scriptItem(let item):
                 if let action = item.action {
                     let primaryLabel: String
@@ -627,9 +633,9 @@ final class LauncherViewModel {
         if activeRootCommand == .windows && windowSwitcherOnly {
             return "Search open windows…"
         }
-        if activeRootCommand == .webSearch {
-            let engineLabel = settings.webSearchEngine == .custom ? "the web" : settings.webSearchEngine.title
-            return "Search \(engineLabel)…"
+        if let link = activeQuicklink {
+            let param = link.placeholderName ?? "query"
+            return "Enter \(param)…"
         }
         return activeRootCommand?.searchPlaceholder ?? "Search…"
     }
@@ -645,7 +651,8 @@ final class LauncherViewModel {
         initialSafariSubcommand: SafariSubcommand? = nil,
         initialSystemAudioDirection: AudioDirection? = nil,
         initialSettingSystemVolume: Bool = false,
-        initialScriptSourceID: String? = nil
+        initialScriptSourceID: String? = nil,
+        initialQuicklinkID: UUID? = nil
     ) {
         cancelActiveScriptRun()
         clearUninstallState()
@@ -664,6 +671,7 @@ final class LauncherViewModel {
         self.activeSafariSubcommand = (effectiveRoot == .safari) ? initialSafariSubcommand : nil
         self.activeSystemAudioDirection = (effectiveRoot == .system) ? initialSystemAudioDirection : nil
         self.activeScriptSource = nil
+        self.activeQuicklink = nil
         self.scriptItems = []
         self.scriptFilters = []
         self.scriptFilterMode = .client
@@ -693,6 +701,7 @@ final class LauncherViewModel {
             self.currentSystemVolumePercent = SystemCommands.currentOutputVolumePercent() ?? 50
         }
         self.enteredScriptSourceFromRootSearch = false
+        self.enteredQuicklinkFromRootSearch = false
         self.activeGeneratorPreview = nil
         self.emptyStateMessage = nil
         self.emptyStateActionTitle = nil
@@ -711,6 +720,13 @@ final class LauncherViewModel {
            let scriptID = initialScriptSourceID,
            let source = scripts.sources.first(where: { $0.id == scriptID }) {
             enterScriptSource(source, fromRootSearch: true)
+            return
+        }
+
+        if settings.isCommandEnabled(.quicklinks),
+           let quicklinkID = initialQuicklinkID,
+           let link = settings.quicklinks.first(where: { $0.id == quicklinkID && $0.isParameterized }) {
+            enterQuicklink(link, fromRootSearch: true)
             return
         }
 
@@ -765,6 +781,7 @@ final class LauncherViewModel {
         activeSystemAudioDirection = nil
         audioDevices = []
         activeScriptSource = nil
+        activeQuicklink = nil
         scriptItems = []
         scriptFilters = []
         scriptFilterMode = .client
@@ -781,6 +798,7 @@ final class LauncherViewModel {
         enteredGeneratorSubcommandFromRootSearch = false
         enteredSystemAudioFromRootSearch = false
         enteredScriptSourceFromRootSearch = false
+        enteredQuicklinkFromRootSearch = false
         activeGeneratorPreview = nil
         emptyStateMessage = nil
         emptyStateActionTitle = nil
@@ -1700,6 +1718,24 @@ final class LauncherViewModel {
             return
         }
 
+        if activeQuicklink != nil {
+            activeQuicklink = nil
+            if enteredQuicklinkFromRootSearch {
+                activeRootCommand = nil
+                enteredQuicklinkFromRootSearch = false
+            } else {
+                activeRootCommand = .quicklinks
+            }
+            if query.isEmpty {
+                selectedIndex = 0
+                rebuildResults()
+            } else {
+                query = ""
+                selectedIndex = 0
+            }
+            return
+        }
+
         if activeGeneratorSubcommand != nil {
             activeGeneratorSubcommand = nil
             activeGeneratorPreview = nil
@@ -1798,6 +1834,8 @@ final class LauncherViewModel {
         isApplyingScriptResponse = false
         enteredGeneratorSubcommandFromRootSearch = false
         enteredScriptSourceFromRootSearch = false
+        enteredQuicklinkFromRootSearch = false
+        activeQuicklink = nil
         activeGeneratorPreview = nil
         activeRootCommand = nil
         windowSwitcherOnly = false
@@ -2012,14 +2050,22 @@ final class LauncherViewModel {
             _ = SystemCommands.setOutputVolume(percent: percent)
             onDismiss?()
 
-        case .webSearch(let draft):
+        case .quicklink(let link):
+            enterQuicklink(link, fromRootSearch: activeRootCommand == nil)
+
+        case .quicklinkResolution(let resolution):
             if copyOnly {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(draft.url.absoluteString, forType: .string)
-                onDismiss?()
+                if resolution.isLocalFile {
+                    onDismiss?()
+                    Quicklinks.revealInFinder(resolution)
+                } else {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(resolution.copyValue, forType: .string)
+                    onDismiss?()
+                }
             } else {
                 onDismiss?()
-                WebSearch.open(draft)
+                Quicklinks.open(resolution)
             }
 
         case .safariTab(let tab):
@@ -2554,14 +2600,36 @@ final class LauncherViewModel {
             }
         }
 
-        if scored.isEmpty,
-           settings.isCommandEnabled(.webSearch),
-           let draft = WebSearch.makeDraft(
-               for: trimmed,
-               engine: settings.webSearchEngine,
-               customTemplate: settings.webSearchCustomURLTemplate
-           ) {
-            scored.append(makeWebSearchResult(for: draft, score: 1))
+        // 7. Quicklinks (inline alias + argument, and fuzzy title/alias search)
+        if settings.isCommandEnabled(.quicklinks) {
+            let inlineMatches = Quicklinks.matchInlineAlias(query: trimmed, in: settings.quicklinks)
+            for (idx, resolution) in inlineMatches.enumerated() {
+                scored.append(makeQuicklinkResolutionResult(for: resolution, score: 24_000 - idx))
+            }
+
+            let inlineIDs = Set(inlineMatches.map { $0.quicklink.id })
+            for link in settings.quicklinks where !inlineIDs.contains(link.id) {
+                var keywords = ["quicklink", "quicklinks"]
+                if !link.normalizedAlias.isEmpty {
+                    keywords.insert(link.normalizedAlias, at: 0)
+                }
+                if let s = FuzzyMatcher.bestScore(query: trimmed, primary: link.title, keywords: keywords) {
+                    if link.isParameterized {
+                        scored.append(makeQuicklinkEntryResult(for: link, score: s + 480))
+                    } else if let resolution = Quicklinks.resolve(link) {
+                        scored.append(makeQuicklinkResolutionResult(for: resolution, score: s + 480))
+                    }
+                }
+            }
+        }
+
+        if scored.isEmpty, settings.isCommandEnabled(.quicklinks) {
+            let fallbacks = settings.quicklinks.filter(\.effectiveIsFallback)
+            for (idx, link) in fallbacks.enumerated() {
+                if let resolution = Quicklinks.resolve(link, argument: trimmed) {
+                    scored.append(makeQuicklinkResolutionResult(for: resolution, score: 100 - idx))
+                }
+            }
         }
 
         scored.sort { lhs, rhs in
@@ -2610,8 +2678,8 @@ final class LauncherViewModel {
             return buildStocksResults(query: trimmed)
         case .system:
             return buildSystemResults(query: trimmed)
-        case .webSearch:
-            return buildWebSearchResults(query: trimmed)
+        case .quicklinks:
+            return buildQuicklinksResults(query: trimmed)
         case .settings:
             return []
         }
@@ -2899,34 +2967,118 @@ final class LauncherViewModel {
         return items
     }
 
-    private func buildWebSearchResults(query trimmed: String) -> [SearchResult] {
-        guard !trimmed.isEmpty else {
-            let engineLabel = settings.webSearchEngine == .custom ? "your custom search engine" : settings.webSearchEngine.title
-            emptyStateMessage = "Type a query to search with \(engineLabel)."
-            return []
+    func enterQuicklink(_ link: Quicklink, fromRootSearch: Bool = false) {
+        guard settings.isCommandEnabled(.quicklinks), link.isParameterized else { return }
+        activeRootCommand = .quicklinks
+        activeQuicklink = link
+        enteredQuicklinkFromRootSearch = fromRootSearch
+        emptyStateMessage = nil
+        emptyStateActionTitle = nil
+        emptyStateAction = nil
+        statusMessage = nil
+        if query.isEmpty {
+            selectedIndex = 0
+            rebuildResults()
+        } else {
+            query = ""
+            selectedIndex = 0
         }
-
-        guard let draft = WebSearch.makeDraft(
-            for: trimmed,
-            engine: settings.webSearchEngine,
-            customTemplate: settings.webSearchCustomURLTemplate
-        ) else {
-            emptyStateMessage = "Invalid custom search URL template."
-            return []
-        }
-
-        return [makeWebSearchResult(for: draft, score: 10_000)]
     }
 
-    private func makeWebSearchResult(for draft: WebSearchDraft, score: Int) -> SearchResult {
+    private func buildQuicklinksResults(query trimmed: String) -> [SearchResult] {
+        if let active = activeQuicklink {
+            guard !trimmed.isEmpty else {
+                let param = active.placeholderName ?? "query"
+                emptyStateMessage = "Type a \(param) for \(active.title)."
+                return []
+            }
+            guard let resolution = Quicklinks.resolve(active, argument: trimmed) else {
+                emptyStateMessage = "Invalid target template for \(active.title)."
+                return []
+            }
+            emptyStateMessage = nil
+            return [makeQuicklinkResolutionResult(for: resolution, score: 10_000)]
+        }
+
+        guard !settings.quicklinks.isEmpty else {
+            emptyStateMessage = "No quicklinks configured. Add one in Settings → Quicklinks."
+            return []
+        }
+
+        if trimmed.isEmpty {
+            emptyStateMessage = nil
+            return settings.quicklinks.enumerated().compactMap { idx, link in
+                let score = 10_000 - idx
+                if link.isParameterized {
+                    return makeQuicklinkEntryResult(for: link, score: score)
+                } else if let resolution = Quicklinks.resolve(link) {
+                    return makeQuicklinkResolutionResult(for: resolution, score: score)
+                }
+                return nil
+            }
+        }
+
+        var scored: [SearchResult] = []
+        let inlineMatches = Quicklinks.matchInlineAlias(query: trimmed, in: settings.quicklinks)
+        for (idx, resolution) in inlineMatches.enumerated() {
+            scored.append(makeQuicklinkResolutionResult(for: resolution, score: 24_000 - idx))
+        }
+
+        let inlineIDs = Set(inlineMatches.map { $0.quicklink.id })
+        for link in settings.quicklinks where !inlineIDs.contains(link.id) {
+            var keywords: [String] = [link.target]
+            if !link.normalizedAlias.isEmpty {
+                keywords.insert(link.normalizedAlias, at: 0)
+            }
+            if let s = FuzzyMatcher.bestScore(query: trimmed, primary: link.title, keywords: keywords) {
+                if link.isParameterized {
+                    scored.append(makeQuicklinkEntryResult(for: link, score: s + 480))
+                } else if let resolution = Quicklinks.resolve(link) {
+                    scored.append(makeQuicklinkResolutionResult(for: resolution, score: s + 480))
+                }
+            }
+        }
+
+        scored.sort { lhs, rhs in
+            if lhs.score != rhs.score { return lhs.score > rhs.score }
+            return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+        }
+
+        emptyStateMessage = scored.isEmpty ? "No matching quicklinks." : nil
+        return scored
+    }
+
+    private func makeQuicklinkEntryResult(for link: Quicklink, score: Int) -> SearchResult {
         SearchResult(
-            id: "web-search-\(draft.id)",
-            title: "Search \(draft.engineName) for \"\(draft.query)\"",
-            subtitle: draft.url.absoluteString,
-            category: .webSearch,
-            symbolName: "globe",
+            id: "quicklink-entry-\(link.id.uuidString)",
+            title: link.displayTitle,
+            subtitle: link.displaySubtitle,
+            category: .quicklink,
+            symbolName: link.resolvedSymbolName,
+            badge: link.normalizedAlias.isEmpty ? nil : link.normalizedAlias,
             appIcon: nil,
-            kind: .webSearch(draft),
+            kind: .quicklink(link),
+            score: score
+        )
+    }
+
+    private func makeQuicklinkResolutionResult(for resolution: QuicklinkResolution, score: Int) -> SearchResult {
+        let link = resolution.quicklink
+        let title: String
+        if let arg = resolution.argument, !arg.isEmpty {
+            title = "\(link.title): \(arg)"
+        } else {
+            title = link.displayTitle
+        }
+        return SearchResult(
+            id: "quicklink-res-\(resolution.id)",
+            title: title,
+            subtitle: resolution.displayTarget,
+            category: .quicklink,
+            symbolName: link.resolvedSymbolName,
+            badge: (!link.normalizedAlias.isEmpty && resolution.argument == nil) ? link.normalizedAlias : nil,
+            appIcon: nil,
+            kind: .quicklinkResolution(resolution),
             score: score
         )
     }

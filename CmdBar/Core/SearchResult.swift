@@ -11,6 +11,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
     case generator
     case menuBar
     case notes
+    case quicklinks
     case reminders
     case safari
     case scripts
@@ -18,7 +19,6 @@ enum RootCommand: String, CaseIterable, Identifiable {
     case system
     case timer
     case translator
-    case webSearch
     case windows
     case settings
 
@@ -39,7 +39,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .safari: return "Safari"
         case .timer: return "Timer"
         case .translator: return "Translator"
-        case .webSearch: return "Web Search"
+        case .quicklinks: return "Quicklinks"
         case .emoji: return "Emoji"
         case .scripts: return "Scripts"
         case .stocks: return "Stocks"
@@ -63,7 +63,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .safari: return "Search open Safari tabs, bookmarks, and Reading List"
         case .timer: return "Start and manage countdown timers"
         case .translator: return "Translate text on-device between languages"
-        case .webSearch: return "Search the web in your default browser"
+        case .quicklinks: return "Open URLs, folders, and parameterized search shortcuts"
         case .emoji: return "Search and copy emojis"
         case .scripts: return "Run custom scripts and browse their output"
         case .stocks: return "View watchlist quotes and search stock prices"
@@ -87,7 +87,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .safari: return "safari"
         case .timer: return "timer"
         case .translator: return "translate"
-        case .webSearch: return "globe"
+        case .quicklinks: return "link"
         case .emoji: return "face.smiling"
         case .scripts: return "terminal"
         case .stocks: return "chart.line.uptrend.xyaxis"
@@ -111,7 +111,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .safari: return "Search Safari…"
         case .timer: return "Duration (e.g. 5m, 1h 30m, 5m Tea)…"
         case .translator: return "Type or paste text to translate…"
-        case .webSearch: return "Search the web…"
+        case .quicklinks: return "Search quicklinks…"
         case .emoji: return "Search emojis…"
         case .scripts: return "Search scripts…"
         case .stocks: return "Search stocks…"
@@ -135,7 +135,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .safari: return ["safari", "browser", "tabs", "bookmarks", "reading", "web"]
         case .timer: return ["timer", "countdown", "alarm", "clock"]
         case .translator: return ["translate", "translator", "translation", "language", "languages"]
-        case .webSearch: return ["web", "search", "google", "duckduckgo", "bing", "kagi", "browser", "internet"]
+        case .quicklinks: return ["quicklinks", "quicklink", "links", "link", "shortcuts", "web", "search", "url", "folder"]
         case .emoji: return ["emoji", "emojis", "smiley", "emoticon", "reaction"]
         case .scripts: return ["scripts", "script", "commands", "custom", "extensions"]
         case .stocks: return ["stocks", "stock", "shares", "share", "ticker", "quote", "quotes", "market", "etf", "crypto", "finance"]
@@ -165,7 +165,7 @@ enum ResultCategory: String, CaseIterable {
     case script = "Script"
     case stock = "Stocks"
     case system = "System"
-    case webSearch = "Web"
+    case quicklink = "Quicklink"
     case command = "Command"
 }
 
@@ -206,7 +206,8 @@ enum SearchResultKind {
     case systemSubcommand(SystemSubcommand)
     case audioDevice(AudioDevice, AudioDirection)
     case setVolume(Int)
-    case webSearch(WebSearchDraft)
+    case quicklink(Quicklink)
+    case quicklinkResolution(QuicklinkResolution)
 }
 
 struct SearchResult: Identifiable {

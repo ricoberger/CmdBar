@@ -428,6 +428,7 @@ struct CmdBarTests {
             "Generator",
             "Menu Bar",
             "Notes",
+            "Quicklinks",
             "Reminders",
             "Safari",
             "Scripts",
@@ -435,7 +436,6 @@ struct CmdBarTests {
             "System",
             "Timer",
             "Translator",
-            "Web Search",
             "Windows",
             "Settings",
         ])
@@ -1213,7 +1213,7 @@ struct CmdBarTests {
         vm.exitToRoot()
         vm.query = "zzzznonexistentquery"
         #expect(vm.footerHints == [
-            FooterShortcutHint(key: "↩", label: "Search"),
+            FooterShortcutHint(key: "↩", label: "Open"),
             FooterShortcutHint(key: "⌘↩", label: "Copy URL"),
             FooterShortcutHint(key: "⎋", label: "Close"),
         ])
@@ -2483,36 +2483,79 @@ struct CmdBarTests {
         #expect(destSettings.systemActionHotkeys[SystemSubcommand.toggleBluetooth.rawValue] == HotkeyCombo(keyCode: 11, modifiers: 2048))
     }
 
-    @Test @MainActor func webSearchBuildsEncodedURLsFallsBackInRootSearchAndRoundTripsSettings() throws {
-        // URL encoding handles &, +, #, spaces cleanly across engines
-        let googleURL = try #require(WebSearch.searchURL(for: "c++ & swift #1", engine: .google))
-        #expect(googleURL.absoluteString == "https://www.google.com/search?q=c%2B%2B%20%26%20swift%20%231")
-
-        let ddgURL = try #require(WebSearch.searchURL(for: "hello world", engine: .duckDuckGo))
-        #expect(ddgURL.absoluteString == "https://duckduckgo.com/?q=hello%20world")
-
-        let kagiURL = try #require(WebSearch.searchURL(for: "cmdbar", engine: .kagi))
-        #expect(kagiURL.absoluteString == "https://kagi.com/search?q=cmdbar")
-
-        let customURL = try #require(
-            WebSearch.searchURL(
-                for: "swift",
-                engine: .custom,
-                customTemplate: "https://search.example.com/find?term={query}&lang=en"
-            )
+    @Test @MainActor func quicklinksResolveTargetsSearchInRootFallBackInOrderAndRoundTripSettings() throws {
+        // Query-string percent encoding handles &, +, #, /, spaces cleanly
+        let google = Quicklink(
+            title: "Google",
+            target: "https://www.google.com/search?q={query}",
+            alias: "g",
+            isFallback: true
         )
-        #expect(customURL.absoluteString == "https://search.example.com/find?term=swift&lang=en")
+        let googleRes = try #require(Quicklinks.resolve(google, argument: "c++ & swift #1"))
+        #expect(googleRes.url.absoluteString == "https://www.google.com/search?q=c%2B%2B%20%26%20swift%20%231")
+        #expect(googleRes.isLocalFile == false)
 
-        // Non-http(s) custom schemes are rejected
-        #expect(WebSearch.searchURL(for: "test", engine: .custom, customTemplate: "javascript:alert({query})") == nil)
-        #expect(WebSearch.searchURL(for: "   ", engine: .google) == nil)
+        // Path-segment encoding preserves '/' for owner/repo templates
+        let repoLink = Quicklink(
+            title: "GitHub Repo",
+            target: "https://github.com/{repo}",
+            alias: "repo"
+        )
+        #expect(repoLink.placeholderName == "repo")
+        let repoRes = try #require(Quicklinks.resolve(repoLink, argument: "ricoberger/CmdBar"))
+        #expect(repoRes.url.absoluteString == "https://github.com/ricoberger/CmdBar")
 
-        let suiteName = "cmdbar.tests.websearch.\(UUID().uuidString)"
+        // Custom app deep links are supported
+        let obsidian = Quicklink(
+            title: "Obsidian Note",
+            target: "obsidian://open?vault=Notes&file={note}",
+            alias: "obs"
+        )
+        let obsRes = try #require(Quicklinks.resolve(obsidian, argument: "Daily Note"))
+        #expect(obsRes.url.absoluteString == "obsidian://open?vault=Notes&file=Daily%20Note")
+
+        // Local paths expand '~' and support parameterized paths
+        let projects = Quicklink(title: "Projects", target: "~/Projects", alias: "proj")
+        let projectsRes = try #require(Quicklinks.resolve(projects))
+        #expect(projectsRes.isLocalFile == true)
+        #expect(projectsRes.url.path == ("~/Projects" as NSString).expandingTildeInPath)
+
+        let projectRepo = Quicklink(title: "Project Folder", target: "~/Projects/{repo}", alias: "pf")
+        let projectRepoRes = try #require(Quicklinks.resolve(projectRepo, argument: "CmdBar"))
+        #expect(projectRepoRes.isLocalFile == true)
+        #expect(projectRepoRes.url.path == ("~/Projects/CmdBar" as NSString).expandingTildeInPath)
+
+        // Unsafe schemes and empty arguments are rejected
+        #expect(Quicklinks.isValidTarget("javascript:alert({query})") == false)
+        #expect(Quicklinks.isValidTarget("data:text/html,{query}") == false)
+        #expect(Quicklinks.isValidTarget("vbscript:msgbox(1)") == false)
+        #expect(Quicklinks.resolve(google, argument: "   ") == nil)
+
+        let suiteName = "cmdbar.tests.quicklinks.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
         let settings = SettingsStore(defaults: defaults)
-        settings.webSearchEngine = .duckDuckGo
+        let ddg = Quicklink(
+            title: "DuckDuckGo",
+            target: "https://duckduckgo.com/?q={query}",
+            alias: "ddg",
+            isFallback: true
+        )
+        let github = Quicklink(
+            title: "GitHub",
+            target: "https://github.com/search?q={query}",
+            alias: "gh",
+            isFallback: false
+        )
+        let kagi = Quicklink(
+            title: "Kagi",
+            target: "https://kagi.com/search?q={query}",
+            alias: "kagi",
+            isFallback: true
+        )
+        settings.quicklinks = [ddg, github, kagi, projects]
+
         let apps = Apps(searchPaths: [])
         let clipboardStore = ClipboardStore(databasePath: ":memory:")
         let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
@@ -2523,46 +2566,92 @@ struct CmdBarTests {
             clipboardMonitor: clipboardMonitor
         )
 
-        // Web Search sub-view shows empty state until a query is typed
-        vm.enterRootCommand(.webSearch)
-        #expect(vm.results.isEmpty)
-        #expect(vm.emptyStateMessage?.contains("DuckDuckGo") == true)
+        // Quicklinks sub-view lists configured quicklinks
+        vm.enterRootCommand(.quicklinks)
+        #expect(vm.results.count == 4)
+        #expect(vm.results[0].title == "Quicklink: DuckDuckGo")
+        #expect(vm.results[3].title == "Quicklink: Projects")
 
-        vm.query = "macos spotlight"
+        // Entering a parameterized quicklink opens argument input with contextual placeholder
+        vm.enterQuicklink(github, fromRootSearch: false)
+        #expect(vm.activeQuicklink?.id == github.id)
+        #expect(vm.breadcrumbTitle == "Quicklink: GitHub")
+        #expect(vm.searchPlaceholder == "Enter query…")
+        #expect(vm.results.isEmpty)
+
+        vm.query = "swift concurrency"
         #expect(vm.results.count == 1)
-        #expect(vm.results[0].title == "Search DuckDuckGo for \"macos spotlight\"")
-        #expect(vm.results[0].subtitle == "https://duckduckgo.com/?q=macos%20spotlight")
+        #expect(vm.results[0].title == "GitHub: swift concurrency")
+        #expect(vm.results[0].subtitle == "https://github.com/search?q=swift%20concurrency")
         #expect(vm.footerHints == [
-            FooterShortcutHint(key: "↩", label: "Search"),
+            FooterShortcutHint(key: "↩", label: "Open"),
             FooterShortcutHint(key: "⌘↩", label: "Copy URL"),
             FooterShortcutHint(key: "⎋", label: "Back"),
         ])
 
-        // Root search falls back to Web Search when nothing matches locally
-        vm.exitToRoot()
-        vm.query = "zxqv-unmatched-query-xyz"
-        #expect(vm.results.count == 1)
-        #expect(vm.results[0].category == .webSearch)
-        #expect(vm.results[0].title == "Search DuckDuckGo for \"zxqv-unmatched-query-xyz\"")
+        // Navigating back from quicklink argument prompt returns to Quicklinks list
+        vm.navigateBack()
+        #expect(vm.activeQuicklink == nil)
+        #expect(vm.activeRootCommand == .quicklinks)
 
-        // Root search does NOT show Web Search fallback when local results match
+        // Typing "quicklinks" in root search shows the Quicklinks command first, followed by configured quicklinks
+        vm.exitToRoot()
+        vm.query = "quicklinks"
+        #expect(vm.results.first?.title == "Quicklinks")
+        let quicklinkMatchTitles = Set(vm.results.filter { $0.category == .quicklink }.map(\.title))
+        #expect(quicklinkMatchTitles == Set([
+            "Quicklink: DuckDuckGo",
+            "Quicklink: GitHub",
+            "Quicklink: Kagi",
+            "Quicklink: Projects",
+        ]))
+
+        // Inline alias + argument in root search ranks at top
+        vm.query = "gh cmdbar"
+        #expect(vm.results.first?.title == "GitHub: cmdbar")
+        #expect(vm.results.first?.subtitle == "https://github.com/search?q=cmdbar")
+
+        // Local folder quicklink shows Reveal hint on Cmd+Enter
+        vm.query = "proj"
+        let projResult = try #require(vm.results.first { $0.title == "Quicklink: Projects" })
+        let projIndex = try #require(vm.results.firstIndex { $0.id == projResult.id })
+        vm.selectedIndex = projIndex
+        #expect(vm.footerHints.contains(FooterShortcutHint(key: "⌘↩", label: "Reveal")))
+
+        // Root search falls back ONLY to fallback-enabled quicklinks in list order
+        vm.query = "zxqv-unmatched-query-xyz"
+        #expect(vm.results.count == 2)
+        #expect(vm.results[0].title == "DuckDuckGo: zxqv-unmatched-query-xyz")
+        #expect(vm.results[1].title == "Kagi: zxqv-unmatched-query-xyz")
+
+        // Root search does NOT show fallback quicklinks when local results match
         vm.query = "timer"
-        #expect(vm.results.allSatisfy { $0.category != .webSearch })
+        #expect(vm.results.allSatisfy { $0.category != .quicklink })
 
         // Settings round-trip via JSON export/import
-        settings.webSearchEngine = .custom
-        settings.webSearchCustomURLTemplate = "https://kagi.com/search?q={query}"
-        settings.webSearchHotkey = HotkeyCombo(keyCode: 13, modifiers: 2048)
+        let shortcut = HotkeyCombo(keyCode: 13, modifiers: 2048)
+        settings.quicklinksHotkey = shortcut
+        settings.quicklinks = [
+            Quicklink(
+                id: ddg.id,
+                title: ddg.title,
+                target: ddg.target,
+                alias: ddg.alias,
+                symbolName: "magnifyingglass",
+                isFallback: true,
+                hotkey: HotkeyCombo(keyCode: 5, modifiers: 2048)
+            ),
+            projects,
+        ]
         let exported = try settings.exportSettingsData()
 
-        let destSuite = "cmdbar.tests.websearch.import.\(UUID().uuidString)"
+        let destSuite = "cmdbar.tests.quicklinks.import.\(UUID().uuidString)"
         let destDefaults = try #require(UserDefaults(suiteName: destSuite))
         defer { destDefaults.removePersistentDomain(forName: destSuite) }
         let destSettings = SettingsStore(defaults: destDefaults)
         try destSettings.importSettingsData(exported)
-        #expect(destSettings.webSearchEngine == .custom)
-        #expect(destSettings.webSearchCustomURLTemplate == "https://kagi.com/search?q={query}")
-        #expect(destSettings.webSearchHotkey == HotkeyCombo(keyCode: 13, modifiers: 2048))
+        #expect(destSettings.quicklinksHotkey == shortcut)
+        #expect(destSettings.quicklinks == settings.quicklinks)
     }
 
     @Test @MainActor func disabledRootCommandsHideFromOverviewSearchFallbackAndRoundTripSettings() throws {
@@ -2577,7 +2666,7 @@ struct CmdBarTests {
 
         settings.setCommandEnabled(.safari, false)
         settings.setCommandEnabled(.system, false)
-        settings.setCommandEnabled(.webSearch, false)
+        settings.setCommandEnabled(.quicklinks, false)
 
         let apps = Apps(searchPaths: [])
         let clipboardStore = ClipboardStore(databasePath: ":memory:")
@@ -2594,7 +2683,7 @@ struct CmdBarTests {
         let rootTitles = Set(vm.results.map(\.title))
         #expect(!rootTitles.contains("Safari"))
         #expect(!rootTitles.contains("System"))
-        #expect(!rootTitles.contains("Web Search"))
+        #expect(!rootTitles.contains("Quicklinks"))
         #expect(rootTitles.contains("Settings"))
 
         // Disabled subcommands are excluded from root search
@@ -2604,7 +2693,7 @@ struct CmdBarTests {
         vm.query = "lock screen"
         #expect(vm.results.allSatisfy { $0.category != .system })
 
-        // Disabled Web Search omits root-search fallback
+        // Disabled Quicklinks omits root-search fallback
         vm.query = "zxqv-no-local-match"
         #expect(vm.results.isEmpty)
 
@@ -2621,7 +2710,7 @@ struct CmdBarTests {
         try destSettings.importSettingsData(exported)
         #expect(destSettings.isCommandEnabled(.safari) == false)
         #expect(destSettings.isCommandEnabled(.system) == false)
-        #expect(destSettings.isCommandEnabled(.webSearch) == false)
+        #expect(destSettings.isCommandEnabled(.quicklinks) == false)
         #expect(destSettings.isCommandEnabled(.apps) == true)
     }
 
