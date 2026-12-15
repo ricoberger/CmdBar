@@ -19,6 +19,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     case reminders
     case safari
     case scripts
+    case stocks
     case system
     case timer
     case translator
@@ -46,6 +47,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .webSearch: return "Web Search"
         case .emoji: return "Emoji"
         case .scripts: return "Scripts"
+        case .stocks: return "Stocks"
         case .system: return "System"
         }
     }
@@ -69,6 +71,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .webSearch: return "globe"
         case .emoji: return "face.smiling"
         case .scripts: return "terminal"
+        case .stocks: return "chart.line.uptrend.xyaxis"
         case .system: return "macbook"
         }
     }
@@ -92,6 +95,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .webSearch: return ["web", "search", "google", "duckduckgo", "bing", "yahoo", "ecosia", "kagi", "engine", "custom", "url", "shortcut", "hotkey"]
         case .emoji: return ["emoji", "emojis", "smiley", "skin", "tone", "recent", "shortcut", "hotkey"]
         case .scripts: return ["scripts", "script", "commands", "custom", "extensions", "folder", "directory", "shortcut", "hotkey"]
+        case .stocks: return ["stocks", "stock", "shares", "share", "ticker", "quote", "quotes", "watchlist", "market", "etf", "crypto", "yahoo", "shortcut", "hotkey"]
         case .system: return ["system", "lock", "sleep", "display", "dark", "trash", "audio", "output", "input", "mute", "microphone", "volume", "media", "play", "track", "bluetooth", "stage manager", "desktop", "notifications", "hidden files", "quit", "hide", "eject", "restart", "shutdown", "shortcut", "hotkey"]
         }
     }
@@ -112,9 +116,15 @@ struct SettingsView: View {
     let updateCheckService: UpdateCheckService
     let translatorManager: TranslatorManager
     let dictationManager: DictationManager
+    let stocksService: StocksService
 
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var searchText: String = ""
+    @State private var stockSearchQuery: String = ""
+    @State private var stockSearchMatches: [StockSearchMatch] = []
+    @State private var isSearchingStockWatchlist: Bool = false
+    @State private var stockSearchError: String?
+    @State private var stockSearchTask: Task<Void, Never>?
     @State private var translationDownloadConfig: TranslationSession.Configuration?
     @State private var downloadingLanguageID: String?
     @State private var newQuickSwitchLanguageID: String = ""
@@ -216,6 +226,8 @@ struct SettingsView: View {
             emojiPane
         case .scripts:
             scriptsPane
+        case .stocks:
+            stocksPane
         case .system:
             systemPane
         case .webSearch:
@@ -377,6 +389,173 @@ struct SettingsView: View {
                 }
             }
         }
+    }
+
+    private var stocksPane: some View {
+        commandSettingsForm(.stocks) {
+            Section {
+                LabeledContent("Toggle Stocks") {
+                    OptionalHotkeyRecorderView(hotkey: $settings.stocksHotkey)
+                }
+            }
+
+            Section("Add to Watchlist") {
+                HStack(alignment: .center, spacing: 8) {
+                    TextField(
+                        "",
+                        text: $stockSearchQuery,
+                        prompt: Text("Search symbol or company")
+                    )
+                    .labelsHidden()
+                    .textFieldStyle(.roundedBorder)
+                    .onChange(of: stockSearchQuery) { _, newValue in
+                        scheduleSettingsStockSearch(query: newValue)
+                    }
+
+                    if isSearchingStockWatchlist {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+                }
+
+                if let error = stockSearchError {
+                    Text(error)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+
+                ForEach(stockSearchMatches) { match in
+                    let alreadyAdded = settings.stockWatchlist.contains {
+                        $0.symbol.caseInsensitiveCompare(match.symbol) == .orderedSame
+                    }
+                    HStack(spacing: 10) {
+                        Text(match.symbol)
+                            .font(.system(.body, design: .monospaced).weight(.medium))
+                            .frame(minWidth: 72, alignment: .leading)
+                        Text(match.subtitle)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        Spacer()
+                        Button(alreadyAdded ? "Added" : "Add") {
+                            addStockToWatchlist(match)
+                        }
+                        .disabled(alreadyAdded)
+                    }
+                }
+            }
+
+            Section("Watchlist") {
+                if settings.stockWatchlist.isEmpty {
+                    Text("No stocks in watchlist.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(Array(settings.stockWatchlist.enumerated()), id: \.element.id) { index, item in
+                        HStack(spacing: 10) {
+                            Text(item.symbol)
+                                .font(.system(.body, design: .monospaced).weight(.medium))
+                                .frame(minWidth: 72, alignment: .leading)
+                            if let name = item.name, !name.isEmpty {
+                                Text(name)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                            }
+                            Spacer()
+                            Button {
+                                moveWatchlistItem(at: index, delta: -1)
+                            } label: {
+                                Image(systemName: "chevron.up")
+                            }
+                            .buttonStyle(.borderless)
+                            .disabled(index == 0)
+                            .help("Move Up")
+
+                            Button {
+                                moveWatchlistItem(at: index, delta: 1)
+                            } label: {
+                                Image(systemName: "chevron.down")
+                            }
+                            .buttonStyle(.borderless)
+                            .disabled(index == settings.stockWatchlist.count - 1)
+                            .help("Move Down")
+
+                            Button(role: .destructive) {
+                                removeWatchlistItem(symbol: item.symbol)
+                            } label: {
+                                Image(systemName: "trash")
+                            }
+                            .buttonStyle(.borderless)
+                            .help("Remove")
+                        }
+                    }
+                }
+
+                if settings.stockWatchlist != StockWatchlistItem.defaultWatchlist {
+                    HStack {
+                        Spacer()
+                        Button("Reset Defaults") {
+                            settings.stockWatchlist = StockWatchlistItem.defaultWatchlist
+                            stocksService.pruneCache(keeping: settings.stockWatchlist.map(\.symbol))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func scheduleSettingsStockSearch(query: String) {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        stockSearchTask?.cancel()
+        stockSearchError = nil
+
+        guard !trimmed.isEmpty else {
+            stockSearchMatches = []
+            isSearchingStockWatchlist = false
+            return
+        }
+
+        isSearchingStockWatchlist = true
+        stockSearchTask = Task {
+            do {
+                try await Task.sleep(for: .milliseconds(300))
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
+            do {
+                let matches = try await stocksService.searchSymbols(query: trimmed)
+                guard !Task.isCancelled else { return }
+                stockSearchMatches = matches
+                isSearchingStockWatchlist = false
+                stockSearchError = matches.isEmpty ? "No matching symbols found." : nil
+            } catch {
+                guard !Task.isCancelled else { return }
+                stockSearchMatches = []
+                isSearchingStockWatchlist = false
+                stockSearchError = error.localizedDescription
+            }
+        }
+    }
+
+    private func addStockToWatchlist(_ match: StockSearchMatch) {
+        let normalized = match.symbol.uppercased()
+        guard !settings.stockWatchlist.contains(where: { $0.symbol.caseInsensitiveCompare(normalized) == .orderedSame }) else {
+            return
+        }
+        settings.stockWatchlist.append(StockWatchlistItem(symbol: normalized, name: match.name))
+    }
+
+    private func removeWatchlistItem(symbol: String) {
+        settings.stockWatchlist.removeAll { $0.symbol.caseInsensitiveCompare(symbol) == .orderedSame }
+        stocksService.removeCachedSymbol(symbol)
+    }
+
+    private func moveWatchlistItem(at index: Int, delta: Int) {
+        let target = index + delta
+        guard settings.stockWatchlist.indices.contains(index),
+              settings.stockWatchlist.indices.contains(target) else { return }
+        settings.stockWatchlist.swapAt(index, target)
     }
 
     private func chooseScriptsFolder() {

@@ -187,6 +187,7 @@ nonisolated struct SettingsSnapshot: Codable, Equatable, Sendable {
     var emojiHotkey: HotkeyCombo?
     var filesHotkey: HotkeyCombo?
     var scriptsHotkey: HotkeyCombo?
+    var stocksHotkey: HotkeyCombo?
 
     var windowLayoutHotkeys: [String: HotkeyCombo]?
     var scriptSourceHotkeys: [String: HotkeyCombo]?
@@ -222,6 +223,7 @@ nonisolated struct SettingsSnapshot: Codable, Equatable, Sendable {
     var dictationDefaultLanguage: String?
     var dictationQuickSwitchLanguages: [String]?
     var dictationMuteAudioWhileRecording: Bool?
+    var stockWatchlist: [StockWatchlistItem]?
     var disabledRootCommands: [String]?
 }
 
@@ -402,6 +404,14 @@ final class SettingsStore {
 
     var scriptsHotkey: HotkeyCombo? {
         didSet { saveOptionalCodable(scriptsHotkey, forKey: Keys.scriptsHotkey); onHotkeysChanged?() }
+    }
+
+    var stocksHotkey: HotkeyCombo? {
+        didSet { saveOptionalCodable(stocksHotkey, forKey: Keys.stocksHotkey); onHotkeysChanged?() }
+    }
+
+    var stockWatchlist: [StockWatchlistItem] {
+        didSet { saveCodable(stockWatchlist, forKey: Keys.stockWatchlist) }
     }
 
     var scriptsDirectoryPath: String {
@@ -595,6 +605,8 @@ final class SettingsStore {
         static let legacyRecentEmojis = "cmdbar.recentEmojis"
         static let filesHotkey = "cmdbar.filesHotkey"
         static let scriptsHotkey = "cmdbar.scriptsHotkey"
+        static let stocksHotkey = "cmdbar.stocksHotkey"
+        static let stockWatchlist = "cmdbar.stockWatchlist"
         static let scriptsDirectoryPath = "cmdbar.scriptsDirectoryPath"
         static let scriptSourceHotkeys = "cmdbar.scriptSourceHotkeys"
         static let fileSearchPaths = "cmdbar.fileSearchPaths"
@@ -702,6 +714,8 @@ final class SettingsStore {
         }
         self.filesHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.filesHotkey)
         self.scriptsHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.scriptsHotkey)
+        self.stocksHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.stocksHotkey)
+        self.stockWatchlist = Self.loadCodable([StockWatchlistItem].self, from: defaults, forKey: Keys.stockWatchlist) ?? StockWatchlistItem.defaultWatchlist
         self.scriptsDirectoryPath = defaults.string(forKey: Keys.scriptsDirectoryPath) ?? Scripts.defaultDirectoryPath
         self.scriptSourceHotkeys = Self.loadCodable([String: HotkeyCombo].self, from: defaults, forKey: Keys.scriptSourceHotkeys) ?? [:]
         self.fileSearchPaths = defaults.stringArray(forKey: Keys.fileSearchPaths) ?? Self.defaultFileSearchPaths
@@ -791,6 +805,7 @@ final class SettingsStore {
             emojiHotkey: emojiHotkey,
             filesHotkey: filesHotkey,
             scriptsHotkey: scriptsHotkey,
+            stocksHotkey: stocksHotkey,
             windowLayoutHotkeys: windowLayoutHotkeys,
             scriptSourceHotkeys: scriptSourceHotkeys,
             systemActionHotkeys: systemActionHotkeys,
@@ -822,6 +837,7 @@ final class SettingsStore {
             dictationDefaultLanguage: dictationDefaultLanguage,
             dictationQuickSwitchLanguages: dictationQuickSwitchLanguages,
             dictationMuteAudioWhileRecording: dictationMuteAudioWhileRecording,
+            stockWatchlist: stockWatchlist,
             disabledRootCommands: disabledRootCommands.sorted()
         )
     }
@@ -859,6 +875,7 @@ final class SettingsStore {
         emojiHotkey = snapshot.emojiHotkey
         filesHotkey = snapshot.filesHotkey
         scriptsHotkey = snapshot.scriptsHotkey
+        stocksHotkey = snapshot.stocksHotkey
 
         if let v = snapshot.windowLayoutHotkeys { windowLayoutHotkeys = v }
         if let v = snapshot.scriptSourceHotkeys { scriptSourceHotkeys = v }
@@ -926,6 +943,9 @@ final class SettingsStore {
         }
         if let v = snapshot.disabledRootCommands {
             disabledRootCommands = Set(v.filter { $0 != RootCommand.settings.rawValue })
+        }
+        if let v = snapshot.stockWatchlist {
+            stockWatchlist = v
         }
     }
 
