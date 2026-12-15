@@ -1,0 +1,416 @@
+import AppKit
+import Foundation
+import Observation
+
+@Observable
+final class AIManager {
+    private let settings: SettingsStore
+    private var historyStore: AIChatHistoryStore?
+
+    // MARK: - Chat State
+    private(set) var activeConversationID: UUID = UUID()
+    private(set) var activeConversationTitle: String = "New Chat"
+    private(set) var messages: [AIChatMessage] = []
+    var selectedModel: AIModelSelection
+    private(set) var isStreaming: Bool = false
+    private var activeChatTask: Task<Void, Never>?
+
+    // MARK: - Quick Action State
+    private(set) var activeQuickAction: AIQuickAction?
+    private(set) var quickActionInputText: String = ""
+    private(set) var quickActionResultText: String = ""
+    private(set) var quickActionError: String?
+    private(set) var isQuickActionStreaming: Bool = false
+    private(set) var quickActionNeedsInput: Bool = false
+    private var activeQuickActionTask: Task<Void, Never>?
+
+    init(settings: SettingsStore, historyStore: AIChatHistoryStore? = nil) {
+        self.settings = settings
+        self.historyStore = historyStore
+        self.selectedModel = settings.aiDefaultModel
+    }
+
+    // MARK: - Lazy History Store
+
+    private func ensureHistoryStore() -> AIChatHistoryStore? {
+        guard settings.isCommandEnabled(.ai) else { return nil }
+        if historyStore == nil {
+            historyStore = AIChatHistoryStore(retentionDays: settings.aiHistoryRetention.retentionDays)
+        }
+        return historyStore
+    }
+
+    func applyRetentionPolicy() {
+        guard let days = settings.aiHistoryRetention.retentionDays else { return }
+        ensureHistoryStore()?.prune(retentionDays: days)
+    }
+
+    func clearHistory() {
+        ensureHistoryStore()?.clearAll()
+    }
+
+    func historyCount() -> Int {
+        ensureHistoryStore()?.conversationCount() ?? 0
+    }
+
+    func listHistory(query: String = "") -> [AIConversationSummary] {
+        ensureHistoryStore()?.listConversations(query: query) ?? []
+    }
+
+    func deleteConversation(id: UUID) {
+        ensureHistoryStore()?.deleteConversation(id: id)
+        if activeConversationID == id {
+            startNewChat()
+        }
+    }
+
+    // MARK: - Model Catalog & Resolution
+
+    func availableModelOptions() -> [AIModelOption] {
+        var options: [AIModelOption] = [
+            AIModelOption(
+                selection: .appleIntelligence,
+                displayName: "Apple Intelligence",
+                providerName: "On-Device",
+                symbolName: "apple.intelligence"
+            )
+        ]
+
+        for connection in settings.aiConnections {
+            for modelID in connection.models {
+                options.append(AIModelOption(
+                    selection: .api(connectionID: connection.id, modelID: modelID),
+                    displayName: modelID,
+                    providerName: connection.name.isEmpty ? connection.kind.shortTitle : connection.name,
+                    symbolName: connection.kind.symbolName
+                ))
+            }
+        }
+        return options
+    }
+
+    func label(for selection: AIModelSelection) -> String {
+        switch selection {
+        case .appleIntelligence:
+            return "Apple Intelligence"
+        case .api(let connectionID, let modelID):
+            if let conn = settings.aiConnections.first(where: { $0.id == connectionID }) {
+                let provider = conn.name.isEmpty ? conn.kind.shortTitle : conn.name
+                return "\(modelID) (\(provider))"
+            }
+            return modelID
+        }
+    }
+
+    func shortLabel(for selection: AIModelSelection) -> String {
+        switch selection {
+        case .appleIntelligence:
+            return "Apple Intelligence"
+        case .api(_, let modelID):
+            if modelID.count <= 24 { return modelID }
+            return String(modelID.prefix(23)) + "…"
+        }
+    }
+
+    func makeProvider(for selection: AIModelSelection) throws -> any AIProvider {
+        switch selection {
+        case .appleIntelligence:
+            return AppleIntelligenceProvider()
+        case .api(let connectionID, let modelID):
+            guard let connection = settings.aiConnections.first(where: { $0.id == connectionID }) else {
+                throw AIProviderError.connectionNotFound
+            }
+            _ = try AIURLPolicy.validateBaseURL(connection.baseURL)
+            let apiKey = AIKeychain.loadAPIKey(for: connectionID)
+            return HTTPAIProvider(connection: connection, modelID: modelID, apiKey: apiKey)
+        }
+    }
+
+    // MARK: - Chat Lifecycle
+
+    func startNewChat() {
+        // Let any previous chat finish in the background if still streaming?
+        // If we start a brand new chat, we detach the old conversation state so it finishes saving cleanly.
+        activeConversationID = UUID()
+        activeConversationTitle = "New Chat"
+        messages = []
+        selectedModel = resolvedSelection(settings.aiDefaultModel)
+        isStreaming = false
+    }
+
+    func openConversation(_ summary: AIConversationSummary) {
+        activeConversationID = summary.id
+        activeConversationTitle = summary.title
+        messages = ensureHistoryStore()?.loadMessages(conversationID: summary.id) ?? []
+        selectedModel = resolvedSelection(summary.modelSelection)
+        isStreaming = false
+    }
+
+    func selectChatModel(_ selection: AIModelSelection) {
+        selectedModel = selection
+        settings.aiDefaultModel = selection
+    }
+
+    func cycleChatModel(by delta: Int) {
+        let options = availableModelOptions()
+        guard options.count > 1 else { return }
+        let currentIndex = options.firstIndex(where: { $0.selection == selectedModel }) ?? 0
+        let nextIndex = (currentIndex + delta + options.count) % options.count
+        selectChatModel(options[nextIndex].selection)
+    }
+
+    var lastAssistantReply: String? {
+        messages.last(where: { $0.role == .assistant && !$0.isError && !$0.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })?.content
+    }
+
+    func stopChatStreaming() {
+        activeChatTask?.cancel()
+        activeChatTask = nil
+        isStreaming = false
+    }
+
+    func sendMessage(_ rawText: String) {
+        let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+
+        // If already streaming in this conversation, cancel the active stream before sending a new message
+        if isStreaming {
+            stopChatStreaming()
+        }
+
+        let conversationID = activeConversationID
+        if messages.isEmpty {
+            activeConversationTitle = AIContextBudget.makeConversationTitle(from: text)
+        }
+        let title = activeConversationTitle
+        let selection = resolvedSelection(selectedModel)
+        let modelLabel = label(for: selection)
+
+        let userMessage = AIChatMessage(role: .user, content: text)
+        let assistantMessageID = UUID()
+        let assistantPlaceholder = AIChatMessage(id: assistantMessageID, role: .assistant, content: "")
+
+        messages.append(userMessage)
+        let historyForRequest = messages
+        messages.append(assistantPlaceholder)
+        isStreaming = true
+
+        // Snapshot local messages array for background persistence even if user switches conversations
+        var backgroundMessages = messages
+
+        let systemPrompt: String? = {
+            if case .appleIntelligence = selection {
+                return nil
+            }
+            let prompt = settings.aiSystemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+            return prompt.isEmpty ? nil : prompt
+        }()
+
+        let retentionDays = settings.aiHistoryRetention.retentionDays
+
+        activeChatTask = Task { [weak self] in
+            guard let self else { return }
+
+            do {
+                let provider = try self.makeProvider(for: selection)
+                let stream = provider.stream(
+                    messages: historyForRequest,
+                    systemPrompt: systemPrompt,
+                    permissiveGuardrails: false
+                )
+
+                var accumulated = ""
+                for try await event in stream {
+                    try Task.checkCancellation()
+                    switch event {
+                    case .delta(let chunk):
+                        accumulated += chunk
+                        if let idx = backgroundMessages.firstIndex(where: { $0.id == assistantMessageID }) {
+                            backgroundMessages[idx].content = accumulated
+                        }
+                        if self.activeConversationID == conversationID,
+                           let idx = self.messages.firstIndex(where: { $0.id == assistantMessageID }) {
+                            self.messages[idx].content = accumulated
+                        }
+                    case .finished:
+                        break
+                    }
+                }
+
+                if accumulated.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    backgroundMessages.removeAll { $0.id == assistantMessageID }
+                    if self.activeConversationID == conversationID {
+                        self.messages.removeAll { $0.id == assistantMessageID }
+                    }
+                }
+
+                if self.activeConversationID == conversationID {
+                    self.isStreaming = false
+                }
+                self.ensureHistoryStore()?.saveConversation(
+                    id: conversationID,
+                    title: title,
+                    modelSelection: selection,
+                    modelLabel: modelLabel,
+                    messages: backgroundMessages,
+                    retentionDays: retentionDays
+                )
+            } catch is CancellationError {
+                if let idx = backgroundMessages.firstIndex(where: { $0.id == assistantMessageID }),
+                   backgroundMessages[idx].content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    backgroundMessages.remove(at: idx)
+                    if self.activeConversationID == conversationID {
+                        self.messages.removeAll { $0.id == assistantMessageID }
+                    }
+                }
+                if self.activeConversationID == conversationID {
+                    self.isStreaming = false
+                }
+                if !backgroundMessages.isEmpty {
+                    self.ensureHistoryStore()?.saveConversation(
+                        id: conversationID,
+                        title: title,
+                        modelSelection: selection,
+                        modelLabel: modelLabel,
+                        messages: backgroundMessages,
+                        retentionDays: retentionDays
+                    )
+                }
+            } catch {
+                let errorMsg = error.localizedDescription
+                if let idx = backgroundMessages.firstIndex(where: { $0.id == assistantMessageID }) {
+                    if backgroundMessages[idx].content.isEmpty {
+                        backgroundMessages[idx].content = errorMsg
+                        backgroundMessages[idx].isError = true
+                    } else {
+                        backgroundMessages[idx].content += "\n\n\(errorMsg)"
+                    }
+                }
+                if self.activeConversationID == conversationID,
+                   let idx = self.messages.firstIndex(where: { $0.id == assistantMessageID }) {
+                    if self.messages[idx].content.isEmpty {
+                        self.messages[idx].content = errorMsg
+                        self.messages[idx].isError = true
+                    } else {
+                        self.messages[idx].content += "\n\n\(errorMsg)"
+                    }
+                    self.isStreaming = false
+                }
+                self.ensureHistoryStore()?.saveConversation(
+                    id: conversationID,
+                    title: title,
+                    modelSelection: selection,
+                    modelLabel: modelLabel,
+                    messages: backgroundMessages,
+                    retentionDays: retentionDays
+                )
+            }
+        }
+    }
+
+    // MARK: - Quick Actions
+
+    func cancelQuickAction() {
+        activeQuickActionTask?.cancel()
+        activeQuickActionTask = nil
+        isQuickActionStreaming = false
+    }
+
+    func resetQuickActionState() {
+        cancelQuickAction()
+        activeQuickAction = nil
+        quickActionInputText = ""
+        quickActionResultText = ""
+        quickActionError = nil
+        quickActionNeedsInput = false
+    }
+
+    func prepareQuickAction(_ action: AIQuickAction, inputText: String?) {
+        cancelQuickAction()
+        activeQuickAction = action
+        quickActionResultText = ""
+        quickActionError = nil
+
+        let trimmed = inputText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        quickActionInputText = trimmed
+        if trimmed.isEmpty {
+            quickActionNeedsInput = true
+            isQuickActionStreaming = false
+        } else {
+            quickActionNeedsInput = false
+            runQuickAction(action, inputText: trimmed)
+        }
+    }
+
+    func submitQuickActionInput(_ text: String) {
+        guard let action = activeQuickAction else { return }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        quickActionInputText = trimmed
+        quickActionNeedsInput = false
+        runQuickAction(action, inputText: trimmed)
+    }
+
+    private func runQuickAction(_ action: AIQuickAction, inputText: String) {
+        cancelQuickAction()
+        quickActionResultText = ""
+        quickActionError = nil
+        isQuickActionStreaming = true
+
+        let selection = resolvedSelection(action.modelOverride ?? settings.aiQuickActionsModel)
+        let userContent = AIQuickActionPrompt.buildUserMessage(taskPrompt: action.prompt, inputText: inputText)
+        let promptMessages = [AIChatMessage(role: .user, content: userContent)]
+
+        activeQuickActionTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let provider = try self.makeProvider(for: selection)
+                let stream = provider.stream(
+                    messages: promptMessages,
+                    systemPrompt: AIQuickActionPrompt.systemInstruction,
+                    permissiveGuardrails: true
+                )
+
+                var accumulated = ""
+                for try await event in stream {
+                    try Task.checkCancellation()
+                    switch event {
+                    case .delta(let chunk):
+                        accumulated += chunk
+                        self.quickActionResultText = accumulated
+                    case .finished:
+                        break
+                    }
+                }
+
+                self.isQuickActionStreaming = false
+            } catch is CancellationError {
+                self.isQuickActionStreaming = false
+            } catch {
+                self.quickActionError = error.localizedDescription
+                self.isQuickActionStreaming = false
+            }
+        }
+    }
+
+    func resolvedSelection(_ preferred: AIModelSelection) -> AIModelSelection {
+        switch preferred {
+        case .appleIntelligence:
+            return .appleIntelligence
+        case .api(let connectionID, let modelID):
+            if let conn = settings.aiConnections.first(where: { $0.id == connectionID }),
+               conn.models.contains(modelID) {
+                return preferred
+            }
+            // Fall forward to Apple Intelligence if available, else first configured model
+            if AppleIntelligenceProvider.currentStatus().isAvailable {
+                return .appleIntelligence
+            }
+            if let firstConn = settings.aiConnections.first(where: { !$0.models.isEmpty }),
+               let firstModel = firstConn.models.first {
+                return .api(connectionID: firstConn.id, modelID: firstModel)
+            }
+            return .appleIntelligence
+        }
+    }
+}

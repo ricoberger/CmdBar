@@ -9,6 +9,12 @@ struct LauncherView: View {
     @FocusState private var isNewReminderTitleFocused: Bool
     @FocusState private var focusedScriptFormFieldID: String?
     @FocusState private var isTranslatorInputFocused: Bool
+    @State private var aiChatScrollPosition = ScrollPosition(edge: .bottom)
+    @State private var aiChatScrollOffsetY: CGFloat = 0
+    @State private var aiChatMaxScrollY: CGFloat = 0
+    @State private var aiQuickActionScrollPosition = ScrollPosition(edge: .top)
+    @State private var aiQuickActionScrollOffsetY: CGFloat = 0
+    @State private var aiQuickActionMaxScrollY: CGFloat = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -31,6 +37,10 @@ struct LauncherView: View {
                 translatorView
             } else if viewModel.activeRootCommand == .dictation {
                 dictationView
+            } else if viewModel.isShowingAIChat {
+                aiChatView
+            } else if viewModel.isShowingAIQuickAction {
+                aiQuickActionView
             } else if viewModel.isShowingStockDetail {
                 stockDetailView
             } else if let preview = viewModel.activeGeneratorPreview {
@@ -60,6 +70,23 @@ struct LauncherView: View {
         }
         .onChange(of: viewModel.isSearchInputDisabled) { _, isDisabled in
             if !isDisabled {
+                DispatchQueue.main.async {
+                    isSearchFocused = true
+                }
+            }
+        }
+        .onChange(of: viewModel.isShowingAIChat) { _, _ in
+            DispatchQueue.main.async {
+                isSearchFocused = true
+            }
+        }
+        .onChange(of: viewModel.isShowingAIQuickAction) { _, _ in
+            DispatchQueue.main.async {
+                isSearchFocused = true
+            }
+        }
+        .onChange(of: viewModel.aiManager.quickActionNeedsInput) { _, needsInput in
+            if needsInput {
                 DispatchQueue.main.async {
                     isSearchFocused = true
                 }
@@ -98,6 +125,27 @@ struct LauncherView: View {
             } else if viewModel.activeRootCommand == .dictation {
                 Spacer(minLength: 8)
                 dictationHeaderControls
+            } else if viewModel.isShowingAIChat || (viewModel.isShowingAIQuickAction && viewModel.aiManager.quickActionNeedsInput) {
+                TextField(
+                    viewModel.searchPlaceholder,
+                    text: $viewModel.query,
+                    axis: .vertical
+                )
+                .textFieldStyle(.plain)
+                .font(.system(size: 16, weight: .regular))
+                .lineLimit(1...3)
+                .focused($isSearchFocused)
+            } else if viewModel.isShowingAIQuickAction {
+                Spacer(minLength: 8)
+                if let action = viewModel.activeAIQuickAction {
+                    let selection = viewModel.aiManager.resolvedSelection(action.modelOverride ?? viewModel.settings.aiQuickActionsModel)
+                    Text(viewModel.aiManager.shortLabel(for: selection))
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Color.primary.opacity(0.06), in: Capsule())
+                }
             } else {
                 TextField(
                     viewModel.searchPlaceholder,
@@ -122,7 +170,31 @@ struct LauncherView: View {
                 }
             }
 
-            if viewModel.activeRootCommand == .calendar && !viewModel.isCreatingCalendarEvent {
+            if viewModel.isShowingAIChat {
+                let options = viewModel.aiManager.availableModelOptions()
+                Menu {
+                    ForEach(options) { option in
+                        Button {
+                            viewModel.aiManager.selectChatModel(option.selection)
+                        } label: {
+                            if viewModel.aiManager.selectedModel == option.selection {
+                                Label(option.fullDisplayName, systemImage: "checkmark")
+                            } else {
+                                Text(option.fullDisplayName)
+                            }
+                        }
+                    }
+                } label: {
+                    Text(viewModel.aiManager.shortLabel(for: viewModel.aiManager.selectedModel))
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.primary)
+                }
+                .menuStyle(.borderlessButton)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Color.primary.opacity(0.08), in: Capsule())
+                .fixedSize()
+            } else if viewModel.activeRootCommand == .calendar && !viewModel.isCreatingCalendarEvent {
                 Menu {
                     ForEach(CalendarRange.allCases) { range in
                         Button {
@@ -2018,5 +2090,553 @@ private struct StockChartView: View {
             }
             .frame(minWidth: 56, alignment: .trailing)
         }
+    }
+}
+
+// MARK: - AI Chat & Quick Action Views
+
+private extension LauncherView {
+    var aiChatView: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                if viewModel.aiManager.messages.isEmpty {
+                    VStack(spacing: 10) {
+                        Spacer(minLength: 80)
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 28, weight: .light))
+                            .foregroundStyle(.secondary)
+                        Text("Ask anything")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(.primary)
+                        Text(viewModel.aiManager.label(for: viewModel.aiManager.selectedModel))
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding()
+                } else {
+                    LazyVStack(alignment: .leading, spacing: 12) {
+                        ForEach(viewModel.aiManager.messages) { message in
+                            aiMessageRow(message)
+                                .id(message.id)
+                        }
+                        Color.clear
+                            .frame(height: 1)
+                            .id("ai-chat-bottom")
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                }
+            }
+            .scrollPosition($aiChatScrollPosition)
+            .onScrollGeometryChange(for: AIScrollMetrics.self) { geo in
+                AIScrollMetrics(
+                    offsetY: geo.contentOffset.y,
+                    maxY: max(0, geo.contentSize.height - geo.containerSize.height)
+                )
+            } action: { _, metrics in
+                aiChatScrollOffsetY = metrics.offsetY
+                aiChatMaxScrollY = metrics.maxY
+            }
+            .onChange(of: viewModel.aiScrollRequest) { _, request in
+                guard let request, viewModel.isShowingAIChat else { return }
+                let targetY = min(max(0, aiChatScrollOffsetY + request.delta), aiChatMaxScrollY)
+                withAnimation(.easeOut(duration: 0.12)) {
+                    aiChatScrollPosition.scrollTo(y: targetY)
+                }
+            }
+            .onAppear {
+                DispatchQueue.main.async {
+                    proxy.scrollTo("ai-chat-bottom", anchor: .bottom)
+                }
+            }
+            .onChange(of: viewModel.aiManager.activeConversationID) { _, _ in
+                DispatchQueue.main.async {
+                    proxy.scrollTo("ai-chat-bottom", anchor: .bottom)
+                }
+            }
+            .onChange(of: viewModel.aiManager.messages.count) { _, _ in
+                proxy.scrollTo("ai-chat-bottom", anchor: .bottom)
+            }
+            .onChange(of: viewModel.aiManager.messages.last?.content) { _, _ in
+                proxy.scrollTo("ai-chat-bottom", anchor: .bottom)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    @ViewBuilder
+    func aiMessageRow(_ message: AIChatMessage) -> some View {
+        if message.role == .user {
+            HStack {
+                Spacer(minLength: 60)
+                Text(message.content)
+                    .font(.system(size: 13.5))
+                    .textSelection(.enabled)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(Color.accentColor.opacity(0.18), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .foregroundStyle(.primary)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Image(systemName: message.isError ? "exclamationmark.triangle" : "sparkles")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(message.isError ? .red : .secondary)
+                    Text(message.isError ? "Error" : "Assistant")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(message.isError ? .red : .secondary)
+                    if viewModel.aiManager.isStreaming && message.id == viewModel.aiManager.messages.last?.id {
+                        ProgressView()
+                            .controlSize(.mini)
+                    }
+                    Spacer()
+                }
+
+                if message.content.isEmpty && viewModel.aiManager.isStreaming {
+                    Text("Thinking…")
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(.secondary)
+                } else if message.isError {
+                    Text(message.content)
+                        .font(.system(size: 13))
+                        .foregroundStyle(.red)
+                        .textSelection(.enabled)
+                } else {
+                    aiMarkdownText(message.content)
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(.primary)
+                        .textSelection(.enabled)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+    }
+
+    @ViewBuilder
+    func aiMarkdownText(_ source: String) -> some View {
+        AIMarkdownView(source: source)
+    }
+
+    var aiQuickActionView: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if viewModel.aiManager.quickActionNeedsInput {
+                VStack(spacing: 10) {
+                    Spacer()
+                    Image(systemName: viewModel.activeAIQuickAction?.symbolName ?? "wand.and.sparkles")
+                        .font(.system(size: 28, weight: .light))
+                        .foregroundStyle(.secondary)
+                    Text("No text selected")
+                        .font(.system(size: 15, weight: .medium))
+                    Text("Type or paste text in the bar above and press ↩ to run \(viewModel.activeAIQuickAction?.name ?? "this action").")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 40)
+                    Spacer()
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if let error = viewModel.aiManager.quickActionError {
+                            Label(error, systemImage: "exclamationmark.triangle")
+                                .font(.system(size: 13))
+                                .foregroundStyle(.red)
+                                .textSelection(.enabled)
+                                .padding(12)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        } else if viewModel.aiManager.quickActionResultText.isEmpty && viewModel.aiManager.isQuickActionStreaming {
+                            HStack(spacing: 8) {
+                                ProgressView()
+                                    .controlSize(.small)
+                                Text("Running \(viewModel.activeAIQuickAction?.name ?? "Quick Action")…")
+                                    .font(.system(size: 13.5))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .padding(.top, 12)
+                        } else {
+                            aiMarkdownText(viewModel.aiManager.quickActionResultText)
+                                .font(.system(size: 13.5))
+                                .foregroundStyle(.primary)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .padding(16)
+                }
+                .scrollPosition($aiQuickActionScrollPosition)
+                .onScrollGeometryChange(for: AIScrollMetrics.self) { geo in
+                    AIScrollMetrics(
+                        offsetY: geo.contentOffset.y,
+                        maxY: max(0, geo.contentSize.height - geo.containerSize.height)
+                    )
+                } action: { _, metrics in
+                    aiQuickActionScrollOffsetY = metrics.offsetY
+                    aiQuickActionMaxScrollY = metrics.maxY
+                }
+                .onChange(of: viewModel.aiScrollRequest) { _, request in
+                    guard let request, viewModel.isShowingAIQuickAction else { return }
+                    let targetY = min(max(0, aiQuickActionScrollOffsetY + request.delta), aiQuickActionMaxScrollY)
+                    withAnimation(.easeOut(duration: 0.12)) {
+                        aiQuickActionScrollPosition.scrollTo(y: targetY)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+private struct AIScrollMetrics: Equatable {
+    let offsetY: CGFloat
+    let maxY: CGFloat
+}
+
+private enum AIMarkdownBlock: Identifiable {
+    case heading(id: Int, level: Int, text: String)
+    case bulletItem(id: Int, indent: Int, text: String)
+    case orderedItem(id: Int, indent: Int, marker: String, text: String)
+    case blockquote(id: Int, text: String)
+    case codeBlock(id: Int, language: String?, code: String)
+    case horizontalRule(id: Int)
+    case table(id: Int, headers: [String], alignments: [HorizontalAlignment], rows: [[String]])
+    case paragraph(id: Int, text: String)
+
+    var id: Int {
+        switch self {
+        case .heading(let id, _, _),
+             .bulletItem(let id, _, _),
+             .orderedItem(let id, _, _, _),
+             .blockquote(let id, _),
+             .codeBlock(let id, _, _),
+             .horizontalRule(let id),
+             .table(let id, _, _, _),
+             .paragraph(let id, _):
+            return id
+        }
+    }
+}
+
+private struct AIMarkdownView: View {
+    let source: String
+
+    private var blocks: [AIMarkdownBlock] {
+        Self.parse(source)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(blocks) { block in
+                switch block {
+                case .heading(_, let level, let text):
+                    inlineText(text)
+                        .font(.system(size: level == 1 ? 16 : (level == 2 ? 15 : 14), weight: .semibold))
+                        .padding(.top, 2)
+
+                case .bulletItem(_, let indent, let text):
+                    HStack(alignment: .firstTextBaseline, spacing: 7) {
+                        Text("•")
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                        inlineText(text)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .padding(.leading, CGFloat(indent) * 14 + 4)
+
+                case .orderedItem(_, let indent, let marker, let text):
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(marker)
+                            .font(.system(size: 13, weight: .medium).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                        inlineText(text)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .padding(.leading, CGFloat(indent) * 14 + 4)
+
+                case .blockquote(_, let text):
+                    HStack(spacing: 8) {
+                        RoundedRectangle(cornerRadius: 1.5)
+                            .fill(Color.secondary.opacity(0.45))
+                            .frame(width: 3)
+                        inlineText(text)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .padding(.vertical, 2)
+
+                case .codeBlock(_, let language, let code):
+                    VStack(alignment: .leading, spacing: 4) {
+                        if let language, !language.isEmpty {
+                            Text(language)
+                                .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                        }
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            Text(code)
+                                .font(.system(size: 12, design: .monospaced))
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+                case .horizontalRule:
+                    Divider()
+                        .opacity(0.5)
+                        .padding(.vertical, 4)
+
+                case .table(_, let headers, let alignments, let rows):
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
+                            GridRow {
+                                ForEach(Array(headers.enumerated()), id: \.offset) { col, header in
+                                    let align = col < alignments.count ? alignments[col] : .leading
+                                    inlineText(header)
+                                        .font(.system(size: 12.5, weight: .semibold))
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 6)
+                                        .frame(maxWidth: .infinity, alignment: Alignment(horizontal: align, vertical: .center))
+                                }
+                            }
+                            .background(Color.primary.opacity(0.07))
+
+                            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                                Divider().opacity(0.35)
+                                GridRow {
+                                    ForEach(0..<headers.count, id: \.self) { col in
+                                        let cell = col < row.count ? row[col] : ""
+                                        let align = col < alignments.count ? alignments[col] : .leading
+                                        inlineText(cell)
+                                            .font(.system(size: 12.5))
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 5)
+                                            .frame(maxWidth: .infinity, alignment: Alignment(horizontal: align, vertical: .center))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
+                    )
+
+                case .paragraph(_, let text):
+                    inlineText(text)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+        .textSelection(.enabled)
+    }
+
+    @ViewBuilder
+    private func inlineText(_ text: String) -> some View {
+        if let attributed = try? AttributedString(
+            markdown: text,
+            options: AttributedString.MarkdownParsingOptions(
+                interpretedSyntax: .inlineOnlyPreservingWhitespace
+            )
+        ) {
+            Text(attributed)
+                .lineSpacing(3)
+        } else {
+            Text(text)
+                .lineSpacing(3)
+        }
+    }
+
+    private static func parse(_ input: String) -> [AIMarkdownBlock] {
+        let lines = input.components(separatedBy: .newlines)
+        var result: [AIMarkdownBlock] = []
+        var nextID = 0
+        var i = 0
+
+        func appendParagraph(_ buffer: inout [String]) {
+            guard !buffer.isEmpty else { return }
+            result.append(.paragraph(id: nextID, text: buffer.joined(separator: "\n")))
+            nextID += 1
+            buffer.removeAll()
+        }
+
+        var paragraphLines: [String] = []
+
+        while i < lines.count {
+            let line = lines[i]
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+
+            // Fenced code block
+            if trimmed.hasPrefix("```") {
+                appendParagraph(&paragraphLines)
+                let lang = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces)
+                var codeLines: [String] = []
+                i += 1
+                while i < lines.count {
+                    let codeLine = lines[i]
+                    if codeLine.trimmingCharacters(in: .whitespaces).hasPrefix("```") {
+                        i += 1
+                        break
+                    }
+                    codeLines.append(codeLine)
+                    i += 1
+                }
+                result.append(.codeBlock(id: nextID, language: lang.isEmpty ? nil : lang, code: codeLines.joined(separator: "\n")))
+                nextID += 1
+                continue
+            }
+
+            // Blank line separates paragraphs
+            if trimmed.isEmpty {
+                appendParagraph(&paragraphLines)
+                i += 1
+                continue
+            }
+
+            // Horizontal rule (---, ***, ___)
+            if isHorizontalRule(trimmed) {
+                appendParagraph(&paragraphLines)
+                result.append(.horizontalRule(id: nextID))
+                nextID += 1
+                i += 1
+                continue
+            }
+
+            // Markdown table (header row + separator row)
+            if i + 1 < lines.count,
+               trimmed.contains("|"),
+               let alignments = parseTableSeparator(lines[i + 1]) {
+                let headers = parseTableRow(trimmed)
+                if !headers.isEmpty && headers.count == alignments.count {
+                    appendParagraph(&paragraphLines)
+                    var tableRows: [[String]] = []
+                    i += 2
+                    while i < lines.count {
+                        let rowTrimmed = lines[i].trimmingCharacters(in: .whitespaces)
+                        guard !rowTrimmed.isEmpty && rowTrimmed.contains("|") else { break }
+                        tableRows.append(parseTableRow(rowTrimmed))
+                        i += 1
+                    }
+                    result.append(.table(id: nextID, headers: headers, alignments: alignments, rows: tableRows))
+                    nextID += 1
+                    continue
+                }
+            }
+
+            // Heading (# .. ###)
+            if trimmed.hasPrefix("#") {
+                let hashes = trimmed.prefix(while: { $0 == "#" })
+                if (1...4).contains(hashes.count) {
+                    let rest = trimmed.dropFirst(hashes.count)
+                    if rest.first == " " {
+                        appendParagraph(&paragraphLines)
+                        result.append(.heading(id: nextID, level: hashes.count, text: String(rest.dropFirst()).trimmingCharacters(in: .whitespaces)))
+                        nextID += 1
+                        i += 1
+                        continue
+                    }
+                }
+            }
+
+            // Blockquote
+            if trimmed.hasPrefix(">") {
+                appendParagraph(&paragraphLines)
+                var quoteLines: [String] = []
+                while i < lines.count {
+                    let qTrimmed = lines[i].trimmingCharacters(in: .whitespaces)
+                    guard qTrimmed.hasPrefix(">") else { break }
+                    let content = String(qTrimmed.dropFirst()).trimmingCharacters(in: .whitespaces)
+                    quoteLines.append(content)
+                    i += 1
+                }
+                result.append(.blockquote(id: nextID, text: quoteLines.joined(separator: "\n")))
+                nextID += 1
+                continue
+            }
+
+            // Bullet list item (*, -, +)
+            let leadingSpaces = line.prefix(while: { $0 == " " || $0 == "\t" }).count
+            let indentLevel = min(leadingSpaces / 2, 3)
+            if let first = trimmed.first, (first == "*" || first == "-" || first == "+"),
+               trimmed.count >= 2, trimmed[trimmed.index(after: trimmed.startIndex)] == " " {
+                appendParagraph(&paragraphLines)
+                let content = String(trimmed.dropFirst(2))
+                result.append(.bulletItem(id: nextID, indent: indentLevel, text: content))
+                nextID += 1
+                i += 1
+                continue
+            }
+
+            // Ordered list item (e.g. "1. ")
+            let digits = trimmed.prefix(while: { $0.isNumber })
+            if !digits.isEmpty && digits.count <= 3 {
+                let afterDigits = trimmed.dropFirst(digits.count)
+                if afterDigits.hasPrefix(". ") {
+                    appendParagraph(&paragraphLines)
+                    let content = String(afterDigits.dropFirst(2))
+                    result.append(.orderedItem(id: nextID, indent: indentLevel, marker: "\(digits).", text: content))
+                    nextID += 1
+                    i += 1
+                    continue
+                }
+            }
+
+            paragraphLines.append(line)
+            i += 1
+        }
+
+        appendParagraph(&paragraphLines)
+        return result
+    }
+
+    private static func isHorizontalRule(_ trimmed: String) -> Bool {
+        let compact = trimmed.filter { !$0.isWhitespace }
+        guard compact.count >= 3, let first = compact.first, first == "-" || first == "*" || first == "_" else {
+            return false
+        }
+        return compact.allSatisfy { $0 == first }
+    }
+
+    private static func parseTableRow(_ line: String) -> [String] {
+        var working = line.trimmingCharacters(in: .whitespaces)
+        if working.hasPrefix("|") { working.removeFirst() }
+        if working.hasSuffix("|") { working.removeLast() }
+        return working.split(separator: "|", omittingEmptySubsequences: false)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+    }
+
+    private static func parseTableSeparator(_ line: String) -> [HorizontalAlignment]? {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        guard trimmed.contains("|") else { return nil }
+        let cells = parseTableRow(trimmed)
+        guard !cells.isEmpty else { return nil }
+        var alignments: [HorizontalAlignment] = []
+        for cell in cells {
+            guard !cell.isEmpty else { return nil }
+            let startsColon = cell.hasPrefix(":")
+            let endsColon = cell.hasSuffix(":")
+            var core = cell
+            if startsColon { core.removeFirst() }
+            if endsColon && !core.isEmpty { core.removeLast() }
+            guard core.count >= 3 && core.allSatisfy({ $0 == "-" }) else { return nil }
+            if startsColon && endsColon {
+                alignments.append(.center)
+            } else if endsColon {
+                alignments.append(.trailing)
+            } else {
+                alignments.append(.leading)
+            }
+        }
+        return alignments
     }
 }

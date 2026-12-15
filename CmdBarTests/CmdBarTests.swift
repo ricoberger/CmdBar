@@ -415,10 +415,11 @@ struct CmdBarTests {
             clipboardMonitor: clipboardMonitor
         )
 
-        // Root overview shows exactly the 19 root commands (alphabetical, Settings last)
+        // Root overview shows exactly the 20 root commands (alphabetical, Settings last)
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 19)
+        #expect(vm.results.count == 20)
         #expect(vm.results.map(\.title) == [
+            "AI",
             "Apps",
             "Calendar",
             "Clipboard",
@@ -455,10 +456,10 @@ struct CmdBarTests {
         #expect(vm.results.count == 1)
         #expect(vm.results[0].category == .clipboard)
 
-        // Exiting returns to the 19 root commands
+        // Exiting returns to the 20 root commands
         vm.exitToRoot()
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 19)
+        #expect(vm.results.count == 20)
     }
 
     // MARK: - Apps Settings & Custom Search Paths
@@ -1209,9 +1210,14 @@ struct CmdBarTests {
             FooterShortcutHint(key: "⎋", label: "Back"),
         ])
 
-        // Unmatched root search falls back to Web Search
+        // Unmatched root search falls back to Ask AI first, then Quicklinks
         vm.exitToRoot()
         vm.query = "zzzznonexistentquery"
+        #expect(vm.footerHints == [
+            FooterShortcutHint(key: "↩", label: "Ask AI"),
+            FooterShortcutHint(key: "⎋", label: "Close"),
+        ])
+        vm.selectedIndex = 1
         #expect(vm.footerHints == [
             FooterShortcutHint(key: "↩", label: "Open"),
             FooterShortcutHint(key: "⌘↩", label: "Copy URL"),
@@ -2618,11 +2624,12 @@ struct CmdBarTests {
         vm.selectedIndex = projIndex
         #expect(vm.footerHints.contains(FooterShortcutHint(key: "⌘↩", label: "Reveal")))
 
-        // Root search falls back ONLY to fallback-enabled quicklinks in list order
+        // Root search falls back to Ask AI first, then fallback-enabled quicklinks in list order
         vm.query = "zxqv-unmatched-query-xyz"
-        #expect(vm.results.count == 2)
-        #expect(vm.results[0].title == "DuckDuckGo: zxqv-unmatched-query-xyz")
-        #expect(vm.results[1].title == "Kagi: zxqv-unmatched-query-xyz")
+        #expect(vm.results.count == 3)
+        #expect(vm.results[0].title == "Ask AI: \"zxqv-unmatched-query-xyz\"")
+        #expect(vm.results[1].title == "DuckDuckGo: zxqv-unmatched-query-xyz")
+        #expect(vm.results[2].title == "Kagi: zxqv-unmatched-query-xyz")
 
         // Root search does NOT show fallback quicklinks when local results match
         vm.query = "timer"
@@ -2667,6 +2674,7 @@ struct CmdBarTests {
         settings.setCommandEnabled(.safari, false)
         settings.setCommandEnabled(.system, false)
         settings.setCommandEnabled(.quicklinks, false)
+        settings.setCommandEnabled(.ai, false)
 
         let apps = Apps(searchPaths: [])
         let clipboardStore = ClipboardStore(databasePath: ":memory:")
@@ -3554,5 +3562,185 @@ struct CmdBarTests {
 
         vm.navigateBack()
         #expect(vm.activeRootCommand == nil)
+    }
+
+    // MARK: - AI
+
+    @Test func aiURLPolicyAllowsHTTPAndHTTPSAndBuildsEndpoints() throws {
+        // Allows HTTPS and HTTP on any host (including LAN / Tailscale local models)
+        let lan = try AIURLPolicy.completionURL(baseURL: "http://100.64.0.12:11434/v1", wireFormat: .openAICompatible)
+        #expect(lan.absoluteString == "http://100.64.0.12:11434/v1/chat/completions")
+
+        let openai = try AIURLPolicy.completionURL(baseURL: "https://api.openai.com/v1", wireFormat: .openAICompatible)
+        #expect(openai.absoluteString == "https://api.openai.com/v1/chat/completions")
+
+        let anthropic = try AIURLPolicy.completionURL(baseURL: "https://api.anthropic.com", wireFormat: .anthropicMessages)
+        #expect(anthropic.absoluteString == "https://api.anthropic.com/v1/messages")
+
+        let models = try AIURLPolicy.modelsURL(baseURL: "http://macbook.local:1234/v1", wireFormat: .openAICompatible)
+        #expect(models.absoluteString == "http://macbook.local:1234/v1/models")
+
+        #expect(throws: AIProviderError.self) {
+            _ = try AIURLPolicy.validateBaseURL("ftp://example.com/v1")
+        }
+        #expect(throws: AIProviderError.self) {
+            _ = try AIURLPolicy.validateBaseURL("file:///etc/passwd")
+        }
+    }
+
+    @Test func aiContextBudgetTrimsOldestMessagesAndBuildsTitle() {
+        let m1 = AIChatMessage(role: .user, content: String(repeating: "a", count: 60))
+        let m2 = AIChatMessage(role: .assistant, content: String(repeating: "b", count: 60))
+        let m3 = AIChatMessage(role: .user, content: "latest question")
+
+        let bounded = AIContextBudget.boundedMessages([m1, m2, m3], maxCharacters: 100)
+        #expect(bounded.count == 2)
+        #expect(bounded[0].id == m2.id)
+        #expect(bounded[1].id == m3.id)
+
+        let title = AIContextBudget.makeConversationTitle(from: "  First line\nSecond line  ")
+        #expect(title == "First line Second line")
+    }
+
+    @Test func aiSSEParserDecodesOpenAIAnthropicAndRedactsErrors() throws {
+        let openAIData = #"{"choices":[{"delta":{"content":"Hello "}}]}"#
+        #expect(AISSEParser.extractOpenAIDelta(from: openAIData) == "Hello ")
+
+        let anthropicData = #"{"type":"content_block_delta","delta":{"type":"text_delta","text":"world"}}"#
+        #expect(try AISSEParser.extractAnthropicDelta(from: anthropicData) == "world")
+
+        let anthropicError = #"{"type":"error","error":{"message":"Rate limited"}}"#
+        #expect(throws: AIProviderError.self) {
+            _ = try AISSEParser.extractAnthropicDelta(from: anthropicError)
+        }
+
+        let errBody = Data(#"{"error":{"message":"Invalid key sk-secret-12345678"}}"#.utf8)
+        let parsed = AISSEParser.extractErrorMessage(from: errBody, redactKey: "sk-secret-12345678")
+        #expect(parsed == "Invalid key [redacted]")
+    }
+
+    @Test func aiHTTPProviderBuildsOpenAIAndAnthropicRequests() throws {
+        let openAIConn = AIConnection(name: "Local", kind: .custom, baseURL: "http://192.168.1.5:11434/v1", models: ["llama3"])
+        let openAIProvider = HTTPAIProvider(connection: openAIConn, modelID: "llama3", apiKey: nil)
+        let req1 = try openAIProvider.buildStreamRequest(
+            messages: [AIChatMessage(role: .user, content: "Hi")],
+            systemPrompt: "Be brief"
+        )
+        #expect(req1.value(forHTTPHeaderField: "Authorization") == nil)
+        let body1 = try JSONSerialization.jsonObject(with: try #require(req1.httpBody)) as? [String: Any]
+        #expect(body1?["model"] as? String == "llama3")
+        #expect((body1?["messages"] as? [[String: String]])?.first?["role"] == "system")
+
+        let claudeConn = AIConnection(name: "Claude", kind: .anthropic, baseURL: "https://api.anthropic.com", models: ["claude-sonnet-4-5"])
+        let claudeProvider = HTTPAIProvider(connection: claudeConn, modelID: "claude-sonnet-4-5", apiKey: "sk-ant-test")
+        let req2 = try claudeProvider.buildStreamRequest(
+            messages: [AIChatMessage(role: .user, content: "Hi")],
+            systemPrompt: "Be concise"
+        )
+        #expect(req2.value(forHTTPHeaderField: "x-api-key") == "sk-ant-test")
+        #expect(req2.value(forHTTPHeaderField: "anthropic-version") == "2023-06-01")
+        let body2 = try JSONSerialization.jsonObject(with: try #require(req2.httpBody)) as? [String: Any]
+        #expect(body2?["system"] as? String == "Be concise")
+    }
+
+    @Test @MainActor func aiChatHistoryStorePersistsSearchesDeletesAndPrunes() {
+        let store = AIChatHistoryStore(databasePath: ":memory:", retentionDays: nil)
+        let convID = UUID()
+        let msgs = [
+            AIChatMessage(role: .user, content: "How does Swift concurrency work?"),
+            AIChatMessage(role: .assistant, content: "Swift uses actors and structured concurrency."),
+        ]
+        store.saveConversation(
+            id: convID,
+            title: "How does Swift concurrency work?",
+            modelSelection: .appleIntelligence,
+            modelLabel: "Apple Intelligence",
+            messages: msgs,
+            retentionDays: nil
+        )
+
+        #expect(store.conversationCount() == 1)
+        let all = store.listConversations()
+        #expect(all.count == 1)
+        #expect(all[0].title == "How does Swift concurrency work?")
+        #expect(all[0].messageCount == 2)
+
+        // Search matches message content as well as title
+        #expect(store.listConversations(query: "actors").count == 1)
+        #expect(store.listConversations(query: "nonexistent-xyz").isEmpty)
+
+        // Reload messages in order
+        let loaded = store.loadMessages(conversationID: convID)
+        #expect(loaded.count == 2)
+        #expect(loaded[0].role == .user)
+        #expect(loaded[1].role == .assistant)
+
+        // Delete removes conversation
+        store.deleteConversation(id: convID)
+        #expect(store.conversationCount() == 0)
+    }
+
+    @Test @MainActor func aiNavigationFallbackHistoryAndQuickActions() throws {
+        let suiteName = "cmdbar.tests.ai.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        let historyStore = AIChatHistoryStore(databasePath: ":memory:", retentionDays: nil)
+        let aiManager = AIManager(settings: settings, historyStore: historyStore)
+
+        let convID = UUID()
+        historyStore.saveConversation(
+            id: convID,
+            title: "Explain SQLite WAL",
+            modelSelection: .appleIntelligence,
+            modelLabel: "Apple Intelligence",
+            messages: [
+                AIChatMessage(role: .user, content: "Explain SQLite WAL"),
+                AIChatMessage(role: .assistant, content: "Write-ahead logging improves concurrency."),
+            ],
+            retentionDays: nil
+        )
+
+        let apps = Apps(searchPaths: [])
+        let clipboardStore = ClipboardStore(databasePath: ":memory:")
+        let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
+        let vm = LauncherViewModel(
+            settings: settings,
+            apps: apps,
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor,
+            aiManager: aiManager
+        )
+
+        // Selecting AI root command shows AI: New Chat, AI: History, and all Quick Actions directly
+        vm.enterRootCommand(.ai)
+        #expect(vm.activeRootCommand == .ai)
+        #expect(vm.results.map(\.title) == [
+            "AI: New Chat",
+            "AI: History",
+            "AI: Fix Grammar",
+            "AI: Rewrite",
+            "AI: Summarize",
+        ])
+
+        // Entering History shows saved conversation and supports deletion
+        vm.enterAISubcommand(.history)
+        #expect(vm.results.count == 1)
+        #expect(vm.results[0].title == "Explain SQLite WAL")
+        #expect(vm.results[0].isDeletable == true)
+
+        vm.deleteSelectedClipboardEntry()
+        #expect(vm.results.isEmpty)
+        #expect(historyStore.conversationCount() == 0)
+
+        // Root search fallback respects aiSearchFallback toggle
+        vm.exitToRoot()
+        vm.query = "zxqv-ask-ai-fallback"
+        #expect(vm.results.first?.title == "Ask AI: \"zxqv-ask-ai-fallback\"")
+
+        settings.aiSearchFallback = false
+        vm.rebuildResults()
+        #expect(vm.results.allSatisfy { $0.category != .ai })
     }
 }

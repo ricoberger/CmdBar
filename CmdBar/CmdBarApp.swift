@@ -33,6 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private let translatorManager = TranslatorManager()
     private let dictationManager = DictationManager()
     private let stocksService = StocksService()
+    private var aiManager: AIManager!
     private let settingsRouter = SettingsRouter()
     private let emojiCatalog = EmojiCatalog()
     private var apps: Apps!
@@ -66,10 +67,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         static let openMenuBar: UInt32 = 20
         static let openDictation: UInt32 = 21
         static let openStocks: UInt32 = 22
+        static let openAINewChat: UInt32 = 23
+        static let openAIHistory: UInt32 = 24
         static let windowLayoutBase: UInt32 = 100
         static let scriptSourceBase: UInt32 = 200
         static let systemActionBase: UInt32 = 300
         static let quicklinkBase: UInt32 = 400
+        static let aiQuickActionBase: UInt32 = 500
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -87,6 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         if settings.isCommandEnabled(.clipboard) {
             clipboardMonitor.start()
         }
+        aiManager = AIManager(settings: settings)
 
         viewModel = LauncherViewModel(
             settings: settings,
@@ -103,7 +108,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             remindersManager: remindersManager,
             translatorManager: translatorManager,
             dictationManager: dictationManager,
-            stocksService: stocksService
+            stocksService: stocksService,
+            aiManager: aiManager
         )
         viewModel.onDismiss = { [weak self] in
             self?.hideLauncher()
@@ -193,6 +199,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         settings.onRemindersDisplayChanged = { [weak self] in
             self?.remindersMenuBar?.update()
         }
+        settings.onAIHistoryRetentionChanged = { [weak self] in
+            self?.aiManager.applyRetentionPolicy()
+        }
 
         updateCheckService.checkForUpdate()
     }
@@ -222,6 +231,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
         hotkeyManager.register(id: HotkeyID.toggleLauncher, hotkey: settings.hotkey) { [weak self] in
             self?.toggleLauncher(rootCommand: nil)
+        }
+
+        if settings.isCommandEnabled(.ai) {
+            if let combo = settings.aiNewChatHotkey {
+                hotkeyManager.register(id: HotkeyID.openAINewChat, hotkey: combo) { [weak self] in
+                    self?.toggleLauncher(rootCommand: .ai, aiSubcommand: .newChat)
+                }
+            }
+            if let combo = settings.aiHistoryHotkey {
+                hotkeyManager.register(id: HotkeyID.openAIHistory, hotkey: combo) { [weak self] in
+                    self?.toggleLauncher(rootCommand: .ai, aiSubcommand: .history)
+                }
+            }
+            for (index, action) in settings.aiQuickActions.enumerated() {
+                guard let combo = action.hotkey else { continue }
+                let actionID = action.id
+                hotkeyManager.register(id: HotkeyID.aiQuickActionBase + UInt32(index), hotkey: combo) { [weak self] in
+                    self?.triggerAIQuickActionHotkey(actionID: actionID)
+                }
+            }
         }
 
         if settings.isCommandEnabled(.apps), let appsHotkey = settings.appsHotkey {
@@ -518,6 +547,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         self.panel = panel
     }
 
+    private func triggerAIQuickActionHotkey(actionID: UUID) {
+        guard settings.isCommandEnabled(.ai),
+              settings.aiQuickActions.contains(where: { $0.id == actionID }) else { return }
+
+        let currentFrontmost = NSWorkspace.shared.frontmostApplication
+        let previousApp: NSRunningApplication?
+        if currentFrontmost?.bundleIdentifier == Bundle.main.bundleIdentifier {
+            previousApp = viewModel.previousApp
+        } else {
+            previousApp = currentFrontmost
+        }
+
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let captured = await self.clipboardMonitor.captureSelectedText(from: previousApp)
+            self.showLauncher(
+                rootCommand: .ai,
+                aiQuickActionID: actionID,
+                capturedQuickActionText: captured
+            )
+        }
+    }
+
     private func toggleLauncher(
         rootCommand: RootCommand?,
         windowSwitcherOnly: Bool = false,
@@ -525,7 +577,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         systemAudioDirection: AudioDirection? = nil,
         settingSystemVolume: Bool = false,
         scriptSourceID: String? = nil,
-        quicklinkID: UUID? = nil
+        quicklinkID: UUID? = nil,
+        aiSubcommand: AISubcommand? = nil,
+        aiQuickActionID: UUID? = nil
     ) {
         if panel?.isVisible == true {
             if rootCommand == nil
@@ -535,7 +589,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                     && viewModel.activeSystemAudioDirection == systemAudioDirection
                     && viewModel.isSettingSystemVolume == settingSystemVolume
                     && viewModel.activeScriptSource?.id == scriptSourceID
-                    && viewModel.activeQuicklink?.id == quicklinkID) {
+                    && viewModel.activeQuicklink?.id == quicklinkID
+                    && viewModel.activeAISubcommand == aiSubcommand
+                    && viewModel.activeAIQuickAction?.id == aiQuickActionID) {
                 hideLauncher(restorePreviousApp: true)
                 return
             }
@@ -547,7 +603,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             systemAudioDirection: systemAudioDirection,
             settingSystemVolume: settingSystemVolume,
             scriptSourceID: scriptSourceID,
-            quicklinkID: quicklinkID
+            quicklinkID: quicklinkID,
+            aiSubcommand: aiSubcommand,
+            aiQuickActionID: aiQuickActionID
         )
     }
 
@@ -558,7 +616,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         systemAudioDirection: AudioDirection? = nil,
         settingSystemVolume: Bool = false,
         scriptSourceID: String? = nil,
-        quicklinkID: UUID? = nil
+        quicklinkID: UUID? = nil,
+        aiSubcommand: AISubcommand? = nil,
+        aiQuickActionID: UUID? = nil,
+        capturedQuickActionText: String? = nil
     ) {
         guard let panel else { return }
 
@@ -577,7 +638,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             initialSystemAudioDirection: systemAudioDirection,
             initialSettingSystemVolume: settingSystemVolume,
             initialScriptSourceID: scriptSourceID,
-            initialQuicklinkID: quicklinkID
+            initialQuicklinkID: quicklinkID,
+            initialAISubcommand: aiSubcommand,
+            initialAIQuickActionID: aiQuickActionID,
+            capturedQuickActionText: capturedQuickActionText
         )
 
         panel.positionOnScreen(
@@ -608,6 +672,114 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             guard let self, self.panel?.isKeyWindow == true else { return event }
 
             let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+
+            // AI Chat view: top search bar is the 1–3 line prompt input.
+            // Return sends, Shift+Return inserts newline, Cmd+Return copies last reply,
+            // Esc stops active stream or goes back.
+            if self.viewModel.isShowingAIChat {
+                switch Int(event.keyCode) {
+                case kVK_Escape:
+                    self.viewModel.navigateBack()
+                    return nil
+                case kVK_Return, kVK_ANSI_KeypadEnter:
+                    if mods.contains(.shift) {
+                        if let fieldEditor = self.panel?.firstResponder as? NSTextView {
+                            fieldEditor.insertNewlineIgnoringFieldEditor(nil)
+                        } else {
+                            self.viewModel.query.append("\n")
+                        }
+                        return nil
+                    }
+                    if mods == .command {
+                        self.viewModel.pasteLastAIChatReply(copyOnly: true)
+                        return nil
+                    }
+                    if mods.isEmpty {
+                        self.viewModel.sendAIChatMessage()
+                        return nil
+                    }
+                    return event
+                case kVK_DownArrow where mods.intersection([.command, .option, .control, .shift]).isEmpty
+                    && !self.viewModel.query.contains("\n"):
+                    self.viewModel.scrollAIView(by: 80)
+                    return nil
+                case kVK_UpArrow where mods.intersection([.command, .option, .control, .shift]).isEmpty
+                    && !self.viewModel.query.contains("\n"):
+                    self.viewModel.scrollAIView(by: -80)
+                    return nil
+                case kVK_ANSI_N where mods == .control,
+                     kVK_ANSI_J where mods == .control:
+                    self.viewModel.scrollAIView(by: 80)
+                    return nil
+                case kVK_ANSI_P where mods == .control,
+                     kVK_ANSI_K where mods == .control:
+                    self.viewModel.scrollAIView(by: -80)
+                    return nil
+                case kVK_Tab where mods.isEmpty || mods == .shift:
+                    self.viewModel.cycleAIChatModel(by: mods == .shift ? -1 : 1)
+                    return nil
+                case kVK_ANSI_Comma where mods == .command:
+                    self.hideLauncher()
+                    self.openSettings(section: .ai)
+                    return nil
+                default:
+                    return event
+                }
+            }
+
+            // AI Quick Action view: Return submits input (if waiting for input) or pastes result,
+            // Cmd+Return copies result only, Esc cancels/goes back.
+            if self.viewModel.isShowingAIQuickAction {
+                switch Int(event.keyCode) {
+                case kVK_Escape:
+                    self.viewModel.navigateBack()
+                    return nil
+                case kVK_DownArrow where mods.intersection([.command, .option, .control, .shift]).isEmpty
+                    && !self.viewModel.aiManager.quickActionNeedsInput:
+                    self.viewModel.scrollAIView(by: 80)
+                    return nil
+                case kVK_UpArrow where mods.intersection([.command, .option, .control, .shift]).isEmpty
+                    && !self.viewModel.aiManager.quickActionNeedsInput:
+                    self.viewModel.scrollAIView(by: -80)
+                    return nil
+                case kVK_ANSI_N where mods == .control && !self.viewModel.aiManager.quickActionNeedsInput,
+                     kVK_ANSI_J where mods == .control && !self.viewModel.aiManager.quickActionNeedsInput:
+                    self.viewModel.scrollAIView(by: 80)
+                    return nil
+                case kVK_ANSI_P where mods == .control && !self.viewModel.aiManager.quickActionNeedsInput,
+                     kVK_ANSI_K where mods == .control && !self.viewModel.aiManager.quickActionNeedsInput:
+                    self.viewModel.scrollAIView(by: -80)
+                    return nil
+                case kVK_Return, kVK_ANSI_KeypadEnter:
+                    if mods.contains(.shift) && self.viewModel.aiManager.quickActionNeedsInput {
+                        if let fieldEditor = self.panel?.firstResponder as? NSTextView {
+                            fieldEditor.insertNewlineIgnoringFieldEditor(nil)
+                        } else {
+                            self.viewModel.query.append("\n")
+                        }
+                        return nil
+                    }
+                    if mods == .command {
+                        self.viewModel.applyAIQuickActionResult(copyOnly: true)
+                        return nil
+                    }
+                    if mods.isEmpty {
+                        if self.viewModel.aiManager.quickActionNeedsInput {
+                            self.viewModel.submitAIQuickActionInput()
+                        } else {
+                            self.viewModel.applyAIQuickActionResult(copyOnly: false)
+                        }
+                        return nil
+                    }
+                    return event
+                case kVK_ANSI_Comma where mods == .command:
+                    self.hideLauncher()
+                    self.openSettings(section: .ai)
+                    return nil
+                default:
+                    return event
+                }
+            }
 
             // When in Dictation view, handle Esc (cancel/back), Return (paste), Cmd+Return (copy),
             // Cmd+R (restart), Tab/Shift+Tab (cycle Quick Switch language), and Cmd+,.
@@ -896,7 +1068,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 updateCheckService: updateCheckService,
                 translatorManager: translatorManager,
                 dictationManager: dictationManager,
-                stocksService: stocksService
+                stocksService: stocksService,
+                aiManager: aiManager
             )
         )
         self.settingsWindow = window

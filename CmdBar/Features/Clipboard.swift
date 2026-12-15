@@ -434,6 +434,70 @@ final class ClipboardMonitor {
         }
     }
 
+    /// Captures selected text from `app`: tries Accessibility (`AXSelectedText`) first, then falls back
+    /// to a clipboard-preserving synthetic `⌘C` guarded by `NSPasteboard.changeCount`.
+    func captureSelectedText(from app: NSRunningApplication?) async -> String? {
+        if let axText = TranslatorManager.readSelectedText(from: app) {
+            return axText
+        }
+
+        guard AXIsProcessTrusted(), let app, app.bundleIdentifier != Bundle.main.bundleIdentifier else {
+            return nil
+        }
+
+        let pb = NSPasteboard.general
+        let savedItems: [[(NSPasteboard.PasteboardType, Data)]] = (pb.pasteboardItems ?? []).map { item in
+            item.types.compactMap { type in
+                guard let data = item.data(forType: type) else { return nil }
+                return (type, data)
+            }
+        }.filter { !$0.isEmpty }
+
+        let beforeCount = pb.changeCount
+        Self.synthesizeCommandC()
+
+        var copied: String?
+        for _ in 0..<12 {
+            try? await Task.sleep(for: .milliseconds(25))
+            if pb.changeCount != beforeCount {
+                let raw = pb.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                if let raw, !raw.isEmpty {
+                    copied = String(raw.prefix(20_000))
+                }
+                break
+            }
+        }
+
+        if pb.changeCount != beforeCount {
+            pb.clearContents()
+            if !savedItems.isEmpty {
+                let restored: [NSPasteboardItem] = savedItems.map { entries in
+                    let item = NSPasteboardItem()
+                    for (type, data) in entries {
+                        item.setData(data, forType: type)
+                    }
+                    return item
+                }
+                pb.writeObjects(restored)
+            }
+            self.ignoredChangeCount = pb.changeCount
+            self.lastChangeCount = pb.changeCount
+        }
+
+        return copied
+    }
+
+    private static func synthesizeCommandC() {
+        let source = CGEventSource(stateID: .combinedSessionState)
+        let keyDown = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_C), keyDown: true)
+        keyDown?.flags = .maskCommand
+        let keyUp = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_C), keyDown: false)
+        keyUp?.flags = .maskCommand
+
+        keyDown?.post(tap: .cghidEventTap)
+        keyUp?.post(tap: .cghidEventTap)
+    }
+
     private static func synthesizeCommandV() {
         let source = CGEventSource(stateID: .combinedSessionState)
         let keyDown = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: true)

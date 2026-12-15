@@ -167,6 +167,8 @@ nonisolated enum DisplayPreference: String, CaseIterable, Identifiable, Codable,
 
 nonisolated struct SettingsSnapshot: Codable, Equatable, Sendable {
     var hotkey: HotkeyCombo?
+    var aiNewChatHotkey: HotkeyCombo?
+    var aiHistoryHotkey: HotkeyCombo?
     var appsHotkey: HotkeyCombo?
     var calendarHotkey: HotkeyCombo?
     var menuBarHotkey: HotkeyCombo?
@@ -223,6 +225,8 @@ nonisolated struct SettingsSnapshot: Codable, Equatable, Sendable {
     var dictationQuickSwitchLanguages: [String]?
     var dictationMuteAudioWhileRecording: Bool?
     var stockWatchlist: [StockWatchlistItem]?
+    var aiSearchFallback: Bool?
+    var aiHistoryRetention: AIHistoryRetention?
     var disabledRootCommands: [String]?
 }
 
@@ -233,6 +237,47 @@ final class SettingsStore {
     var hotkey: HotkeyCombo {
         didSet { saveCodable(hotkey, forKey: Keys.hotkey); onHotkeysChanged?() }
     }
+
+    var aiNewChatHotkey: HotkeyCombo? {
+        didSet { saveOptionalCodable(aiNewChatHotkey, forKey: Keys.aiNewChatHotkey); onHotkeysChanged?() }
+    }
+
+    var aiHistoryHotkey: HotkeyCombo? {
+        didSet { saveOptionalCodable(aiHistoryHotkey, forKey: Keys.aiHistoryHotkey); onHotkeysChanged?() }
+    }
+
+    var aiConnections: [AIConnection] {
+        didSet { saveCodable(aiConnections, forKey: Keys.aiConnections) }
+    }
+
+    var aiDefaultModel: AIModelSelection {
+        didSet { saveCodable(aiDefaultModel, forKey: Keys.aiDefaultModel) }
+    }
+
+    var aiQuickActionsModel: AIModelSelection {
+        didSet { saveCodable(aiQuickActionsModel, forKey: Keys.aiQuickActionsModel) }
+    }
+
+    var aiQuickActions: [AIQuickAction] {
+        didSet { saveCodable(aiQuickActions, forKey: Keys.aiQuickActions); onHotkeysChanged?() }
+    }
+
+    var aiSystemPrompt: String {
+        didSet { defaults.set(aiSystemPrompt, forKey: Keys.aiSystemPrompt) }
+    }
+
+    var aiSearchFallback: Bool {
+        didSet { defaults.set(aiSearchFallback, forKey: Keys.aiSearchFallback) }
+    }
+
+    var aiHistoryRetention: AIHistoryRetention {
+        didSet {
+            defaults.set(aiHistoryRetention.rawValue, forKey: Keys.aiHistoryRetention)
+            onAIHistoryRetentionChanged?()
+        }
+    }
+
+    var onAIHistoryRetentionChanged: (() -> Void)?
 
     var appsHotkey: HotkeyCombo? {
         didSet { saveOptionalCodable(appsHotkey, forKey: Keys.appsHotkey); onHotkeysChanged?() }
@@ -620,11 +665,38 @@ final class SettingsStore {
         static let clipboardRetentionDays = "cmdbar.clipboardRetentionDays"
         static let autoPasteOnSelect = "cmdbar.autoPasteOnSelect"
         static let displayPreference = "cmdbar.displayPreference"
+        static let aiNewChatHotkey = "cmdbar.aiNewChatHotkey"
+        static let aiHistoryHotkey = "cmdbar.aiHistoryHotkey"
+        static let aiConnections = "cmdbar.aiConnections"
+        static let aiDefaultModel = "cmdbar.aiDefaultModel"
+        static let aiQuickActionsModel = "cmdbar.aiQuickActionsModel"
+        static let aiQuickActions = "cmdbar.aiQuickActions"
+        static let aiSystemPrompt = "cmdbar.aiSystemPrompt"
+        static let aiSearchFallback = "cmdbar.aiSearchFallback"
+        static let aiHistoryRetention = "cmdbar.aiHistoryRetention"
     }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         self.hotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.hotkey) ?? .defaultHotkey
+        self.aiNewChatHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.aiNewChatHotkey)
+        self.aiHistoryHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.aiHistoryHotkey)
+        self.aiConnections = Self.loadCodable([AIConnection].self, from: defaults, forKey: Keys.aiConnections) ?? []
+        self.aiDefaultModel = Self.loadCodable(AIModelSelection.self, from: defaults, forKey: Keys.aiDefaultModel) ?? .appleIntelligence
+        self.aiQuickActionsModel = Self.loadCodable(AIModelSelection.self, from: defaults, forKey: Keys.aiQuickActionsModel) ?? .appleIntelligence
+        self.aiQuickActions = Self.loadCodable([AIQuickAction].self, from: defaults, forKey: Keys.aiQuickActions) ?? AIQuickAction.defaultActions
+        self.aiSystemPrompt = defaults.string(forKey: Keys.aiSystemPrompt) ?? ""
+        if defaults.object(forKey: Keys.aiSearchFallback) != nil {
+            self.aiSearchFallback = defaults.bool(forKey: Keys.aiSearchFallback)
+        } else {
+            self.aiSearchFallback = true
+        }
+        if defaults.object(forKey: Keys.aiHistoryRetention) != nil,
+           let retention = AIHistoryRetention(rawValue: defaults.integer(forKey: Keys.aiHistoryRetention)) {
+            self.aiHistoryRetention = retention
+        } else {
+            self.aiHistoryRetention = .thirtyDays
+        }
         self.appsHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.appsHotkey)
         self.calendarHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.calendarHotkey)
         self.calendarRange = defaults.string(forKey: Keys.calendarRange).flatMap(CalendarRange.init(rawValue:)) ?? .next7Days
@@ -781,6 +853,8 @@ final class SettingsStore {
     func makeSnapshot() -> SettingsSnapshot {
         SettingsSnapshot(
             hotkey: hotkey,
+            aiNewChatHotkey: aiNewChatHotkey,
+            aiHistoryHotkey: aiHistoryHotkey,
             appsHotkey: appsHotkey,
             calendarHotkey: calendarHotkey,
             menuBarHotkey: menuBarHotkey,
@@ -833,6 +907,8 @@ final class SettingsStore {
             dictationQuickSwitchLanguages: dictationQuickSwitchLanguages,
             dictationMuteAudioWhileRecording: dictationMuteAudioWhileRecording,
             stockWatchlist: stockWatchlist,
+            aiSearchFallback: aiSearchFallback,
+            aiHistoryRetention: aiHistoryRetention,
             disabledRootCommands: disabledRootCommands.sorted()
         )
     }
@@ -850,6 +926,8 @@ final class SettingsStore {
 
     func applySnapshot(_ snapshot: SettingsSnapshot) {
         if let v = snapshot.hotkey { hotkey = v }
+        aiNewChatHotkey = snapshot.aiNewChatHotkey
+        aiHistoryHotkey = snapshot.aiHistoryHotkey
         appsHotkey = snapshot.appsHotkey
         calendarHotkey = snapshot.calendarHotkey
         menuBarHotkey = snapshot.menuBarHotkey
@@ -940,6 +1018,12 @@ final class SettingsStore {
         }
         if let v = snapshot.stockWatchlist {
             stockWatchlist = v
+        }
+        if let v = snapshot.aiSearchFallback {
+            aiSearchFallback = v
+        }
+        if let v = snapshot.aiHistoryRetention {
+            aiHistoryRetention = v
         }
     }
 
