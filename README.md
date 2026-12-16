@@ -1,19 +1,11 @@
 <div align="center">
-  <img src=".github/assets/appicon.png" width="128" height="128" alt="CmdBar App Icon" />
+  <img src="docs/assets/appicon.png" width="128" height="128" alt="CmdBar App Icon" />
   <h1>CmdBar</h1>
   <p>A lightweight, native macOS Spotlight / Raycast / Alfred replacement built with Swift, SwiftUI, and AppKit — with zero third-party dependencies.</p>
-  <p>
-    <a href="https://github.com/ricoberger/CmdBar/releases/latest">
-      <img src="https://img.shields.io/github/v/release/ricoberger/CmdBar?style=flat-square" alt="Latest Release" />
-    </a>
-    <img src="https://img.shields.io/badge/macOS-26%2B-000000?style=flat-square&logo=apple" alt="macOS 26+" />
-    <img src="https://img.shields.io/badge/Swift-Native-F05138?style=flat-square&logo=swift&logoColor=white" alt="Swift" />
-    <img src="https://img.shields.io/badge/Dependencies-0-2EA043?style=flat-square" alt="Zero Dependencies" />
-  </p>
 </div>
 
 <p align="center">
-  <img src=".github/assets/screenshot.png" alt="CmdBar Screenshot" />
+  <img src="docs/assets/screenshot.png" alt="CmdBar Screenshot" />
 </p>
 
 ## Highlights
