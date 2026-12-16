@@ -12,6 +12,17 @@ by Yahoo Finance with local disk caching.
 - **Live Ticker Search**: Type any symbol or company name to search live quotes
   beyond your watchlist.
 
+## Shortcuts
+
+| Context                | Shortcut   | Action                                |
+| ---------------------- | ---------- | ------------------------------------- |
+| **Watchlist / Search** | `↩`        | View stock chart and details          |
+| **Watchlist / Search** | `⌘R`       | Refresh watchlist quotes              |
+| **Stock Details**      | `↩`        | Open in Yahoo Finance                 |
+| **Stock Details**      | `⌘↩`       | Open in Apple Stocks (when installed) |
+| **Stock Details**      | `⇥` / `⇧⇥` | Cycle chart ranges (`1D`–`ALL`)       |
+| **Stock Details**      | `⌘R`       | Refresh chart                         |
+
 ## Settings (`Settings → Stocks`)
 
 - Optional global shortcut (**Toggle Stocks**)

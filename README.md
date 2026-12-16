@@ -63,7 +63,5 @@
   Navigation, auto-paste, display placement, and settings export/import
 - [**Permissions**](docs/permissions.md) — Optional macOS permissions and TCC
   troubleshooting
-- [**Custom Scripts Guide**](docs/commands/scripts.md) — Header metadata, JSON
-  schema, actions, filters, and forms
 - [**Development**](docs/development.md) — Building, testing, and SourceKit-LSP
   setup

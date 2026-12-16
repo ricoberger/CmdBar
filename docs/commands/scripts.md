@@ -135,6 +135,16 @@ form open and displays `stderr` inline.
 | `defaultValue` | No       | Initial value (`boolean` for `toggle`, `string` for `text` / `textarea` / `select` / ISO 8601 `datetime`) |
 | `options`      | No       | Array of `{ "id": "...", "title": "..." }` choices for `select` fields                                    |
 
+## Shortcuts
+
+| Shortcut   | Action                                                                         |
+| ---------- | ------------------------------------------------------------------------------ |
+| `↩`        | Open script or run item's primary `action`                                     |
+| `⌘↩`       | Run item's `secondaryAction` (or copy only for `copy` actions), or submit form |
+| `⇥` / `⇧⇥` | Cycle `filters` dropdown (when defined)                                        |
+| `⌘R`       | Refresh script (`CMDBAR_REFRESH=1`)                                            |
+| `⌘N`       | Open script `form` (when defined)                                              |
+
 ## Settings (`Settings → Scripts`)
 
 - Optional global shortcut (**Toggle Scripts**)

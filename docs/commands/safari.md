@@ -13,6 +13,12 @@ All subcommands are searchable directly from root search or under **Safari**:
 - **Safari: Reading List** — Fuzzy search Reading List entries from
   `~/Library/Safari/Bookmarks.plist` and open them in Safari.
 
+## Shortcuts
+
+| Shortcut | Action                                                                       |
+| -------- | ---------------------------------------------------------------------------- |
+| `↩`      | Focus selected tab (**Tabs**) or open URL (**Bookmarks** / **Reading List**) |
+
 ## Permissions & Settings
 
 - **Permissions**:

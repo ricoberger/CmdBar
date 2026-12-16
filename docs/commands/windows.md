@@ -32,6 +32,12 @@ All layouts are searchable directly from root search, available under
 Fuzzy search all open windows across applications and jump straight to the
 selected window.
 
+## Shortcuts
+
+| Shortcut | Action                                                            |
+| -------- | ----------------------------------------------------------------- |
+| `↩`      | Apply window layout or focus selected window (**Window: Switch**) |
+
 ## Permissions & Settings
 
 - **Permission**: Requires **Accessibility** (**Settings → General →

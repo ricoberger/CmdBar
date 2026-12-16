@@ -46,6 +46,19 @@ chat turn:
   activity rows persisted in chat history and automatic idle shutdown for
   `stdio` servers after 10 minutes.
 
+## Shortcuts
+
+| Context           | Shortcut   | Action                                   |
+| ----------------- | ---------- | ---------------------------------------- |
+| **AI Chat**       | `↩`        | Send message                             |
+| **AI Chat**       | `⇧↩`       | Insert newline                           |
+| **AI Chat**       | `⌘↩`       | Copy last assistant reply                |
+| **AI Chat**       | `⇥` / `⇧⇥` | Cycle available models                   |
+| **Quick Actions** | `↩`        | Run action, or replace/auto-paste result |
+| **Quick Actions** | `⌘↩`       | Copy result only                         |
+| **AI History**    | `↩`        | Open saved conversation                  |
+| **AI History**    | `⌘⌫`       | Delete saved conversation                |
+
 ## Settings (`Settings → AI`)
 
 - Enable/disable AI and **Show as Search Fallback**

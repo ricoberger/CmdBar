@@ -43,6 +43,12 @@ shortcuts.
 - **Restart** _(confirmation prompt)_
 - **Shut Down** _(confirmation prompt)_
 
+## Shortcuts
+
+| Shortcut | Action                                                        |
+| -------- | ------------------------------------------------------------- |
+| `↩`      | Run system command, switch audio device, or set custom volume |
+
 ## Settings (`Settings → System`)
 
 - Optional global shortcuts for **Toggle System**, **Toggle Audio Output**,
