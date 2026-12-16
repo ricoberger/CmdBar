@@ -1,0 +1,36 @@
+# CmdBar Documentation
+
+Welcome to the **CmdBar** documentation.
+
+## Guides
+
+- [Keyboard Shortcuts & General Settings](keyboard-shortcuts.md) — Panel
+  navigation, shortcuts, auto-paste, display placement, and settings backup
+- [Permissions](permissions.md) — Required macOS permissions and troubleshooting
+  after switching builds
+- [Development](development.md) — Building, testing, and SourceKit-LSP setup
+
+## Commands
+
+| Command                                                    | Description                                                                                 |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| [AI & MCP](commands/ai.md)                                 | Native AI chat, Quick Actions, chat history, and Model Context Protocol (MCP) tools         |
+| [Apps](commands/apps.md)                                   | Launch applications and AppCleaner-style uninstall                                          |
+| [Calculator & Converter](commands/calculator-converter.md) | Inline math, units, currencies, world clock, date durations, and Unix timestamps            |
+| [Calendar](commands/calendar.md)                           | Upcoming Apple Calendar events, meeting links, and quick event creation                     |
+| [Clipboard](commands/clipboard.md)                         | SQLite clipboard history with privacy filtering and auto-paste                              |
+| [Dictation](commands/dictation.md)                         | On-device speech-to-text with live waveform and auto-paste                                  |
+| [Emoji](commands/emoji.md)                                 | Unicode 16.0 emoji grid with frecency ranking and skin tones                                |
+| [Files](commands/files.md)                                 | fzf-style full-path fuzzy finder for files and folders                                      |
+| [Generator](commands/generator.md)                         | Cryptographically secure strings, PINs, UUIDs, hex, and Lorem Ipsum                         |
+| [Menu Bar](commands/menu-bar.md)                           | Search and trigger menu bar items of the frontmost app                                      |
+| [Notes](commands/notes.md)                                 | Search and create Apple Notes                                                               |
+| [Quicklinks](commands/quicklinks.md)                       | Static and parameterized URLs, app deep links, folders, aliases, and fallbacks              |
+| [Reminders](commands/reminders.md)                         | View, complete, delete, and create Apple Reminders                                          |
+| [Safari](commands/safari.md)                               | Search open Safari tabs, bookmarks, and Reading List                                        |
+| [Scripts](commands/scripts.md)                             | Build and run custom executable scripts with JSON items, filters, forms, and menu bar items |
+| [Stocks](commands/stocks.md)                               | Watchlist quotes, chart ranges, and live ticker search                                      |
+| [System](commands/system.md)                               | macOS system actions and CoreAudio input/output device switchers                            |
+| [Timer](commands/timer.md)                                 | Countdown timers with menu bar display and notifications                                    |
+| [Translator](commands/translator.md)                       | On-device dual-pane translator powered by Apple Translation                                 |
+| [Windows](commands/windows.md)                             | Window snapping layouts, multi-display movement, and open window switcher                   |

@@ -2,27 +2,181 @@
 
 ## Project Overview
 
-**CmdBar** is a lightweight, native macOS Spotlight / Raycast / Alfred replacement built with Swift, SwiftUI, and AppKit (zero third-party dependencies).
+**CmdBar** is a lightweight, native macOS Spotlight / Raycast / Alfred
+replacement built with Swift, SwiftUI, and AppKit (zero third-party
+dependencies).
 
 Core features:
-- **Root Navigation & Unified Search**: Floating `NSPanel` toggled via a global hotkey (default `⌘Space`). Opening with an empty query shows only the enabled root commands in alphabetical order with **Settings** last (**Apps**, **Calendar**, **Clipboard**, **Dictation**, **Emoji**, **Files**, **Generator**, **Menu Bar**, **Notes**, **Quicklinks**, **Reminders**, **Safari**, **Scripts**, **System**, **Timer**, **Translator**, **Windows**, **Settings**), plus any active timers or available update at the top. Searching from root searches enabled root commands, subcommands, custom script sources, quicklinks (including inline `<alias> <arg>` triggers), apps, window layouts, and inline calculator expressions (with fallback-enabled **Quicklinks** when nothing matches locally) while excluding individual files, clipboard entries, open windows, menu bar items, emojis, and Safari tabs/bookmarks. Pressing `⎋` inside a sub-view navigates back one level; `⌫` only deletes text.
-- **Apps**: Scans configurable application directories (defaulting to `/Applications`, `/System/Applications`, `/System/Applications/Utilities`, `/System/Library/CoreServices/Applications`, and `~/Applications`), with optional direct global shortcut and index refresh in **Settings → Apps**, plus AppCleaner-style `⌘⌫` uninstall (in-panel checklist of the `.app` and matching `~/Library/…` files moved to Trash via `NSWorkspace.shared.recycle`, disabled for `/System/` apps).
-- **Calendar**: `EventKit`-backed upcoming events viewer and quick-creator (`Calendar.swift`) with an inline search-bar range dropdown (**Today**, **Tomorrow**, **Next 7 Days**, **Next 14 Days**, **Next 30 Days**; `⇥` / `⇧⇥` cycles ranges), `↩` Open in Calendar, `⌘↩` Join Meeting, `⌘N` in-panel New Event form, `com.apple.security.personal-information.calendars` entitlement, and Calendar permission row in **Settings → General → Permissions**.
-- **Files**: fzf-style full-path fuzzy finder for files and folders (including hidden files) across configurable directories (defaulting to `~/Documents`, `~/Downloads`, `~/Desktop`, and iCloud Drive) with configurable exclusions (defaulting to common VCS, macOS, IDE, build, cache, and dependency patterns such as `.git`, `.DS_Store`, `.idea`, `.vscode`, `node_modules`, `dist`, `build`, `bin`, `target`, `.build`, `.dart_tool`, `.venv`, `vendor`, `.terraform`, `*.log`, etc.). Uses stale-while-revalidate background indexing (shows cached results immediately while refreshing in the background on entry), `↩` Open / `⌘↩` Reveal in Finder, and optional direct global shortcut in **Settings → Files**.
-- **Generator**: Cryptographically secure (`SecRandomCopyBytes` with rejection sampling) subcommands (**Generator: String**, **Generator: PIN**, **Generator: UUID**, **Generator: Hex**, **Generator: Lorem Ipsum**). Selecting a subcommand shows the generated value as a standard search result; numeric-only input adjusts length live for String, PIN, Hex (`1–256`), and Lorem Ipsum word count (`1–650`), while UUID disables input. Default lengths (String `32`, PIN `6`, Hex `32`, Lorem Ipsum `50` words) and character sets are configurable in **Settings → Generator**.
-- **Menu Bar**: Indexes enabled leaf menu bar items of the frontmost app (`previousApp`) via Accessibility (`AXUIElement`) in `MenuBar.swift` (excluding Apple menu, separators, disabled items, and non-leaf submenu parents, guarded by max depth `4`, `1,500` items, and `1.5s` budget), fuzzy-searches item titles and full menu paths, displays native shortcuts (`AXMenuItemCmdChar`/`AXMenuItemCmdGlyph`/`AXMenuItemCmdModifiers`) as badges, activates `previousApp` and triggers `kAXPressAction` on `↩` (with path-rewalk fallback) and refreshes on `⌘R`, with an optional direct global shortcut in **Settings → Menu Bar**.
-- **Clipboard**: SQLite-backed (`~/Library/Application Support/CmdBar/clipboard.sqlite`), text and copied file URLs, 30-day default retention, deduplication, manual deletion (`⌘⌫` / `⌃⌫`), auto-paste, and optional direct global shortcut in **Settings → Clipboard**.
-- **Dictation**: On-device speech-to-text (`Dictation.swift`) powered by Apple's macOS 26+ `SpeechAnalyzer` / `SpeechTranscriber` and `AssetInventory`, using input-only `AVCaptureSession` + `AVCaptureAudioDataOutput` (to avoid `AVAudioEngine` duplex AUHAL format errors on Bluetooth A2DP ↔ HFP transitions) with a 5-minute safety cap, full-width live RMS waveform, elapsed timer, and streaming transcript inside `LauncherView`. Supports an optional direct toggle global shortcut, selectable microphone, optional output muting while recording (`DictationOutputMuter`, with a 2s unmute delay for Bluetooth HFP → A2DP recovery), Default & Quick Switch languages (`⇥` / `⇧⇥` to cycle, `⌘R` to restart), `↩` auto-paste that temporarily saves/restores the previous pasteboard (`ClipboardMonitor.pasteTextRestoringClipboard`, `trackInHistory: false`; `⌘↩` copy only), `com.apple.security.device.audio-input` entitlement, and Microphone + Speech Recognition permission rows in **Settings → General → Permissions**.
-- **Windows**: Positioning/sizing layouts (halves with configurable `½ → ⅓ → ⅔` repeat-press cycling via `WindowActionMemory`, quarters, horizontal/vertical thirds, two-thirds, maximize, center with configurable width/height % defaulting to `75% × 75%`, plus move to next/previous display with smart tile re-application and proportional scaling), per-layout global shortcuts, and **Window: Switch** (open window search/focus via Accessibility `AXUIElement`, with its own optional global shortcut).
-- **Safari**: **Safari: Tabs** (lists and focuses open Safari tabs via AppleScript / Automation), **Safari: Bookmarks**, and **Safari: Reading List** (both read `~/Library/Safari/Bookmarks.plist` via Full Disk Access and open in Safari), all with optional direct global shortcuts in **Settings → Safari**.
-- **System**: Native macOS system commands (`SystemCommands.swift`: **Lock Screen**, **Sleep**, **Start Screen Saver**, **Toggle Dark Mode**, **Toggle Mute**, **Eject All Disks**, plus confirmed **Empty Trash**, **Log Out**, **Restart**, and **Shut Down**) and `CoreAudio`-backed **Audio Output** / **Audio Input** device switchers, searchable directly from root search with optional direct global shortcuts in **Settings → System**.
-- **Timer**: Built-in countdown timers (`5m`, `1h 30m`, `90s`, `1:30`, `5m Tea`, or quick presets) with a dedicated menu bar item (showing running or paused countdown with direct Pause/Resume and Cancel actions in its dropdown menu), active timer controls in both the **Timer** view and root overview (`↩` Pause/Resume, `⌘⌫` Cancel), optional direct global shortcut in **Settings → Timer**, and macOS notification + sound on completion.
-- **Translator**: On-device Apple `Translation` framework dual-pane translator (`Translator.swift`) with `NaturalLanguage` auto-detection and bilingual smart fallback flipping (configurable Default & Fallback target languages), optional `AXSelectedText` pre-fill from the frontmost app, `↩` Copy & auto-paste / `⌘↩` Copy only / `⇧↩` Newline / `⇥` & `⇧⇥` cycle Quick Switch target languages / `⌘S` swap languages, optional direct global shortcut, and Quick Switch Languages (plus on-demand Language Pack downloads if any are uninstalled) in **Settings → Translator**.
-- **Quicklinks**: Unlimited static and parameterized URL, app deep-link (`obsidian://`, `slack://`, `vscode://`), and local file/folder (`~/Projects`) shortcuts (`Quicklinks.swift`) with single named `{name}` placeholders and position-aware percent-encoding, inline `<alias> <arg>` root search triggers, fuzzy title/alias search, ordered root-search fallbacks (`isFallback`, defaulting to Google and GitHub), `↩` Open / `⌘↩` Copy URL or Reveal in Finder, per-Quicklink global hotkeys, and **Settings → Quicklinks** management with presets.
-- **Emoji**: Bundled Unicode 16.0 emoji catalog (`CmdBar/Resources/emojis.json`, 1,906 base emojis) rendered in an 8-column grid with `←`/`→`/`↑`/`↓` navigation, searchable by name, category, keywords, and `:shortcode:`, with frecency-ranked recent emojis pinned at the top (`UserDefaults`), configurable default skin tone in **Settings → Emoji**, auto-paste support (`trackInHistory: false`), and optional direct global shortcut.
-- **Scripts**: Generic script source runner discovering executable files in a configurable folder (default `~/.config/cmdbar/scripts/`) with `# @cmdbar.{title,subtitle,icon,keywords,menubar}` metadata headers. Resolves the user's login+interactive shell environment once lazily, runs scripts on open (and on `⌘R` with `CMDBAR_REFRESH=1`), filters JSON output locally via `FuzzyMatcher`, supports `open`/`copy`/`run` primary (`↩`) and secondary (`⌘↩`) actions, optional native menu bar items (`@cmdbar.menubar true`, running on click with dropdown items and `⌘`-alternate secondary actions), and per-script global shortcuts in **Settings → Scripts**.
-- **Calculator**: Inline pure-Swift recursive-descent math parser in root search (`+`, `-`, `*`/`×`, `/`/`÷`, `^`, parentheses, implicit multiplication, percentages like `15% of 200` and `200 * 15%`, constants `pi`/`e`, and functions `sqrt`, `abs`, `round`, `floor`, `ceil`, `sin`, `cos`, `tan`, `log`, `ln`). Pressing `↩` copies and auto-pastes into the previous app when **Auto-paste on Enter** is enabled (`⌘↩` copies only).
-- **Unit, Currency, Time & Epoch Converter**: Inline pure-Swift converter in root search (`Features/Converter/`) supporting explicit-target physical unit conversions (`<value><unit> to|in|as|-> <targetUnit>`, e.g. `1m in cm`, `72f to c`, `100Mb to MB`, `10 in to cm`) across Length, Mass, Temperature, Area, Volume, Speed, Duration, Data (SI decimal `KB`/`MB`/`GB` + IEC binary `KiB`/`MiB`/`GiB`, exact-case `b`/`B` and `Mb`/`MB`), Energy, Power, Pressure, Angle, Frequency, and Fuel Efficiency; currency conversions (`100 usd to eur`, `$50 in gbp`, `€20 -> jpy`) backed by lazily fetched & disk-cached Frankfurter ECB rates (`~/Library/Application Support/CmdBar/currency-rates.json`); offline world clock & 24h timezone conversions (`time in tokyo`, `time in usa`, `3pm nyc in berlin`, `15:00 in tokyo`); offline date durations (`time until 2026-12-31`, `days until christmas`, `time since 2020-01-01`); and Unix timestamp ↔ ISO datetime conversions (bare 10/13/16/19-digit timestamps → Local + UTC, bare ISO dates → Unix s + ms, bare `epoch`/`unix`, and explicit `to date|local|utc|iso|unix|ms` including `now`). Copies/auto-pastes on `↩` (`⌘↩` copies only).
+
+- **Root Navigation & Unified Search**: Floating `NSPanel` toggled via a global
+  hotkey (default `⌘Space`). Opening with an empty query shows only the enabled
+  root commands in alphabetical order with **Settings** last (**AI**, **Apps**,
+  **Calendar**, **Clipboard**, **Dictation**, **Emoji**, **Files**,
+  **Generator**, **Menu Bar**, **Notes**, **Quicklinks**, **Reminders**,
+  **Safari**, **Scripts**, **Stocks**, **System**, **Timer**, **Translator**,
+  **Windows**, **Settings**), plus any active timers or available update at the
+  top. Searching from root searches enabled root commands, subcommands, custom
+  script sources, quicklinks (including inline `<alias> <arg>` triggers), apps,
+  window layouts, and inline calculator/converter expressions (with **Ask AI**
+  and fallback-enabled **Quicklinks** when nothing matches locally) while
+  excluding individual files, clipboard entries, open windows, menu bar items,
+  emojis, and Safari tabs/bookmarks. Pressing `⎋` inside a sub-view navigates
+  back one level; `⌫` only deletes text.
+- **AI & MCP**: Native AI Chat, Quick Actions, and SQLite chat history
+  (`Features/AI/`, `~/Library/Application Support/CmdBar/ai-chats.sqlite`)
+  supporting on-device **Apple Intelligence** (`FoundationModels`) and HTTP API
+  models (**OpenAI**, **Anthropic**, **Google Gemini**, **OpenRouter**, and
+  custom OpenAI-compatible endpoints) with API keys stored in the macOS Keychain
+  (`com.ricoberger.CmdBar.ai-api-keys`). Includes **AI: New Chat**, **AI:
+  History**, built-in & custom **Quick Actions** (**Fix Grammar**, **Rewrite**,
+  **Summarize** with optional `AXSelectedText` pre-fill and per-action hotkeys),
+  optional root-search **Ask AI** fallback, and a zero-dependency **Model
+  Context Protocol (MCP)** client (`MCPModels.swift`, `MCPTransport.swift`,
+  `MCPClient.swift`) offering enabled local `stdio` and remote Streamable HTTP
+  MCP servers to HTTP chat turns (bounded 10-round in-turn tool-calling loop,
+  Gemini `extra_content` thought signature preservation, 10-minute idle `stdio`
+  shutdown, 32 KB UTF-8-safe output truncation, Keychain secret storage under
+  `com.ricoberger.CmdBar.mcp-secrets` excluded from `SettingsSnapshot`, and
+  compact non-interactive tool rows persisted in `message_tools`).
+- **Apps**: Scans configurable application directories (defaulting to
+  `/Applications`, `/System/Applications`, `/System/Applications/Utilities`,
+  `/System/Library/CoreServices/Applications`, and `~/Applications`), with
+  optional direct global shortcut and index refresh in **Settings → Apps**, plus
+  AppCleaner-style `⌘⌫` uninstall (in-panel checklist of the `.app` and matching
+  `~/Library/…` files moved to Trash via `NSWorkspace.shared.recycle`, disabled
+  for `/System/` apps).
+- **Calendar**: `EventKit`-backed upcoming events viewer and quick-creator
+  (`Calendar.swift`) with an inline search-bar range dropdown (**Today**,
+  **Tomorrow**, **Next 7 Days**, **Next 14 Days**, **Next 30 Days**; `⇥` / `⇧⇥`
+  cycles ranges), `↩` Open in Calendar, `⌘↩` Join Meeting, `⌘N` in-panel New
+  Event form, `com.apple.security.personal-information.calendars` entitlement,
+  and Calendar permission row in **Settings → General → Permissions**.
+- **Files**: fzf-style full-path fuzzy finder for files and folders (including
+  hidden files) across configurable directories (defaulting to `~/Documents`,
+  `~/Downloads`, `~/Desktop`, and iCloud Drive) with configurable exclusions
+  (defaulting to common VCS, macOS, IDE, build, cache, and dependency patterns
+  such as `.git`, `.DS_Store`, `.idea`, `.vscode`, `node_modules`, `dist`,
+  `build`, `bin`, `target`, `.build`, `.dart_tool`, `.venv`, `vendor`,
+  `.terraform`, `*.log`, etc.). Uses stale-while-revalidate background indexing
+  (shows cached results immediately while refreshing in the background on
+  entry), `↩` Open / `⌘↩` Reveal in Finder, and optional direct global shortcut
+  in **Settings → Files**.
+- **Generator**: Cryptographically secure (`SecRandomCopyBytes` with rejection
+  sampling) subcommands (**Generator: String**, **Generator: PIN**, **Generator:
+  UUID**, **Generator: Hex**, **Generator: Lorem Ipsum**). Selecting a
+  subcommand shows the generated value as a standard search result; numeric-only
+  input adjusts length live for String, PIN, Hex (`1–256`), and Lorem Ipsum word
+  count (`1–650`), while UUID disables input. Default lengths (String `32`, PIN
+  `6`, Hex `32`, Lorem Ipsum `50` words) and character sets are configurable in
+  **Settings → Generator**.
+- **Menu Bar**: Indexes enabled leaf menu bar items of the frontmost app
+  (`previousApp`) via Accessibility (`AXUIElement`) in `MenuBar.swift`
+  (excluding Apple menu, separators, disabled items, and non-leaf submenu
+  parents, guarded by max depth `4`, `1,500` items, and `1.5s` budget),
+  fuzzy-searches item titles and full menu paths, displays native shortcuts
+  (`AXMenuItemCmdChar`/`AXMenuItemCmdGlyph`/`AXMenuItemCmdModifiers`) as badges,
+  activates `previousApp` and triggers `kAXPressAction` on `↩` (with path-rewalk
+  fallback) and refreshes on `⌘R`, with an optional direct global shortcut in
+  **Settings → Menu Bar**.
+- **Clipboard**: SQLite-backed
+  (`~/Library/Application Support/CmdBar/clipboard.sqlite`), text and copied
+  file URLs, 30-day default retention, deduplication, manual deletion (`⌘⌫` /
+  `⌃⌫`), auto-paste, and optional direct global shortcut in **Settings →
+  Clipboard**.
+- **Dictation**: On-device speech-to-text (`Dictation.swift`) powered by Apple's
+  macOS 26+ `SpeechAnalyzer` / `SpeechTranscriber` and `AssetInventory`, using
+  input-only `AVCaptureSession` + `AVCaptureAudioDataOutput` (to avoid
+  `AVAudioEngine` duplex AUHAL format errors on Bluetooth A2DP ↔ HFP
+  transitions) with a 5-minute safety cap, full-width live RMS waveform, elapsed
+  timer, and streaming transcript inside `LauncherView`. Supports an optional
+  direct toggle global shortcut, selectable microphone, optional output muting
+  while recording (`DictationOutputMuter`, with a 2s unmute delay for Bluetooth
+  HFP → A2DP recovery), Default & Quick Switch languages (`⇥` / `⇧⇥` to cycle,
+  `⌘R` to restart), `↩` auto-paste that temporarily saves/restores the previous
+  pasteboard (`ClipboardMonitor.pasteTextRestoringClipboard`,
+  `trackInHistory: false`; `⌘↩` copy only),
+  `com.apple.security.device.audio-input` entitlement, and Microphone + Speech
+  Recognition permission rows in **Settings → General → Permissions**.
+- **Windows**: Positioning/sizing layouts (halves with configurable `½ → ⅓ → ⅔`
+  repeat-press cycling via `WindowActionMemory`, quarters, horizontal/vertical
+  thirds, two-thirds, maximize, center with configurable width/height %
+  defaulting to `75% × 75%`, plus move to next/previous display with smart tile
+  re-application and proportional scaling), per-layout global shortcuts, and
+  **Window: Switch** (open window search/focus via Accessibility `AXUIElement`,
+  with its own optional global shortcut).
+- **Safari**: **Safari: Tabs** (lists and focuses open Safari tabs via
+  AppleScript / Automation), **Safari: Bookmarks**, and **Safari: Reading List**
+  (both read `~/Library/Safari/Bookmarks.plist` via Full Disk Access and open in
+  Safari), all with optional direct global shortcuts in **Settings → Safari**.
+- **System**: Native macOS system commands (`SystemCommands.swift`: **Lock
+  Screen**, **Sleep**, **Start Screen Saver**, **Toggle Dark Mode**, **Toggle
+  Mute**, **Eject All Disks**, plus confirmed **Empty Trash**, **Log Out**,
+  **Restart**, and **Shut Down**) and `CoreAudio`-backed **Audio Output** /
+  **Audio Input** device switchers, searchable directly from root search with
+  optional direct global shortcuts in **Settings → System**.
+- **Timer**: Built-in countdown timers (`5m`, `1h 30m`, `90s`, `1:30`, `5m Tea`,
+  or quick presets) with a dedicated menu bar item (showing running or paused
+  countdown with direct Pause/Resume and Cancel actions in its dropdown menu),
+  active timer controls in both the **Timer** view and root overview (`↩`
+  Pause/Resume, `⌘⌫` Cancel), optional direct global shortcut in **Settings →
+  Timer**, and macOS notification + sound on completion.
+- **Translator**: On-device Apple `Translation` framework dual-pane translator
+  (`Translator.swift`) with `NaturalLanguage` auto-detection and bilingual smart
+  fallback flipping (configurable Default & Fallback target languages), optional
+  `AXSelectedText` pre-fill from the frontmost app, `↩` Copy & auto-paste / `⌘↩`
+  Copy only / `⇧↩` Newline / `⇥` & `⇧⇥` cycle Quick Switch target languages /
+  `⌘S` swap languages, optional direct global shortcut, and Quick Switch
+  Languages (plus on-demand Language Pack downloads if any are uninstalled) in
+  **Settings → Translator**.
+- **Quicklinks**: Unlimited static and parameterized URL, app deep-link
+  (`obsidian://`, `slack://`, `vscode://`), and local file/folder (`~/Projects`)
+  shortcuts (`Quicklinks.swift`) with single named `{name}` placeholders and
+  position-aware percent-encoding, inline `<alias> <arg>` root search triggers,
+  fuzzy title/alias search, ordered root-search fallbacks (`isFallback`,
+  defaulting to Google and GitHub), `↩` Open / `⌘↩` Copy URL or Reveal in
+  Finder, per-Quicklink global hotkeys, and **Settings → Quicklinks** management
+  with presets.
+- **Emoji**: Bundled Unicode 16.0 emoji catalog (`CmdBar/Resources/emojis.json`,
+  1,906 base emojis) rendered in an 8-column grid with `←`/`→`/`↑`/`↓`
+  navigation, searchable by name, category, keywords, and `:shortcode:`, with
+  frecency-ranked recent emojis pinned at the top (`UserDefaults`), configurable
+  default skin tone in **Settings → Emoji**, auto-paste support
+  (`trackInHistory: false`), and optional direct global shortcut.
+- **Scripts**: Generic script source runner discovering executable files in a
+  configurable folder (default `~/.config/cmdbar/scripts/`) with
+  `# @cmdbar.{title,subtitle,icon,keywords,menubar}` metadata headers. Resolves
+  the user's login+interactive shell environment once lazily, runs scripts on
+  open (and on `⌘R` with `CMDBAR_REFRESH=1`), filters JSON output locally via
+  `FuzzyMatcher`, supports `open`/`copy`/`run` primary (`↩`) and secondary
+  (`⌘↩`) actions, optional native menu bar items (`@cmdbar.menubar true`,
+  running on click with dropdown items and `⌘`-alternate secondary actions), and
+  per-script global shortcuts in **Settings → Scripts**.
+- **Stocks**: Watchlist quotes and live ticker search (`Stocks.swift`) with
+  configurable chart ranges (`1D`–`ALL`), disk-cached Yahoo Finance chart/search
+  responses, watchlist management in **Settings → Stocks**, and an optional
+  direct global shortcut.
+- **Calculator**: Inline pure-Swift recursive-descent math parser in root search
+  (`+`, `-`, `*`/`×`, `/`/`÷`, `^`, parentheses, implicit multiplication,
+  percentages like `15% of 200` and `200 * 15%`, constants `pi`/`e`, and
+  functions `sqrt`, `abs`, `round`, `floor`, `ceil`, `sin`, `cos`, `tan`, `log`,
+  `ln`). Pressing `↩` copies and auto-pastes into the previous app when
+  **Auto-paste on Enter** is enabled (`⌘↩` copies only).
+- **Unit, Currency, Time & Epoch Converter**: Inline pure-Swift converter in
+  root search (`Features/Converter/`) supporting explicit-target physical unit
+  conversions (`<value><unit> to|in|as|-> <targetUnit>`, e.g. `1m in cm`,
+  `72f to c`, `100Mb to MB`, `10 in to cm`) across Length, Mass, Temperature,
+  Area, Volume, Speed, Duration, Data (SI decimal `KB`/`MB`/`GB` + IEC binary
+  `KiB`/`MiB`/`GiB`, exact-case `b`/`B` and `Mb`/`MB`), Energy, Power, Pressure,
+  Angle, Frequency, and Fuel Efficiency; currency conversions (`100 usd to eur`,
+  `$50 in gbp`, `€20 -> jpy`) backed by lazily fetched & disk-cached Frankfurter
+  ECB rates (`~/Library/Application Support/CmdBar/currency-rates.json`);
+  offline world clock & 24h timezone conversions (`time in tokyo`,
+  `time in usa`, `3pm nyc in berlin`, `15:00 in tokyo`); offline date durations
+  (`time until 2026-12-31`, `days until christmas`, `time since 2020-01-01`);
+  and Unix timestamp ↔ ISO datetime conversions (bare 10/13/16/19-digit
+  timestamps → Local + UTC, bare ISO dates → Unix s + ms, bare `epoch`/`unix`,
+  and explicit `to date|local|utc|iso|unix|ms` including `now`).
+  Copies/auto-pastes on `↩` (`⌘↩` copies only).
 
 ## Repository Layout
 
@@ -35,8 +189,18 @@ CmdBar/
 │   ├── FuzzyMatcher.swift          # Deterministic fuzzy subsequence scorer
 │   ├── GlobalHotkeyManager.swift   # Multi-hotkey Carbon RegisterEventHotKey manager
 │   ├── SearchResult.swift          # RootCommand, ResultCategory, SearchResult, and GeneratorPreview models
-│   └── SettingsStore.swift         # @Observable UserDefaults-backed settings and HotkeyCombo
+│   ├── SettingsStore.swift         # @Observable UserDefaults-backed settings and HotkeyCombo
+│   └── UpdateCheckService.swift    # GitHub release update checker
 ├── Features/
+│   ├── AI/
+│   │   ├── AIChatHistoryStore.swift    # SQLite chat & message_tools persistence (ai-chats.sqlite)
+│   │   ├── AIKeychain.swift            # macOS Keychain storage for HTTP API keys
+│   │   ├── AIManager.swift             # Chat, Quick Actions, model selection & MCP orchestration
+│   │   ├── AIModels.swift              # Provider, connection, message, quick action & URL policy models
+│   │   ├── AIProviders.swift           # Apple Intelligence & HTTP streaming/tool-calling providers
+│   │   ├── MCPClient.swift             # MCPClient JSON-RPC methods & MCPManager lifecycle/idle shutdown
+│   │   ├── MCPModels.swift             # MCP server config, JSONValue, tool naming, Keychain secrets & truncation
+│   │   └── MCPTransport.swift          # Local stdio Process & remote Streamable HTTP MCP transports
 │   ├── Apps.swift                  # Application discovery (configurable paths), icon cache, launch
 │   ├── Calculator.swift            # Pure-Swift recursive-descent math expression evaluator
 │   ├── Calendar.swift              # EventKit calendar events, meeting links & in-panel event creation
@@ -57,11 +221,13 @@ CmdBar/
 │   ├── Reminders.swift             # EventKit reminders list, toggle/delete, and in-panel reminder creation
 │   ├── Safari.swift                # AppleScript Safari tab listing/focus + Bookmarks.plist parser
 │   ├── Scripts.swift               # Custom script discovery, shell env resolver, JSON runner & actions
+│   ├── Stocks.swift                # Watchlist quotes, chart ranges & live ticker search
 │   ├── SystemCommands.swift        # Native macOS system actions, NSAlert confirmations & CoreAudio switchers
 │   ├── Timer.swift                 # Countdown TimerManager, duration parser, notifications & sound
 │   ├── Translator.swift            # Apple Translation on-device translator, language packs & AXSelectedText
 │   └── Windows.swift               # AXUIElement layouts, geometry helpers, open window search
 └── UI/
+    ├── AISettingsView.swift        # Settings → AI pane (connections, MCP servers, quick actions, history)
     ├── FloatingPanel.swift         # Borderless non-activating NSPanel over full-screen spaces
     ├── HotkeyRecorderView.swift    # Required & optional shortcut recorders for Settings
     ├── LauncherView.swift          # Spotlight-style SwiftUI search panel with breadcrumb & empty states
@@ -75,40 +241,114 @@ CmdBarTests/
 ## Build & Test Commands
 
 Build the app:
+
 ```bash
 xcodebuild -project CmdBar.xcodeproj -scheme CmdBar -destination 'platform=macOS' build
 ```
 
 Run unit tests (`CmdBarTests`, uses Swift Testing):
+
 ```bash
 xcodebuild -project CmdBar.xcodeproj -scheme CmdBar -destination 'platform=macOS' -only-testing:CmdBarTests test
 ```
 
+Format Markdown documentation (`AGENTS.md`, `README.md`, `docs/`):
+
+```bash
+prettier --write AGENTS.md README.md "docs/**/*.md"
+```
+
 ## Xcode Project & Compiler Settings
 
-- **Folder-synchronized project**: `CmdBar.xcodeproj/project.xcproj` uses folder references for `CmdBar`, `CmdBarTests`, and `CmdBarUITests`. Adding or removing `.swift` files under those directories automatically updates target membership—no manual project file edits are needed for source files.
-- **Non-sandboxed with Hardened Runtime**: `ENABLE_APP_SANDBOX = NO` and `ENABLE_HARDENED_RUNTIME = YES`. `CmdBar/CmdBar.entitlements` grants `com.apple.security.automation.apple-events` (required under Hardened Runtime for AppleScript/Safari Automation), and `INFOPLIST_KEY_NSAppleEventsUsageDescription` provides the macOS Automation prompt text. Do not re-enable App Sandbox.
-- **Menu-bar accessory app**: `INFOPLIST_KEY_LSUIElement = YES` hides the Dock icon.
+- **Folder-synchronized project**: `CmdBar.xcodeproj/project.xcproj` uses folder
+  references for `CmdBar`, `CmdBarTests`, and `CmdBarUITests`. Adding or
+  removing `.swift` files under those directories automatically updates target
+  membership—no manual project file edits are needed for source files.
+- **Non-sandboxed with Hardened Runtime**: `ENABLE_APP_SANDBOX = NO` and
+  `ENABLE_HARDENED_RUNTIME = YES`. `CmdBar/CmdBar.entitlements` grants
+  `com.apple.security.automation.apple-events` (required under Hardened Runtime
+  for AppleScript/Safari Automation), and
+  `INFOPLIST_KEY_NSAppleEventsUsageDescription` provides the macOS Automation
+  prompt text. Do not re-enable App Sandbox.
+- **Menu-bar accessory app**: `INFOPLIST_KEY_LSUIElement = YES` hides the Dock
+  icon.
 - **Swift concurrency & imports**:
-  - `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor` and `SWIFT_APPROACHABLE_CONCURRENCY = YES` are enabled. Mark pure data/utility types `nonisolated` when accessed from nonisolated contexts.
-  - `SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES` is enabled. Explicitly import every framework used in a file (`AppKit`, `ApplicationServices`, `Carbon.HIToolbox`, `Foundation`, `Observation`, `Security`, `SQLite3`, `SwiftUI`).
+  - `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor` and
+    `SWIFT_APPROACHABLE_CONCURRENCY = YES` are enabled. Mark pure data/utility
+    types `nonisolated` when accessed from nonisolated contexts.
+  - `SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES` is enabled.
+    Explicitly import every framework used in a file (`AppKit`,
+    `ApplicationServices`, `Carbon.HIToolbox`, `Foundation`, `Observation`,
+    `Security`, `SQLite3`, `SwiftUI`).
 
 ## Conventions & Implementation Gotchas
 
-- **Zero third-party dependencies**: Prefer Apple system frameworks (`AppKit`, `SwiftUI`, `Carbon.HIToolbox`, `ApplicationServices`, `Security`, `SQLite3`). Ask before adding external packages.
-- **Previous app tracking & auto-paste**: Always capture `NSWorkspace.shared.frontmostApplication` *before* activating CmdBar and showing `FloatingPanel` (`LauncherViewModel.prepareForShow`), preserving `previousApp` when switching scopes while CmdBar is already frontmost. **Auto-paste on Enter** lives in **Settings → General**, defaults to `true`, and applies uniformly to Clipboard, Generator, Emoji, and Calculator (`⌘↩` always copies only). `pasteIntoPreviousApp` always re-activates `previousApp` even on copy-only so the user can immediately press `⌘V`.
-- **Coordinate systems**: `NSScreen.visibleFrame` uses Cocoa bottom-left coordinates, whereas `AXUIElement` uses Quartz top-left coordinates relative to the primary screen height. Convert via `Windows.cocoaToQuartzRect(_:primaryScreenHeight:)`.
+- **Zero third-party dependencies**: Prefer Apple system frameworks (`AppKit`,
+  `SwiftUI`, `Carbon.HIToolbox`, `ApplicationServices`, `Security`, `SQLite3`).
+  Ask before adding external packages.
+- **Previous app tracking & auto-paste**: Always capture
+  `NSWorkspace.shared.frontmostApplication` _before_ activating CmdBar and
+  showing `FloatingPanel` (`LauncherViewModel.prepareForShow`), preserving
+  `previousApp` when switching scopes while CmdBar is already frontmost.
+  **Auto-paste on Enter** lives in **Settings → General**, defaults to `true`,
+  and applies uniformly to Clipboard, Generator, Emoji, and Calculator (`⌘↩`
+  always copies only). `pasteIntoPreviousApp` always re-activates `previousApp`
+  even on copy-only so the user can immediately press `⌘V`.
+- **Coordinate systems**: `NSScreen.visibleFrame` uses Cocoa bottom-left
+  coordinates, whereas `AXUIElement` uses Quartz top-left coordinates relative
+  to the primary screen height. Convert via
+  `Windows.cocoaToQuartzRect(_:primaryScreenHeight:)`.
 - **Clipboard privacy & testing**:
-  - `ClipboardMonitor` must continue skipping concealed/transient pasteboard types (`org.nspasteboard.ConcealedType`, `org.nspasteboard.TransientType`, `org.nspasteboard.AutoGeneratedType`, `com.agilebits.onepassword`) and suppressing its own pasteboard writes.
-  - Always pass a temporary or `:memory:` database path to `ClipboardStore(databasePath:)` in unit tests—never touch the user's real SQLite database.
+  - `ClipboardMonitor` must continue skipping concealed/transient pasteboard
+    types (`org.nspasteboard.ConcealedType`, `org.nspasteboard.TransientType`,
+    `org.nspasteboard.AutoGeneratedType`, `com.agilebits.onepassword`) and
+    suppressing its own pasteboard writes.
+  - Always pass a temporary or `:memory:` database path to
+    `ClipboardStore(databasePath:)` in unit tests—never touch the user's real
+    SQLite database.
 - **macOS Permissions**:
-  - **Accessibility**: Required for window positioning/sizing, full AX window search, and synthetic `Cmd+V` auto-paste.
-  - **Automation (Safari)**: Required for listing/focusing Safari tabs; needs `com.apple.security.automation.apple-events` under Hardened Runtime.
-  - **Full Disk Access**: Required for reading `~/Library/Safari/Bookmarks.plist`.
-  - **Microphone & Speech Recognition**: Required for on-device Dictation; needs `com.apple.security.device.audio-input` under Hardened Runtime.
-- **Keyboard navigation**: Panel key handling (`↑`/`↓`/`←`/`→`, `⌃N`/`⌃P`, `⌃H`/`⌃J`/`⌃K`/`⌃L`, `↩`, `⌘↩`, `⌘⌫`/`⌃⌫`, `⌘R`, `⌘,`, `⎋`) is handled via `NSEvent.addLocalMonitorForEvents` in `CmdBarApp.swift` while the panel is key so the search field stays focused without system beeps. Only `⎋` navigates back; plain `⌫` only deletes text.
+  - **Accessibility**: Required for window positioning/sizing, full AX window
+    search, and synthetic `Cmd+V` auto-paste.
+  - **Automation (Safari)**: Required for listing/focusing Safari tabs; needs
+    `com.apple.security.automation.apple-events` under Hardened Runtime.
+  - **Full Disk Access**: Required for reading
+    `~/Library/Safari/Bookmarks.plist`.
+  - **Microphone & Speech Recognition**: Required for on-device Dictation; needs
+    `com.apple.security.device.audio-input` under Hardened Runtime.
+- **Keyboard navigation**: Panel key handling (`↑`/`↓`/`←`/`→`, `⌃N`/`⌃P`,
+  `⌃H`/`⌃J`/`⌃K`/`⌃L`, `↩`, `⌘↩`, `⌘⌫`/`⌃⌫`, `⌘R`, `⌘,`, `⎋`) is handled via
+  `NSEvent.addLocalMonitorForEvents` in `CmdBarApp.swift` while the panel is key
+  so the search field stays focused without system beeps. Only `⎋` navigates
+  back; plain `⌫` only deletes text.
 - **UI & Settings conventions**:
-  - **Launcher**: Keep result rows clean without inline action buttons or inline shortcut hints in subtitles; surface available actions exclusively in the context-aware footer bar (never include `⌘, Settings` in the footer). Prefer outlined SF Symbols across commands and Settings sidebar items (`.inset.filled` for window layouts), and keep search placeholders unified (`"Search…"` for root, `"Search <scope>…"` for sub-views). When a sub-view disables the search `TextField` (e.g. UUID), restore `isSearchFocused = true` on re-enable via `.onChange(of: viewModel.isSearchInputDisabled)`.
-  - **Search ranking & keywords**: In root search, specific subcommands (`+480`) intentionally rank above parent root commands (`+420`) on keyword matches (e.g. `"uuid"` → **Generator: UUID**, `"tabs"` → **Safari: Tabs**), while exact root titles still rank root commands first. Avoid overly generic keywords (like `"open"`) that cause false matches.
-  - **Settings**: Use `NavigationSplitView` (with mutable `columnVisibility` so the sidebar toggle works and keeps unified toolbar proportions) with monochrome sidebar icons (`Label` with `.foregroundStyle(.primary)` on the icon), single-line form rows (no caption subtitles), a headerless top `Section` per pane (headers only on distinct sub-sections), `"Enable <Feature>"` as the first toggle in each feature pane (persisted via `SettingsStore.disabledRootCommands` and included in `SettingsSnapshot`), `"Toggle <Feature>"` labels for global shortcut rows, and all macOS permissions grouped under **General → Permissions**. When adding a new `RootCommand`, gate its root overview/search results in `LauncherViewModel`, its hotkeys in `CmdBarApp.registerHotkeys()`, any background/menu-bar side effects, and add an `"Enable <Feature>"` toggle in `SettingsView`.
-  - **Controls**: Keep Settings buttons at standard `.regular` control size (`.small` on steppers only), place `Clear` / `Reset` to the left of shortcut recorder buttons so buttons align flush-right, and use a `ZStack` with a `.hidden()` `"Record Shortcut"` placeholder so recorded and unrecorded shortcut buttons share identical width.
+  - **Launcher**: Keep result rows clean without inline action buttons or inline
+    shortcut hints in subtitles; surface available actions exclusively in the
+    context-aware footer bar (never include `⌘, Settings` in the footer). Prefer
+    outlined SF Symbols across commands and Settings sidebar items
+    (`.inset.filled` for window layouts), and keep search placeholders unified
+    (`"Search…"` for root, `"Search <scope>…"` for sub-views). When a sub-view
+    disables the search `TextField` (e.g. UUID), restore
+    `isSearchFocused = true` on re-enable via
+    `.onChange(of: viewModel.isSearchInputDisabled)`.
+  - **Search ranking & keywords**: In root search, specific subcommands (`+480`)
+    intentionally rank above parent root commands (`+420`) on keyword matches
+    (e.g. `"uuid"` → **Generator: UUID**, `"tabs"` → **Safari: Tabs**), while
+    exact root titles still rank root commands first. Avoid overly generic
+    keywords (like `"open"`) that cause false matches.
+  - **Settings**: Use `NavigationSplitView` (with mutable `columnVisibility` so
+    the sidebar toggle works and keeps unified toolbar proportions) with
+    monochrome sidebar icons (`Label` with `.foregroundStyle(.primary)` on the
+    icon), single-line form rows (no caption subtitles), a headerless top
+    `Section` per pane (headers only on distinct sub-sections),
+    `"Enable <Feature>"` as the first toggle in each feature pane (persisted via
+    `SettingsStore.disabledRootCommands` and included in `SettingsSnapshot`),
+    `"Toggle <Feature>"` labels for global shortcut rows, and all macOS
+    permissions grouped under **General → Permissions**. When adding a new
+    `RootCommand`, gate its root overview/search results in `LauncherViewModel`,
+    its hotkeys in `CmdBarApp.registerHotkeys()`, any background/menu-bar side
+    effects, and add an `"Enable <Feature>"` toggle in `SettingsView`.
+  - **Controls**: Keep Settings buttons at standard `.regular` control size
+    (`.small` on steppers only), place `Clear` / `Reset` to the left of shortcut
+    recorder buttons so buttons align flush-right, and use a `ZStack` with a
+    `.hidden()` `"Record Shortcut"` placeholder so recorded and unrecorded
+    shortcut buttons share identical width.
