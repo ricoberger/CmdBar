@@ -3743,4 +3743,283 @@ struct CmdBarTests {
         vm.rebuildResults()
         #expect(vm.results.allSatisfy { $0.category != .ai })
     }
+
+    // MARK: - MCP Client
+
+    @Test func mcpToolNameSanitizationUniquenessAndTruncation() {
+        let s1 = MCPServerConfig(name: "My GitHub Server!", transport: .stdio)
+        let s2 = MCPServerConfig(name: "My GitHub Server?", transport: .http)
+        let s3 = MCPServerConfig(name: "   ", transport: .stdio)
+        let slugs = MCPToolName.uniqueSlugs(for: [s1, s2, s3])
+
+        #expect(slugs[s1.id] == "my_github_server")
+        #expect(slugs[s2.id] == "my_github_server_2")
+        #expect(slugs[s3.id] == "mcp")
+
+        let wire = MCPToolName.makeWireName(serverSlug: "my_github_server", toolName: "search.issues/v2")
+        #expect(wire == "my_github_server__search_issues_v2")
+        #expect(wire.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_" || $0 == "-") })
+
+        let longTool = String(repeating: "very_long_tool_segment_", count: 5)
+        let truncated = MCPToolName.makeWireName(serverSlug: "my_github_server", toolName: longTool)
+        #expect(truncated.count <= MCPToolName.maxLength)
+        #expect(truncated.hasPrefix("my_github_server__"))
+
+        var used: Set<String> = []
+        let first = MCPToolName.uniqueWireName(serverSlug: "srv", toolName: longTool, used: &used)
+        let second = MCPToolName.uniqueWireName(serverSlug: "srv", toolName: longTool + "_extra", used: &used)
+        #expect(first != second)
+        #expect(first.count <= MCPToolName.maxLength)
+        #expect(second.count <= MCPToolName.maxLength)
+        #expect(second.hasPrefix("srv__"))
+    }
+
+    @Test func aiProviderToolRequestEncodingAndStreamedToolCallAccumulation() throws {
+        let tool = MCPToolDefinition(
+            serverID: UUID(),
+            serverName: "Web",
+            wireName: "web__search",
+            originalName: "search",
+            description: "Search the web",
+            inputSchema: [
+                "type": .string("object"),
+                "properties": .object([
+                    "query": .object(["type": .string("string")]),
+                ]),
+                "required": .array([.string("query")]),
+            ]
+        )
+
+        // OpenAI-compatible request includes function tools
+        let openAIConn = AIConnection(name: "OpenAI", kind: .openAI, baseURL: "https://api.openai.com/v1", models: ["gpt-4o"])
+        let openAIProvider = HTTPAIProvider(connection: openAIConn, modelID: "gpt-4o", apiKey: "sk-test", tools: [tool])
+        let openAIReq = try openAIProvider.buildStreamRequest(
+            messages: [AIChatMessage(role: .user, content: "Search Swift")],
+            systemPrompt: nil
+        )
+        let openAIBodyData = try #require(openAIReq.httpBody)
+        let openAIBody = try #require(try JSONSerialization.jsonObject(with: openAIBodyData) as? [String: Any])
+        let openAITools = try #require(openAIBody["tools"] as? [[String: Any]])
+        #expect(openAITools.count == 1)
+        #expect(openAITools[0]["type"] as? String == "function")
+        let fn = try #require(openAITools[0]["function"] as? [String: Any])
+        #expect(fn["name"] as? String == "web__search")
+        #expect(fn["description"] as? String == "Search the web")
+
+        // OpenAI streamed tool_calls fragment accumulation (including Gemini extra_content thought_signature)
+        var openAIAcc = OpenAIStreamAccumulator()
+        _ = openAIAcc.ingest(dataLine: #"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"web__search","arguments":"{\"que"},"extra_content":{"google":{"thought_signature":"sig_abc123"}}}]}}]}"#)
+        _ = openAIAcc.ingest(dataLine: #"{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"ry\":\"swift 6\"}"}}]}}]}"#)
+        _ = openAIAcc.ingest(dataLine: #"{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}"#)
+        #expect(openAIAcc.finishReason == "tool_calls")
+        #expect(openAIAcc.finalizedToolCalls == [
+            AIToolCallRequest(
+                id: "call_1",
+                name: "web__search",
+                argumentsJSON: #"{"query":"swift 6"}"#,
+                extraContent: ["google": .object(["thought_signature": .string("sig_abc123")])]
+            ),
+        ])
+
+        let echoedAssistant = HTTPAIProvider.buildOpenAIAssistantToolCallMessage(
+            text: openAIAcc.text,
+            toolCalls: openAIAcc.finalizedToolCalls,
+            extraContent: openAIAcc.messageExtraContent
+        )
+        let echoedCalls = try #require(echoedAssistant["tool_calls"] as? [[String: Any]])
+        let echoedExtra = try #require(echoedCalls[0]["extra_content"] as? [String: Any])
+        let echoedGoogle = try #require(echoedExtra["google"] as? [String: Any])
+        #expect(echoedGoogle["thought_signature"] as? String == "sig_abc123")
+
+        // Anthropic Messages request includes input_schema tools
+        let claudeConn = AIConnection(name: "Claude", kind: .anthropic, baseURL: "https://api.anthropic.com", models: ["claude-sonnet-4-5"])
+        let claudeProvider = HTTPAIProvider(connection: claudeConn, modelID: "claude-sonnet-4-5", apiKey: "sk-ant", tools: [tool])
+        let claudeReq = try claudeProvider.buildStreamRequest(
+            messages: [AIChatMessage(role: .user, content: "Search Swift")],
+            systemPrompt: nil
+        )
+        let claudeBodyData = try #require(claudeReq.httpBody)
+        let claudeBody = try #require(try JSONSerialization.jsonObject(with: claudeBodyData) as? [String: Any])
+        let claudeTools = try #require(claudeBody["tools"] as? [[String: Any]])
+        #expect(claudeTools.count == 1)
+        #expect(claudeTools[0]["name"] as? String == "web__search")
+        #expect((claudeTools[0]["input_schema"] as? [String: Any])?["type"] as? String == "object")
+
+        // Anthropic streamed tool_use + input_json_delta accumulation
+        var anthropicAcc = AnthropicStreamAccumulator()
+        let textDelta = try anthropicAcc.ingest(dataLine: #"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Checking..."}}"#)
+        #expect(textDelta == "Checking...")
+        _ = try anthropicAcc.ingest(dataLine: #"{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_1","name":"web__search","input":{}}}"#)
+        _ = try anthropicAcc.ingest(dataLine: #"{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"query\":"}}"#)
+        _ = try anthropicAcc.ingest(dataLine: #"{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"\"mcp\"}"}}"#)
+        _ = try anthropicAcc.ingest(dataLine: #"{"type":"message_delta","delta":{"stop_reason":"tool_use"}}"#)
+        #expect(anthropicAcc.stopReason == "tool_use")
+        #expect(anthropicAcc.finalizedToolCalls == [
+            AIToolCallRequest(id: "toolu_1", name: "web__search", argumentsJSON: #"{"query":"mcp"}"#),
+        ])
+
+        // Summary extraction helper
+        #expect(AIChatToolUse.makeSummary(fromArgumentsJSON: #"{"url":"https://docs.swift.org/swift-book/documentation/the-swift-programming-language"}"#) == "docs.swift.org/swift-book/documentation/the-swift-programmi…")
+        #expect(AIChatToolUse.makeSummary(fromArgumentsJSON: #"{"query":"swift foundation models"}"#) == "swift foundation models")
+    }
+
+    @Test func mcpStdioTransportRoundTripAndStderrReporting() async throws {
+        let script = """
+        import sys, json
+        for line in sys.stdin:
+            line = line.strip()
+            if not line:
+                continue
+            msg = json.loads(line)
+            method = msg.get("method")
+            req_id = msg.get("id")
+            if method == "initialize":
+                resp = {"jsonrpc": "2.0", "id": req_id, "result": {"protocolVersion": "2025-03-26", "capabilities": {}, "serverInfo": {"name": "mock", "version": "1.0"}}}
+                print(json.dumps(resp), flush=True)
+            elif method == "notifications/initialized":
+                continue
+            elif method == "tools/list":
+                resp = {"jsonrpc": "2.0", "id": req_id, "result": {"tools": [{"name": "echo", "description": "Echoes text", "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}}}}]}}
+                print(json.dumps(resp), flush=True)
+            elif method == "tools/call":
+                args = msg.get("params", {}).get("arguments", {})
+                text = args.get("text", "")
+                resp = {"jsonrpc": "2.0", "id": req_id, "result": {"content": [{"type": "text", "text": "echo:" + text}], "isError": False}}
+                print(json.dumps(resp), flush=True)
+        """
+
+        let config = MCPServerConfig(
+            name: "Mock Stdio",
+            transport: .stdio,
+            command: "/usr/bin/python3",
+            args: ["-u", "-c", script]
+        )
+        let transport = MCPStdioTransport(
+            command: config.command,
+            args: config.args,
+            envOverrides: [:],
+            shellEnvProvider: { ProcessInfo.processInfo.environment }
+        )
+        let client = MCPClient(config: config, transport: transport)
+        defer { Task { await client.close() } }
+
+        try await client.initialize()
+        let tools = try await client.listTools(serverSlug: "mock_stdio")
+        #expect(tools.count == 1)
+        #expect(tools[0].originalName == "echo")
+        #expect(tools[0].wireName == "mock_stdio__echo")
+
+        let (output, isError) = try await client.callTool(name: "echo", arguments: ["text": .string("hello")])
+        #expect(output == "echo:hello")
+        #expect(isError == false)
+
+        await client.close()
+
+        // Non-zero exit should surface stderr diagnostics
+        let failingTransport = MCPStdioTransport(
+            command: "/bin/sh",
+            args: ["-c", "echo 'missing API token' >&2; exit 42"],
+            envOverrides: [:],
+            shellEnvProvider: { ProcessInfo.processInfo.environment }
+        )
+        let failingClient = MCPClient(
+            config: MCPServerConfig(name: "Failing", transport: .stdio, command: "/bin/sh"),
+            transport: failingTransport
+        )
+        do {
+            try await failingClient.initialize()
+            Issue.record("Expected failing stdio server to throw")
+        } catch {
+            let desc = error.localizedDescription
+            #expect(desc.contains("42") || desc.contains("closed"))
+            #expect(desc.contains("missing API token"))
+        }
+        await failingClient.close()
+    }
+
+    @Test @MainActor func mcpOutputTruncationAndErrorAsToolResultRecovery() async throws {
+        // Multi-byte UTF-8 safe truncation to 32 KB
+        let emojiChunk = String(repeating: "🚀", count: 10_000) // 40,000 UTF-8 bytes
+        let truncated = MCPOutputTruncator.truncate(emojiChunk)
+        #expect(truncated.utf8.count <= MCPOutputTruncator.maxBytes)
+        #expect(truncated.hasSuffix("\n[truncated]"))
+
+        let short = "hello world"
+        #expect(MCPOutputTruncator.truncate(short) == short)
+
+        // Calling an unknown / unavailable tool returns (errorMessage, isError: true) without throwing
+        let suiteName = "cmdbar.tests.mcp.recovery.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        let manager = MCPManager(settings: settings)
+        let result = await manager.callTool(wireName: "missing__tool", argumentsJSON: "{}")
+        #expect(result.isError == true)
+        #expect(result.output.contains("missing__tool"))
+    }
+
+    @Test @MainActor func aiChatHistoryStorePersistsRepairsAndCascadesMessageTools() {
+        let store = AIChatHistoryStore(databasePath: ":memory:", retentionDays: nil)
+        let convID = UUID()
+        let tool1 = AIChatToolUse(serverName: "Web", toolName: "web_search", summary: "swift 6", status: .succeeded)
+        let tool2 = AIChatToolUse(serverName: "Web", toolName: "web_fetch", summary: "swift.org", status: .running)
+
+        let msgs = [
+            AIChatMessage(role: .user, content: "Find Swift 6 info"),
+            AIChatMessage(role: .assistant, content: "Here is what I found.", toolUses: [tool1, tool2]),
+        ]
+        store.saveConversation(
+            id: convID,
+            title: "Find Swift 6 info",
+            modelSelection: .appleIntelligence,
+            modelLabel: "Apple Intelligence",
+            messages: msgs,
+            retentionDays: nil
+        )
+
+        #expect(store.toolRowCount() == 2)
+
+        let loaded = store.loadMessages(conversationID: convID)
+        #expect(loaded.count == 2)
+        #expect(loaded[0].toolUses.isEmpty)
+        #expect(loaded[1].toolUses.count == 2)
+        #expect(loaded[1].toolUses[0].toolName == "web_search")
+        #expect(loaded[1].toolUses[0].status == .succeeded)
+        // .running tool rows are repaired to .failed on load
+        #expect(loaded[1].toolUses[1].toolName == "web_fetch")
+        #expect(loaded[1].toolUses[1].status == .failed)
+
+        // Deleting conversation cascades to messages and message_tools
+        store.deleteConversation(id: convID)
+        #expect(store.conversationCount() == 0)
+        #expect(store.toolRowCount() == 0)
+    }
+
+    @Test @MainActor func settingsSnapshotExcludesMCPServers() throws {
+        let suiteA = "cmdbar.tests.mcp.export.\(UUID().uuidString)"
+        let suiteB = "cmdbar.tests.mcp.import.\(UUID().uuidString)"
+        let defaultsA = try #require(UserDefaults(suiteName: suiteA))
+        let defaultsB = try #require(UserDefaults(suiteName: suiteB))
+        defer {
+            defaultsA.removePersistentDomain(forName: suiteA)
+            defaultsB.removePersistentDomain(forName: suiteB)
+        }
+
+        let settingsA = SettingsStore(defaults: defaultsA)
+        settingsA.mcpServers = [
+            MCPServerConfig(name: "Secret Server", transport: .http, url: "https://internal.example.com/mcp", authHeaderName: "Authorization"),
+        ]
+
+        let exportedData = try settingsA.exportSettingsData()
+        let exportedJSON = try #require(String(data: exportedData, encoding: .utf8))
+        #expect(!exportedJSON.contains("mcpServers"))
+        #expect(!exportedJSON.contains("Secret Server"))
+
+        let settingsB = SettingsStore(defaults: defaultsB)
+        let existingServer = MCPServerConfig(name: "Local Server", transport: .stdio, command: "/usr/bin/true")
+        settingsB.mcpServers = [existingServer]
+        try settingsB.importSettingsData(exportedData)
+        #expect(settingsB.mcpServers == [existingServer])
+    }
 }

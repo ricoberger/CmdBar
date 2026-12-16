@@ -2162,6 +2162,9 @@ private extension LauncherView {
             .onChange(of: viewModel.aiManager.messages.last?.content) { _, _ in
                 proxy.scrollTo("ai-chat-bottom", anchor: .bottom)
             }
+            .onChange(of: viewModel.aiManager.messages.last?.toolUses) { _, _ in
+                proxy.scrollTo("ai-chat-bottom", anchor: .bottom)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -2195,16 +2198,62 @@ private extension LauncherView {
                     Spacer()
                 }
 
+                if !message.toolUses.isEmpty {
+                    VStack(alignment: .leading, spacing: 3) {
+                        ForEach(message.toolUses) { toolUse in
+                            HStack(spacing: 6) {
+                                switch toolUse.status {
+                                case .running:
+                                    ProgressView()
+                                        .controlSize(.mini)
+                                        .scaleEffect(0.75)
+                                        .frame(width: 12, height: 12)
+                                case .succeeded:
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 12, height: 12)
+                                case .failed:
+                                    Image(systemName: "exclamationmark.circle.fill")
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(.orange)
+                                        .frame(width: 12, height: 12)
+                                }
+
+                                Text(toolUse.toolName)
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+
+                                if !toolUse.summary.isEmpty {
+                                    Text("·")
+                                        .font(.system(size: 11.5))
+                                        .foregroundStyle(.tertiary)
+                                    Text(toolUse.summary)
+                                        .font(.system(size: 11.5))
+                                        .foregroundStyle(.tertiary)
+                                        .lineLimit(1)
+                                        .truncationMode(.tail)
+                                }
+
+                                Spacer(minLength: 0)
+                            }
+                        }
+                    }
+                }
+
                 if message.content.isEmpty && viewModel.aiManager.isStreaming {
-                    Text("Thinking…")
-                        .font(.system(size: 13.5))
-                        .foregroundStyle(.secondary)
+                    if message.toolUses.isEmpty {
+                        Text("Thinking…")
+                            .font(.system(size: 13.5))
+                            .foregroundStyle(.secondary)
+                    }
                 } else if message.isError {
                     Text(message.content)
                         .font(.system(size: 13))
                         .foregroundStyle(.red)
                         .textSelection(.enabled)
-                } else {
+                } else if !message.content.isEmpty {
                     aiMarkdownText(message.content)
                         .font(.system(size: 13.5))
                         .foregroundStyle(.primary)

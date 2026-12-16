@@ -250,6 +250,10 @@ final class SettingsStore {
         didSet { saveCodable(aiConnections, forKey: Keys.aiConnections) }
     }
 
+    var mcpServers: [MCPServerConfig] {
+        didSet { saveCodable(mcpServers, forKey: Keys.mcpServers) }
+    }
+
     var aiDefaultModel: AIModelSelection {
         didSet { saveCodable(aiDefaultModel, forKey: Keys.aiDefaultModel) }
     }
@@ -668,6 +672,7 @@ final class SettingsStore {
         static let aiNewChatHotkey = "cmdbar.aiNewChatHotkey"
         static let aiHistoryHotkey = "cmdbar.aiHistoryHotkey"
         static let aiConnections = "cmdbar.aiConnections"
+        static let mcpServers = "cmdbar.mcpServers"
         static let aiDefaultModel = "cmdbar.aiDefaultModel"
         static let aiQuickActionsModel = "cmdbar.aiQuickActionsModel"
         static let aiQuickActions = "cmdbar.aiQuickActions"
@@ -682,6 +687,7 @@ final class SettingsStore {
         self.aiNewChatHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.aiNewChatHotkey)
         self.aiHistoryHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.aiHistoryHotkey)
         self.aiConnections = Self.loadCodable([AIConnection].self, from: defaults, forKey: Keys.aiConnections) ?? []
+        self.mcpServers = Self.loadCodable([MCPServerConfig].self, from: defaults, forKey: Keys.mcpServers) ?? []
         self.aiDefaultModel = Self.loadCodable(AIModelSelection.self, from: defaults, forKey: Keys.aiDefaultModel) ?? .appleIntelligence
         self.aiQuickActionsModel = Self.loadCodable(AIModelSelection.self, from: defaults, forKey: Keys.aiQuickActionsModel) ?? .appleIntelligence
         self.aiQuickActions = Self.loadCodable([AIQuickAction].self, from: defaults, forKey: Keys.aiQuickActions) ?? AIQuickAction.defaultActions

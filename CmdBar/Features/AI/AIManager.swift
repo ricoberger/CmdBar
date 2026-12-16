@@ -6,6 +6,7 @@ import Observation
 final class AIManager {
     private let settings: SettingsStore
     private var historyStore: AIChatHistoryStore?
+    let mcpManager: MCPManager
 
     // MARK: - Chat State
     private(set) var activeConversationID: UUID = UUID()
@@ -24,9 +25,10 @@ final class AIManager {
     private(set) var quickActionNeedsInput: Bool = false
     private var activeQuickActionTask: Task<Void, Never>?
 
-    init(settings: SettingsStore, historyStore: AIChatHistoryStore? = nil) {
+    init(settings: SettingsStore, historyStore: AIChatHistoryStore? = nil, mcpManager: MCPManager? = nil) {
         self.settings = settings
         self.historyStore = historyStore
+        self.mcpManager = mcpManager ?? MCPManager(settings: settings)
         self.selectedModel = settings.aiDefaultModel
     }
 
@@ -112,7 +114,11 @@ final class AIManager {
         }
     }
 
-    func makeProvider(for selection: AIModelSelection) throws -> any AIProvider {
+    func makeProvider(
+        for selection: AIModelSelection,
+        tools: [MCPToolDefinition] = [],
+        toolInvoker: AIToolInvoker? = nil
+    ) throws -> any AIProvider {
         switch selection {
         case .appleIntelligence:
             return AppleIntelligenceProvider()
@@ -122,7 +128,13 @@ final class AIManager {
             }
             _ = try AIURLPolicy.validateBaseURL(connection.baseURL)
             let apiKey = AIKeychain.loadAPIKey(for: connectionID)
-            return HTTPAIProvider(connection: connection, modelID: modelID, apiKey: apiKey)
+            return HTTPAIProvider(
+                connection: connection,
+                modelID: modelID,
+                apiKey: apiKey,
+                tools: tools,
+                toolInvoker: toolInvoker
+            )
         }
     }
 
@@ -211,8 +223,33 @@ final class AIManager {
         activeChatTask = Task { [weak self] in
             guard let self else { return }
 
+            func markRunningToolsFailed(in list: inout [AIChatMessage]) {
+                guard let idx = list.firstIndex(where: { $0.id == assistantMessageID }) else { return }
+                for tIdx in list[idx].toolUses.indices where list[idx].toolUses[tIdx].status == .running {
+                    list[idx].toolUses[tIdx].status = .failed
+                }
+            }
+
             do {
-                let provider = try self.makeProvider(for: selection)
+                let tools: [MCPToolDefinition]
+                let toolInvoker: AIToolInvoker?
+                if case .api = selection {
+                    tools = await self.mcpManager.prepareToolsForChat()
+                    if !tools.isEmpty {
+                        let manager = self.mcpManager
+                        toolInvoker = { wireName, argsJSON in
+                            await manager.callTool(wireName: wireName, argumentsJSON: argsJSON)
+                        }
+                    } else {
+                        toolInvoker = nil
+                    }
+                } else {
+                    tools = []
+                    toolInvoker = nil
+                }
+
+                try Task.checkCancellation()
+                let provider = try self.makeProvider(for: selection, tools: tools, toolInvoker: toolInvoker)
                 let stream = provider.stream(
                     messages: historyForRequest,
                     systemPrompt: systemPrompt,
@@ -232,12 +269,39 @@ final class AIManager {
                            let idx = self.messages.firstIndex(where: { $0.id == assistantMessageID }) {
                             self.messages[idx].content = accumulated
                         }
+                    case .toolCallStarted(let toolUse):
+                        if let idx = backgroundMessages.firstIndex(where: { $0.id == assistantMessageID }) {
+                            backgroundMessages[idx].toolUses.append(toolUse)
+                        }
+                        if self.activeConversationID == conversationID,
+                           let idx = self.messages.firstIndex(where: { $0.id == assistantMessageID }) {
+                            self.messages[idx].toolUses.append(toolUse)
+                        }
+                    case .toolCallFinished(let toolID, let succeeded):
+                        let finalStatus: AIChatToolUse.Status = succeeded ? .succeeded : .failed
+                        if let idx = backgroundMessages.firstIndex(where: { $0.id == assistantMessageID }),
+                           let tIdx = backgroundMessages[idx].toolUses.firstIndex(where: { $0.id == toolID }) {
+                            backgroundMessages[idx].toolUses[tIdx].status = finalStatus
+                        }
+                        if self.activeConversationID == conversationID,
+                           let idx = self.messages.firstIndex(where: { $0.id == assistantMessageID }),
+                           let tIdx = self.messages[idx].toolUses.firstIndex(where: { $0.id == toolID }) {
+                            self.messages[idx].toolUses[tIdx].status = finalStatus
+                        }
                     case .finished:
                         break
                     }
                 }
 
-                if accumulated.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                markRunningToolsFailed(in: &backgroundMessages)
+                if self.activeConversationID == conversationID {
+                    markRunningToolsFailed(in: &self.messages)
+                }
+
+                let hasTools = backgroundMessages
+                    .first(where: { $0.id == assistantMessageID })?
+                    .toolUses.isEmpty == false
+                if accumulated.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !hasTools {
                     backgroundMessages.removeAll { $0.id == assistantMessageID }
                     if self.activeConversationID == conversationID {
                         self.messages.removeAll { $0.id == assistantMessageID }
@@ -256,8 +320,13 @@ final class AIManager {
                     retentionDays: retentionDays
                 )
             } catch is CancellationError {
+                markRunningToolsFailed(in: &backgroundMessages)
+                if self.activeConversationID == conversationID {
+                    markRunningToolsFailed(in: &self.messages)
+                }
                 if let idx = backgroundMessages.firstIndex(where: { $0.id == assistantMessageID }),
-                   backgroundMessages[idx].content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                   backgroundMessages[idx].content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                   backgroundMessages[idx].toolUses.isEmpty {
                     backgroundMessages.remove(at: idx)
                     if self.activeConversationID == conversationID {
                         self.messages.removeAll { $0.id == assistantMessageID }
@@ -278,6 +347,10 @@ final class AIManager {
                 }
             } catch {
                 let errorMsg = error.localizedDescription
+                markRunningToolsFailed(in: &backgroundMessages)
+                if self.activeConversationID == conversationID {
+                    markRunningToolsFailed(in: &self.messages)
+                }
                 if let idx = backgroundMessages.firstIndex(where: { $0.id == assistantMessageID }) {
                     if backgroundMessages[idx].content.isEmpty {
                         backgroundMessages[idx].content = errorMsg
@@ -378,7 +451,7 @@ final class AIManager {
                     case .delta(let chunk):
                         accumulated += chunk
                         self.quickActionResultText = accumulated
-                    case .finished:
+                    case .toolCallStarted, .toolCallFinished, .finished:
                         break
                     }
                 }

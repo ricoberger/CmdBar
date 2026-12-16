@@ -7,6 +7,7 @@ struct AISettingsView: View {
     let isEnabled: Binding<Bool>
 
     @State private var editingConnection: AIConnectionEditorState?
+    @State private var editingMCPServer: MCPServerEditorState?
     @State private var editingQuickAction: AIQuickActionEditorState?
     @State private var historyCount: Int = 0
     @State private var showClearHistoryConfirmation: Bool = false
@@ -101,6 +102,51 @@ struct AISettingsView: View {
                 }
             }
 
+            Section("MCP Servers") {
+                if settings.mcpServers.isEmpty {
+                    Text("No MCP servers configured.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(settings.mcpServers) { server in
+                        HStack(spacing: 10) {
+                            Image(systemName: server.transport.symbolName)
+                                .foregroundStyle(.secondary)
+                                .frame(width: 16)
+                            Text(server.name.isEmpty ? server.transport.shortTitle : server.name)
+                            Spacer()
+                            Text(server.transport.shortTitle)
+                                .foregroundStyle(.secondary)
+                            Toggle("", isOn: mcpServerEnabledBinding(for: server))
+                                .labelsHidden()
+                                .toggleStyle(.switch)
+                                .controlSize(.small)
+                            Button("Edit") {
+                                editingMCPServer = MCPServerEditorState(
+                                    server: server,
+                                    isNew: false,
+                                    existingSecrets: MCPKeychain.loadSecrets(for: server.id)
+                                )
+                            }
+                            Button(role: .destructive) {
+                                deleteMCPServer(server)
+                            } label: {
+                                Image(systemName: "trash")
+                            }
+                            .buttonStyle(.borderless)
+                        }
+                    }
+                }
+
+                Button("Add MCP Server") {
+                    let newServer = MCPServerConfig(name: "", transport: .stdio, isEnabled: true)
+                    editingMCPServer = MCPServerEditorState(
+                        server: newServer,
+                        isNew: true,
+                        existingSecrets: MCPServerSecrets()
+                    )
+                }
+            }
+
             Section("Quick Actions") {
                 ForEach(settings.aiQuickActions) { action in
                     HStack(spacing: 10) {
@@ -186,6 +232,17 @@ struct AISettingsView: View {
                 editingConnection = nil
             }
         }
+        .sheet(item: $editingMCPServer) { state in
+            MCPServerEditorSheet(
+                state: state,
+                mcpManager: aiManager.mcpManager
+            ) { savedServer, secrets in
+                saveMCPServer(savedServer, secrets: secrets, isNew: state.isNew)
+                editingMCPServer = nil
+            } onCancel: {
+                editingMCPServer = nil
+            }
+        }
         .sheet(item: $editingQuickAction) { state in
             AIQuickActionEditorSheet(
                 state: state,
@@ -244,6 +301,44 @@ struct AISettingsView: View {
     private func deleteConnection(_ connection: AIConnection) {
         AIKeychain.deleteAPIKey(for: connection.id)
         settings.aiConnections = settings.aiConnections.filter { $0.id != connection.id }
+    }
+
+    private func mcpServerEnabledBinding(for server: MCPServerConfig) -> Binding<Bool> {
+        Binding(
+            get: {
+                settings.mcpServers.first(where: { $0.id == server.id })?.isEnabled ?? server.isEnabled
+            },
+            set: { newValue in
+                var list = settings.mcpServers
+                if let idx = list.firstIndex(where: { $0.id == server.id }) {
+                    list[idx].isEnabled = newValue
+                    settings.mcpServers = list
+                    if !newValue {
+                        aiManager.mcpManager.stopServer(id: server.id)
+                    }
+                }
+            }
+        )
+    }
+
+    private func saveMCPServer(_ server: MCPServerConfig, secrets: MCPServerSecrets, isNew: Bool) {
+        MCPKeychain.saveSecrets(secrets, for: server.id)
+        var list = settings.mcpServers
+        if isNew {
+            list.append(server)
+        } else if let idx = list.firstIndex(where: { $0.id == server.id }) {
+            list[idx] = server
+        } else {
+            list.append(server)
+        }
+        settings.mcpServers = list
+        aiManager.mcpManager.stopServer(id: server.id)
+    }
+
+    private func deleteMCPServer(_ server: MCPServerConfig) {
+        MCPKeychain.deleteSecrets(for: server.id)
+        aiManager.mcpManager.stopServer(id: server.id)
+        settings.mcpServers = settings.mcpServers.filter { $0.id != server.id }
     }
 
     private func saveQuickAction(_ action: AIQuickAction, isNew: Bool) {
@@ -604,5 +699,283 @@ private struct AIQuickActionEditorSheet: View {
         updated.modelOverride = modelOverride
         updated.hotkey = hotkey
         onSave(updated)
+    }
+}
+
+// MARK: - MCP Server Editor Sheet
+
+private struct MCPServerEditorState: Identifiable {
+    let id = UUID()
+    let server: MCPServerConfig
+    let isNew: Bool
+    let existingSecrets: MCPServerSecrets
+}
+
+private struct MCPEnvEntry: Identifiable {
+    let id = UUID()
+    var key: String
+    var value: String
+}
+
+private struct MCPServerEditorSheet: View {
+    let state: MCPServerEditorState
+    let mcpManager: MCPManager
+    let onSave: (MCPServerConfig, MCPServerSecrets) -> Void
+    let onCancel: () -> Void
+
+    @State private var name: String
+    @State private var transport: MCPTransportKind
+    @State private var command: String
+    @State private var argsText: String
+    @State private var envEntries: [MCPEnvEntry]
+    @State private var url: String
+    @State private var authHeaderName: String
+    @State private var authHeaderValue: String
+
+    @State private var isTesting: Bool = false
+    @State private var testStatusMessage: String?
+    @State private var testStatusIsError: Bool = false
+
+    init(
+        state: MCPServerEditorState,
+        mcpManager: MCPManager,
+        onSave: @escaping (MCPServerConfig, MCPServerSecrets) -> Void,
+        onCancel: @escaping () -> Void
+    ) {
+        self.state = state
+        self.mcpManager = mcpManager
+        self.onSave = onSave
+        self.onCancel = onCancel
+
+        _name = State(initialValue: state.server.name)
+        _transport = State(initialValue: state.server.transport)
+        _command = State(initialValue: state.server.command)
+        _argsText = State(initialValue: state.server.args.joined(separator: "\n"))
+        _url = State(initialValue: state.server.url)
+        _authHeaderName = State(initialValue: state.server.authHeaderName)
+        _authHeaderValue = State(initialValue: state.existingSecrets.authHeaderValue ?? "")
+
+        var keys = state.server.envKeys
+        for k in state.existingSecrets.envValues.keys.sorted() where !keys.contains(k) {
+            keys.append(k)
+        }
+        _envEntries = State(initialValue: keys.map { key in
+            MCPEnvEntry(key: key, value: state.existingSecrets.envValues[key] ?? "")
+        })
+    }
+
+    private var canSubmit: Bool {
+        switch transport {
+        case .stdio:
+            return !command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        case .http:
+            return !url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(state.isNew ? "New MCP Server" : "Edit MCP Server")
+                .font(.headline)
+
+            Form {
+                TextField("Name", text: $name, prompt: Text(verbatim: "e.g. GitHub or Filesystem"))
+
+                Picker("Transport", selection: $transport) {
+                    ForEach(MCPTransportKind.allCases) { kind in
+                        Text(kind.title).tag(kind)
+                    }
+                }
+                .onChange(of: transport) { _, _ in
+                    testStatusMessage = nil
+                    testStatusIsError = false
+                }
+
+                if transport == .stdio {
+                    TextField("Command", text: $command, prompt: Text(verbatim: "e.g. npx or /usr/local/bin/mcp-server"))
+
+                    LabeledContent("Arguments") {
+                        TextEditor(text: $argsText)
+                            .font(.system(size: 12.5, design: .monospaced))
+                            .frame(height: 70)
+                            .padding(4)
+                            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .strokeBorder(Color.primary.opacity(0.15), lineWidth: 1)
+                            )
+                    }
+
+                    LabeledContent("Environment") {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach($envEntries) { $entry in
+                                HStack(spacing: 6) {
+                                    TextField("", text: $entry.key, prompt: Text(verbatim: "KEY"))
+                                        .labelsHidden()
+                                        .frame(width: 120)
+                                    SecureField("", text: $entry.value, prompt: Text(verbatim: "Value"))
+                                        .labelsHidden()
+                                    Button {
+                                        envEntries.removeAll { $0.id == entry.id }
+                                    } label: {
+                                        Image(systemName: "minus.circle.fill")
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .buttonStyle(.borderless)
+                                }
+                            }
+                            Button("Add Variable") {
+                                envEntries.append(MCPEnvEntry(key: "", value: ""))
+                            }
+                        }
+                    }
+                } else {
+                    TextField("URL", text: $url, prompt: Text(verbatim: "https://example.com/mcp"))
+
+                    LabeledContent("Auth Header") {
+                        HStack(spacing: 6) {
+                            TextField("", text: $authHeaderName, prompt: Text(verbatim: "Authorization"))
+                                .labelsHidden()
+                                .frame(width: 120)
+                            SecureField("", text: $authHeaderValue, prompt: Text(verbatim: "Bearer …"))
+                                .labelsHidden()
+                        }
+                    }
+                }
+            }
+            .formStyle(.columns)
+            .textFieldStyle(.roundedBorder)
+
+            HStack(spacing: 10) {
+                Button {
+                    testConnection()
+                } label: {
+                    if isTesting {
+                        HStack(spacing: 6) {
+                            ProgressView()
+                                .controlSize(.small)
+                            Text("Testing…")
+                        }
+                    } else {
+                        Text("Test Connection")
+                    }
+                }
+                .disabled(isTesting || !canSubmit)
+
+                if let testStatusMessage {
+                    Text(testStatusMessage)
+                        .font(.caption)
+                        .foregroundStyle(testStatusIsError ? Color.red : Color.secondary)
+                        .lineLimit(2)
+                }
+
+                Spacer(minLength: 0)
+            }
+
+            Divider()
+
+            HStack {
+                Spacer()
+                Button("Cancel") { onCancel() }
+                    .keyboardShortcut(.cancelAction)
+                Button(state.isNew ? "Add" : "Save") { save() }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!canSubmit)
+            }
+        }
+        .padding(20)
+        .frame(width: 480)
+    }
+
+    private func buildConfigAndSecrets() -> (MCPServerConfig, MCPServerSecrets) {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parsedArgs = argsText
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+
+        var envKeys: [String] = []
+        var envValues: [String: String] = [:]
+        for entry in envEntries {
+            let key = entry.key.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !key.isEmpty else { continue }
+            if !envKeys.contains(key) {
+                envKeys.append(key)
+            }
+            envValues[key] = entry.value
+        }
+
+        let trimmedAuthName = authHeaderName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedAuthValue = authHeaderValue.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        var updated = state.server
+        updated.name = trimmedName.isEmpty ? transport.shortTitle : trimmedName
+        updated.transport = transport
+        updated.command = command.trimmingCharacters(in: .whitespacesAndNewlines)
+        updated.args = parsedArgs
+        updated.envKeys = envKeys
+        updated.url = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        updated.authHeaderName = trimmedAuthName
+
+        let secrets = MCPServerSecrets(
+            envValues: envValues,
+            authHeaderValue: trimmedAuthValue.isEmpty ? nil : trimmedAuthValue
+        )
+        return (updated, secrets)
+    }
+
+    private func testConnection() {
+        let (config, secrets) = buildConfigAndSecrets()
+        if config.transport == .http {
+            do {
+                _ = try AIURLPolicy.validateBaseURL(config.url)
+            } catch {
+                testStatusMessage = error.localizedDescription
+                testStatusIsError = true
+                return
+            }
+        }
+
+        isTesting = true
+        testStatusMessage = nil
+        testStatusIsError = false
+
+        Task {
+            do {
+                let toolNames = try await mcpManager.testConnection(config: config, secrets: secrets)
+                await MainActor.run {
+                    isTesting = false
+                    testStatusIsError = false
+                    let countLabel = "\(toolNames.count) \(toolNames.count == 1 ? "tool" : "tools")"
+                    if toolNames.isEmpty {
+                        testStatusMessage = "Connected · 0 tools"
+                    } else {
+                        let preview = toolNames.prefix(4).joined(separator: ", ")
+                        let suffix = toolNames.count > 4 ? ", …" : ""
+                        testStatusMessage = "Connected · \(countLabel) (\(preview)\(suffix))"
+                    }
+                }
+            } catch {
+                await MainActor.run {
+                    isTesting = false
+                    testStatusIsError = true
+                    testStatusMessage = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    private func save() {
+        let (config, secrets) = buildConfigAndSecrets()
+        if config.transport == .http {
+            do {
+                _ = try AIURLPolicy.validateBaseURL(config.url)
+            } catch {
+                testStatusMessage = error.localizedDescription
+                testStatusIsError = true
+                return
+            }
+        }
+        onSave(config, secrets)
     }
 }
