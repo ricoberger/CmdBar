@@ -165,6 +165,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             } else {
                 self.files.clear()
             }
+            if !self.settings.isCommandEnabled(.ai) {
+                self.aiManager.mcpManager.stopAll()
+            }
             self.timerMenuBar?.update()
             self.calendarMenuBar?.update()
             self.remindersMenuBar?.update()
@@ -207,6 +210,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        aiManager?.mcpManager.terminateAllSync()
         dictationManager.cancel(restoreAudioImmediately: true)
         timerManager.stop()
         timerMenuBar?.removeStatusItem()

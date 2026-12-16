@@ -132,19 +132,36 @@ nonisolated struct AIChatMessage: Identifiable, Codable, Equatable, Sendable {
     var content: String
     var createdAt: Date
     var isError: Bool
+    var toolUses: [AIChatToolUse]
 
     init(
         id: UUID = UUID(),
         role: AIChatRole,
         content: String,
         createdAt: Date = Date(),
-        isError: Bool = false
+        isError: Bool = false,
+        toolUses: [AIChatToolUse] = []
     ) {
         self.id = id
         self.role = role
         self.content = content
         self.createdAt = createdAt
         self.isError = isError
+        self.toolUses = toolUses
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, role, content, createdAt, isError, toolUses
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        role = try container.decode(AIChatRole.self, forKey: .role)
+        content = try container.decode(String.self, forKey: .content)
+        createdAt = try container.decode(Date.self, forKey: .createdAt)
+        isError = try container.decodeIfPresent(Bool.self, forKey: .isError) ?? false
+        toolUses = try container.decodeIfPresent([AIChatToolUse].self, forKey: .toolUses) ?? []
     }
 }
 
@@ -420,6 +437,8 @@ nonisolated enum AIContextBudget {
 
 nonisolated enum AIStreamEvent: Sendable, Equatable {
     case delta(String)
+    case toolCallStarted(AIChatToolUse)
+    case toolCallFinished(id: UUID, succeeded: Bool)
     case finished
 }
 

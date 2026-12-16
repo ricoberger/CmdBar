@@ -59,8 +59,19 @@ final class AIChatHistoryStore {
             seq INTEGER NOT NULL,
             FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
         );
+        CREATE TABLE IF NOT EXISTS message_tools (
+            id TEXT PRIMARY KEY,
+            message_id TEXT NOT NULL,
+            server_name TEXT NOT NULL,
+            tool_name TEXT NOT NULL,
+            summary TEXT NOT NULL,
+            status TEXT NOT NULL,
+            seq INTEGER NOT NULL,
+            FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE CASCADE
+        );
         CREATE INDEX IF NOT EXISTS idx_conversations_updated_at ON conversations(updated_at DESC);
         CREATE INDEX IF NOT EXISTS idx_messages_conversation_seq ON messages(conversation_id, seq ASC);
+        CREATE INDEX IF NOT EXISTS idx_message_tools_message_seq ON message_tools(message_id, seq ASC);
         """
         sqlite3_exec(db, sql, nil, nil, nil)
     }
@@ -113,7 +124,13 @@ final class AIChatHistoryStore {
         INSERT INTO messages (id, conversation_id, role, content, is_error, created_at, seq)
         VALUES (?, ?, ?, ?, ?, ?, ?);
         """
+        let insertToolSQL = """
+        INSERT INTO message_tools (id, message_id, server_name, tool_name, summary, status, seq)
+        VALUES (?, ?, ?, ?, ?, ?, ?);
+        """
         var msgStmt: OpaquePointer?
+        var toolStmt: OpaquePointer?
+        let hasToolStmt = sqlite3_prepare_v2(db, insertToolSQL, -1, &toolStmt, nil) == SQLITE_OK
         if sqlite3_prepare_v2(db, insertMsgSQL, -1, &msgStmt, nil) == SQLITE_OK {
             for (index, msg) in messages.enumerated() {
                 sqlite3_reset(msgStmt)
@@ -126,8 +143,26 @@ final class AIChatHistoryStore {
                 sqlite3_bind_double(msgStmt, 6, msg.createdAt.timeIntervalSince1970)
                 sqlite3_bind_int(msgStmt, 7, Int32(index))
                 sqlite3_step(msgStmt)
+
+                if hasToolStmt, !msg.toolUses.isEmpty {
+                    for (toolIdx, tool) in msg.toolUses.enumerated() {
+                        sqlite3_reset(toolStmt)
+                        sqlite3_clear_bindings(toolStmt)
+                        sqlite3_bind_text(toolStmt, 1, tool.id.uuidString, -1, SQLITE_TRANSIENT_AI)
+                        sqlite3_bind_text(toolStmt, 2, msg.id.uuidString, -1, SQLITE_TRANSIENT_AI)
+                        sqlite3_bind_text(toolStmt, 3, tool.serverName, -1, SQLITE_TRANSIENT_AI)
+                        sqlite3_bind_text(toolStmt, 4, tool.toolName, -1, SQLITE_TRANSIENT_AI)
+                        sqlite3_bind_text(toolStmt, 5, tool.summary, -1, SQLITE_TRANSIENT_AI)
+                        sqlite3_bind_text(toolStmt, 6, tool.status.rawValue, -1, SQLITE_TRANSIENT_AI)
+                        sqlite3_bind_int(toolStmt, 7, Int32(toolIdx))
+                        sqlite3_step(toolStmt)
+                    }
+                }
             }
             sqlite3_finalize(msgStmt)
+        }
+        if hasToolStmt {
+            sqlite3_finalize(toolStmt)
         }
 
         sqlite3_exec(db, "COMMIT;", nil, nil, nil)
@@ -225,6 +260,46 @@ final class AIChatHistoryStore {
 
     func loadMessages(conversationID: UUID) -> [AIChatMessage] {
         guard let db else { return [] }
+
+        var toolsByMessageID: [UUID: [AIChatToolUse]] = [:]
+        let toolsSQL = """
+        SELECT mt.id, mt.message_id, mt.server_name, mt.tool_name, mt.summary, mt.status
+        FROM message_tools mt
+        JOIN messages m ON m.id = mt.message_id
+        WHERE m.conversation_id = ?
+        ORDER BY mt.seq ASC;
+        """
+        var toolsStmt: OpaquePointer?
+        if sqlite3_prepare_v2(db, toolsSQL, -1, &toolsStmt, nil) == SQLITE_OK {
+            sqlite3_bind_text(toolsStmt, 1, conversationID.uuidString, -1, SQLITE_TRANSIENT_AI)
+            while sqlite3_step(toolsStmt) == SQLITE_ROW {
+                guard let idCStr = sqlite3_column_text(toolsStmt, 0),
+                      let id = UUID(uuidString: String(cString: idCStr)),
+                      let msgIDCStr = sqlite3_column_text(toolsStmt, 1),
+                      let msgID = UUID(uuidString: String(cString: msgIDCStr)),
+                      let serverCStr = sqlite3_column_text(toolsStmt, 2),
+                      let toolCStr = sqlite3_column_text(toolsStmt, 3),
+                      let summaryCStr = sqlite3_column_text(toolsStmt, 4),
+                      let statusCStr = sqlite3_column_text(toolsStmt, 5)
+                else { continue }
+
+                let rawStatus = String(cString: statusCStr)
+                let parsedStatus = AIChatToolUse.Status(rawValue: rawStatus) ?? .failed
+                // Repair interrupted .running tool rows to .failed on load
+                let repairedStatus: AIChatToolUse.Status = (parsedStatus == .running) ? .failed : parsedStatus
+
+                let toolUse = AIChatToolUse(
+                    id: id,
+                    serverName: String(cString: serverCStr),
+                    toolName: String(cString: toolCStr),
+                    summary: String(cString: summaryCStr),
+                    status: repairedStatus
+                )
+                toolsByMessageID[msgID, default: []].append(toolUse)
+            }
+            sqlite3_finalize(toolsStmt)
+        }
+
         let sql = """
         SELECT id, role, content, is_error, created_at
         FROM messages
@@ -255,7 +330,8 @@ final class AIChatHistoryStore {
                 role: role,
                 content: content,
                 createdAt: createdAt,
-                isError: isError
+                isError: isError,
+                toolUses: toolsByMessageID[id] ?? []
             ))
         }
         return messages
@@ -293,6 +369,14 @@ final class AIChatHistoryStore {
         guard let db else { return 0 }
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, "SELECT COUNT(*) FROM conversations;", -1, &stmt, nil) == SQLITE_OK else { return 0 }
+        defer { sqlite3_finalize(stmt) }
+        return sqlite3_step(stmt) == SQLITE_ROW ? Int(sqlite3_column_int(stmt, 0)) : 0
+    }
+
+    func toolRowCount() -> Int {
+        guard let db else { return 0 }
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "SELECT COUNT(*) FROM message_tools;", -1, &stmt, nil) == SQLITE_OK else { return 0 }
         defer { sqlite3_finalize(stmt) }
         return sqlite3_step(stmt) == SQLITE_ROW ? Int(sqlite3_column_int(stmt, 0)) : 0
     }
