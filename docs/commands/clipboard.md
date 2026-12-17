@@ -17,11 +17,11 @@ SQLite-backed clipboard history for copied text and file URLs.
 
 ## Shortcuts
 
-| Shortcut    | Action                                |
-| ----------- | ------------------------------------- |
-| `↩`         | Copy and auto-paste into previous app |
-| `⌘↩`        | Copy to clipboard only                |
-| `⌘⌫` / `⌃⌫` | Delete selected clipboard entry       |
+| Shortcut | Action                                |
+| -------- | ------------------------------------- |
+| `↩`      | Copy and auto-paste into previous app |
+| `⌘↩`     | Copy to clipboard only                |
+| `⌘⌫`     | Delete selected clipboard entry       |
 
 ## Settings (`Settings → Clipboard`)
 

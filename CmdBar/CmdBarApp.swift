@@ -969,7 +969,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 self.viewModel.executeSelected(copyOnly: copyOnly)
                 return nil
 
-            case kVK_Delete where mods.contains(.command) || mods.contains(.control):
+            case kVK_Delete where mods == .command:
                 if self.viewModel.selectedResult?.isDeletable == true {
                     self.viewModel.deleteSelectedClipboardEntry()
                     return nil

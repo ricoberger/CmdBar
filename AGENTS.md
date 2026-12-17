@@ -80,9 +80,8 @@ Core features:
   **Settings → Menu Bar**.
 - **Clipboard**: SQLite-backed
   (`~/Library/Application Support/CmdBar/clipboard.sqlite`), text and copied
-  file URLs, 30-day default retention, deduplication, manual deletion (`⌘⌫` /
-  `⌃⌫`), auto-paste, and optional direct global shortcut in **Settings →
-  Clipboard**.
+  file URLs, 30-day default retention, deduplication, manual deletion (`⌘⌫`),
+  auto-paste, and optional direct global shortcut in **Settings → Clipboard**.
 - **Dictation**: On-device speech-to-text (`Dictation.swift`) powered by Apple's
   macOS 26+ `SpeechAnalyzer` / `SpeechTranscriber` and `AssetInventory`, using
   input-only `AVCaptureSession` + `AVCaptureAudioDataOutput` (to avoid
@@ -316,7 +315,7 @@ prettier --write AGENTS.md README.md "docs/**/*.md"
   - **Microphone & Speech Recognition**: Required for on-device Dictation; needs
     `com.apple.security.device.audio-input` under Hardened Runtime.
 - **Keyboard navigation**: Panel key handling (`↑`/`↓`/`←`/`→`, `⌃N`/`⌃P`,
-  `⌃H`/`⌃J`/`⌃K`/`⌃L`, `↩`, `⌘↩`, `⌘⌫`/`⌃⌫`, `⌘R`, `⌘,`, `⎋`) is handled via
+  `⌃H`/`⌃J`/`⌃K`/`⌃L`, `↩`, `⌘↩`, `⌘⌫`, `⌘R`, `⌘,`, `⎋`) is handled via
   `NSEvent.addLocalMonitorForEvents` in `CmdBarApp.swift` while the panel is key
   so the search field stays focused without system beeps. Only `⎋` navigates
   back; plain `⌫` only deletes text.
