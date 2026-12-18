@@ -146,6 +146,7 @@ form open and displays `stderr` inline.
 | `⇥` / `⇧⇥` | Cycle `filters` dropdown (when defined)                                        |
 | `⌘R`       | Refresh script (`CMDBAR_REFRESH=1`)                                            |
 | `⌘N`       | Open script `form` (when defined)                                              |
+| `⌘Y`       | Toggle split-pane preview (when item defines `preview`)                        |
 
 ## Settings (`Settings → Scripts`)
 

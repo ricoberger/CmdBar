@@ -13,13 +13,14 @@ View, complete, delete, and create Apple Reminders via `EventKit`.
 
 ## Shortcuts
 
-| Shortcut   | Action                  |
-| ---------- | ----------------------- |
-| `↩`        | Open in Apple Reminders |
-| `⌘↩`       | Toggle completed status |
-| `⌘⌫`       | Delete reminder         |
-| `⇥` / `⇧⇥` | Cycle filters           |
-| `⌘N`       | Create a new reminder   |
+| Shortcut   | Action                    |
+| ---------- | ------------------------- |
+| `↩`        | Open in Apple Reminders   |
+| `⌘↩`       | Toggle completed status   |
+| `⌘⌫`       | Delete reminder           |
+| `⇥` / `⇧⇥` | Cycle filters             |
+| `⌘N`       | Create a new reminder     |
+| `⌘Y`       | Toggle split-pane preview |
 
 ## Permissions & Settings
 

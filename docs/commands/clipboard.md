@@ -22,6 +22,7 @@ SQLite-backed clipboard history for copied text and file URLs.
 | `↩`      | Copy and auto-paste into previous app |
 | `⌘↩`     | Copy to clipboard only                |
 | `⌘⌫`     | Delete selected clipboard entry       |
+| `⌘Y`     | Toggle split-pane preview             |
 
 ## Settings (`Settings → Clipboard`)
 

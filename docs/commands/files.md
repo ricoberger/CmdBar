@@ -18,10 +18,11 @@ files).
 
 ## Shortcuts
 
-| Shortcut | Action              |
-| -------- | ------------------- |
-| `↩`      | Open file or folder |
-| `⌘↩`     | Reveal in Finder    |
+| Shortcut | Action                    |
+| -------- | ------------------------- |
+| `↩`      | Open file or folder       |
+| `⌘↩`     | Reveal in Finder          |
+| `⌘Y`     | Toggle split-pane preview |
 
 ## Settings (`Settings → Files`)
 

@@ -22,6 +22,7 @@ View, search, join meetings from, and create Apple Calendar events via
 | `⌘↩`       | Join meeting link (when available) |
 | `⇥` / `⇧⇥` | Cycle date ranges                  |
 | `⌘N`       | Create a new event                 |
+| `⌘Y`       | Toggle split-pane preview          |
 
 ## Permissions & Settings
 
