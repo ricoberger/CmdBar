@@ -2365,6 +2365,7 @@ final class LauncherViewModel {
 
         case .clipboard(let entry):
             clipboardMonitor.copyToPasteboard(entry: entry)
+            clipboardStore.touch(id: entry.id)
             let shouldPaste = !copyOnly && settings.autoPasteOnSelect
             let target = previousApp
             onDismiss?()

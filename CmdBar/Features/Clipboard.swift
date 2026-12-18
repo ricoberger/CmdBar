@@ -100,6 +100,19 @@ final class ClipboardStore {
         reloadEntries()
     }
 
+    func touch(id: String, timestamp: Date = Date()) {
+        guard let db else { return }
+        let sql = "UPDATE clipboard_entries SET updated_at = ? WHERE id = ?;"
+        var stmt: OpaquePointer?
+        if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
+            sqlite3_bind_double(stmt, 1, timestamp.timeIntervalSince1970)
+            sqlite3_bind_text(stmt, 2, (id as NSString).utf8String, -1, Self.sqliteTransient)
+            sqlite3_step(stmt)
+        }
+        sqlite3_finalize(stmt)
+        reloadEntries()
+    }
+
     func delete(id: String) {
         guard let db else { return }
         let sql = "DELETE FROM clipboard_entries WHERE id = ?;"
