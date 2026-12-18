@@ -137,6 +137,73 @@ struct CmdBarTests {
         #expect(UUID(uuidString: vm.activeGeneratorPreview?.value ?? "") != nil)
     }
 
+    @Test func generatorUUIDVersionsConformToRFC9562() {
+        let variantChars: Set<Character> = ["8", "9", "a", "b"]
+
+        let v4 = Generator.generateUUID(version: .v4)
+        #expect(v4.count == 36)
+        #expect(v4 == v4.lowercased())
+        #expect(UUID(uuidString: v4) != nil)
+        let v4Chars = Array(v4)
+        #expect(v4Chars[14] == "4")
+        #expect(variantChars.contains(v4Chars[19]))
+
+        // RFC 9562 Appendix A.6 timestamp: 1_645_557_742_000 ms = 0x017f22e279b0
+        let fixedDate = Date(timeIntervalSince1970: 1_645_557_742.0)
+        let v7 = Generator.generateUUID(version: .v7, timestamp: fixedDate)
+        #expect(v7.count == 36)
+        #expect(v7 == v7.lowercased())
+        #expect(UUID(uuidString: v7) != nil)
+        #expect(v7.hasPrefix("017f22e2-79b0-7"))
+        let v7Chars = Array(v7)
+        #expect(v7Chars[14] == "7")
+        #expect(variantChars.contains(v7Chars[19]))
+
+        // Chronological sortability across distinct millisecond timestamps
+        let earlier = Generator.generateUUID(version: .v7, timestamp: Date(timeIntervalSince1970: 1_700_000_000.000))
+        let later = Generator.generateUUID(version: .v7, timestamp: Date(timeIntervalSince1970: 1_700_000_001.000))
+        #expect(earlier < later)
+    }
+
+    @Test @MainActor func generatorUUIDCyclesVersionWithTab() {
+        let suiteName = "cmdbar.test.uuid.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        let apps = Apps(searchPaths: [])
+        let clipboardStore = ClipboardStore(databasePath: ":memory:", retentionDays: 30)
+        let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
+        let vm = LauncherViewModel(
+            settings: settings,
+            apps: apps,
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor
+        )
+
+        vm.enterGeneratorSubcommand(.uuid)
+        #expect(vm.activeUUIDVersion == .v4)
+        #expect(vm.activeGeneratorPreview?.label == "UUID v4")
+        #expect(vm.searchPlaceholder == "UUID v4")
+        #expect(Array(vm.activeGeneratorPreview?.value ?? "")[14] == "4")
+        #expect(vm.footerHints.contains(FooterShortcutHint(key: "⇥", label: "Version")))
+
+        vm.cycleUUIDVersion(by: 1)
+        #expect(vm.activeUUIDVersion == .v7)
+        #expect(vm.activeGeneratorPreview?.label == "UUID v7")
+        #expect(vm.searchPlaceholder == "UUID v7")
+        #expect(Array(vm.activeGeneratorPreview?.value ?? "")[14] == "7")
+
+        vm.cycleUUIDVersion(by: -1)
+        #expect(vm.activeUUIDVersion == .v4)
+        #expect(Array(vm.activeGeneratorPreview?.value ?? "")[14] == "4")
+
+        // Wraps backwards from v4 to v7
+        vm.cycleUUIDVersion(by: -1)
+        #expect(vm.activeUUIDVersion == .v7)
+        #expect(Array(vm.activeGeneratorPreview?.value ?? "")[14] == "7")
+    }
+
     // MARK: - ClipboardStore
 
     @Test @MainActor func clipboardStorePersistsDeduplicatesDeletesAndPrunes30Days() {

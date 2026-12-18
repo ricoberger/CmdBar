@@ -48,6 +48,12 @@ final class LauncherViewModel {
     private(set) var activeRootCommand: RootCommand?
     private(set) var windowSwitcherOnly: Bool = false
     private(set) var activeGeneratorSubcommand: GeneratorSubcommand?
+    var activeUUIDVersion: UUIDVersion = .v4 {
+        didSet {
+            guard activeUUIDVersion != oldValue, activeGeneratorSubcommand == .uuid else { return }
+            rebuildResults()
+        }
+    }
     private(set) var activeSafariSubcommand: SafariSubcommand?
     private(set) var activeSystemAudioDirection: AudioDirection?
     private(set) var isSettingSystemVolume: Bool = false
@@ -613,6 +619,9 @@ final class LauncherViewModel {
                 } else {
                     hints.append(FooterShortcutHint(key: "↩", label: "Copy"))
                 }
+                if activeGeneratorSubcommand == .uuid {
+                    hints.append(FooterShortcutHint(key: "⇥", label: "Version"))
+                }
                 if activeGeneratorSubcommand?.supportsRegenerate == true {
                     hints.append(FooterShortcutHint(key: "⌘R", label: "Regenerate"))
                 }
@@ -712,7 +721,7 @@ final class LauncherViewModel {
         }
         if let sub = activeGeneratorSubcommand {
             switch sub {
-            case .uuid: return "UUID v4"
+            case .uuid: return activeUUIDVersion.title
             case .lorem: return "Word count (1–650)…"
             default: return "Length (1–256)…"
             }
@@ -1433,6 +1442,14 @@ final class LauncherViewModel {
         selectedIndex = 0
         statusMessage = nil
         rebuildResults()
+    }
+
+    func cycleUUIDVersion(by delta: Int) {
+        guard activeGeneratorSubcommand == .uuid else { return }
+        let all = UUIDVersion.allCases
+        let currentIndex = all.firstIndex(of: activeUUIDVersion) ?? 0
+        let nextIndex = (currentIndex + delta + all.count) % all.count
+        activeUUIDVersion = all[nextIndex]
     }
 
     func cycleCalendarRange(by delta: Int) {
@@ -3934,7 +3951,7 @@ final class LauncherViewModel {
         case .pin:
             return "Default length: \(opts.pinLength)"
         case .uuid:
-            return "UUID v4"
+            return "UUID v4 / v7"
         case .hex:
             return "Default length: \(opts.hexLength)"
         case .lorem:
@@ -3952,19 +3969,27 @@ final class LauncherViewModel {
         }
 
         let effectiveLength = requestedLength ?? sub.defaultLength(from: opts)
-        let value = sub.generate(lengthOverride: requestedLength, options: opts)
+        let value = sub.generate(
+            lengthOverride: requestedLength,
+            uuidVersion: activeUUIDVersion,
+            options: opts
+        )
         let label: String
         switch sub {
         case .uuid:
-            label = "UUID v4"
+            label = activeUUIDVersion.title
         case .lorem:
             label = "\(sub.title) (\(effectiveLength) \(effectiveLength == 1 ? "word" : "words"))"
         default:
             label = "\(sub.title) (\(effectiveLength))"
         }
 
+        let previewID = sub == .uuid
+            ? "gen-\(sub.id)-\(activeUUIDVersion.rawValue)"
+            : "gen-\(sub.id)-\(effectiveLength)"
+
         return GeneratorPreview(
-            id: "gen-\(sub.id)-\(effectiveLength)",
+            id: previewID,
             value: value,
             label: label
         )

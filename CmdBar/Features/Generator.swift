@@ -1,6 +1,20 @@
 import Foundation
 import Security
 
+nonisolated enum UUIDVersion: String, CaseIterable, Identifiable, Sendable {
+    case v4
+    case v7
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .v4: return "UUID v4"
+        case .v7: return "UUID v7"
+        }
+    }
+}
+
 nonisolated enum GeneratorSubcommand: String, CaseIterable, Identifiable, Sendable {
     case string
     case pin
@@ -24,7 +38,7 @@ nonisolated enum GeneratorSubcommand: String, CaseIterable, Identifiable, Sendab
         switch self {
         case .string: return "Generate a secure random string"
         case .pin: return "Generate a numeric PIN"
-        case .uuid: return "Generate a UUID v4"
+        case .uuid: return "Generate a UUID (v4 or v7)"
         case .hex: return "Generate a random hexadecimal string"
         case .lorem: return "Generate placeholder Lorem Ipsum text"
         }
@@ -44,7 +58,7 @@ nonisolated enum GeneratorSubcommand: String, CaseIterable, Identifiable, Sendab
         switch self {
         case .string: return ["random", "string", "password", "pw", "pass", "token", "rand", "generate"]
         case .pin: return ["pin", "code", "digits", "number", "numeric", "generate"]
-        case .uuid: return ["uuid", "guid", "id", "generate"]
+        case .uuid: return ["uuid", "uuid4", "uuid7", "v4", "v7", "guid", "id", "generate"]
         case .hex: return ["hex", "hexadecimal", "hash", "generate"]
         case .lorem: return ["lorem", "ipsum", "text", "placeholder", "dummy", "words", "generate"]
         }
@@ -72,14 +86,18 @@ nonisolated enum GeneratorSubcommand: String, CaseIterable, Identifiable, Sendab
         }
     }
 
-    func generate(lengthOverride: Int? = nil, options: GeneratorOptions) -> String {
+    func generate(
+        lengthOverride: Int? = nil,
+        uuidVersion: UUIDVersion = .v4,
+        options: GeneratorOptions
+    ) -> String {
         switch self {
         case .string:
             return Generator.generateString(options: options, lengthOverride: lengthOverride)
         case .pin:
             return Generator.generatePIN(length: lengthOverride ?? options.pinLength)
         case .uuid:
-            return Generator.generateUUID()
+            return Generator.generateUUID(version: uuidVersion)
         case .hex:
             return Generator.generateHex(length: lengthOverride ?? options.hexLength)
         case .lorem:
@@ -147,8 +165,52 @@ nonisolated struct Generator {
         return generate(length: length, characters: options.effectiveCharacterSet)
     }
 
-    static func generateUUID() -> String {
-        UUID().uuidString.lowercased()
+    static func generateUUID(version: UUIDVersion = .v4, timestamp: Date = Date()) -> String {
+        switch version {
+        case .v4:
+            return UUID().uuidString.lowercased()
+        case .v7:
+            return generateUUIDv7(timestamp: timestamp)
+        }
+    }
+
+    /// Generates an RFC 9562 UUIDv7 (48-bit Unix epoch milliseconds + 74 bits of cryptographic randomness).
+    static func generateUUIDv7(timestamp: Date = Date()) -> String {
+        let ms = UInt64(max(0, floor(timestamp.timeIntervalSince1970 * 1000.0)))
+        var bytes = [UInt8](repeating: 0, count: 16)
+
+        // 48-bit big-endian Unix timestamp in milliseconds
+        bytes[0] = UInt8((ms >> 40) & 0xff)
+        bytes[1] = UInt8((ms >> 32) & 0xff)
+        bytes[2] = UInt8((ms >> 24) & 0xff)
+        bytes[3] = UInt8((ms >> 16) & 0xff)
+        bytes[4] = UInt8((ms >> 8) & 0xff)
+        bytes[5] = UInt8(ms & 0xff)
+
+        // 80 random bits for rand_a and rand_b (version and variant bits overwritten below)
+        var randomBytes = [UInt8](repeating: 0, count: 10)
+        let status = SecRandomCopyBytes(kSecRandomDefault, randomBytes.count, &randomBytes)
+        if status != errSecSuccess {
+            var rng = SystemRandomNumberGenerator()
+            for idx in 0..<randomBytes.count {
+                randomBytes[idx] = UInt8.random(in: 0...255, using: &rng)
+            }
+        }
+        for idx in 0..<10 {
+            bytes[6 + idx] = randomBytes[idx]
+        }
+
+        // Version 7 (0111xxxx) and RFC 9562 variant (10xxxxxx)
+        bytes[6] = (bytes[6] & 0x0f) | 0x70
+        bytes[8] = (bytes[8] & 0x3f) | 0x80
+
+        let uuid = UUID(uuid: (
+            bytes[0], bytes[1], bytes[2], bytes[3],
+            bytes[4], bytes[5], bytes[6], bytes[7],
+            bytes[8], bytes[9], bytes[10], bytes[11],
+            bytes[12], bytes[13], bytes[14], bytes[15]
+        ))
+        return uuid.uuidString.lowercased()
     }
 
     static func generateHex(length: Int = 32) -> String {

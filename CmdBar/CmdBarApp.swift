@@ -977,6 +977,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 return event
 
             case kVK_Tab where mods.isEmpty || mods == .shift:
+                if self.viewModel.activeGeneratorSubcommand == .uuid {
+                    self.viewModel.cycleUUIDVersion(by: mods == .shift ? -1 : 1)
+                    return nil
+                }
                 if self.viewModel.activeRootCommand == .calendar && !self.viewModel.isCreatingCalendarEvent {
                     self.viewModel.cycleCalendarRange(by: mods == .shift ? -1 : 1)
                     return nil
