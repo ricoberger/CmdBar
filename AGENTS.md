@@ -163,8 +163,9 @@ Core features:
   per-script global shortcuts in **Settings → Scripts**.
 - **Stocks**: Watchlist quotes and live ticker search (`Stocks.swift`) with
   configurable chart ranges (`1D`–`ALL`), disk-cached Yahoo Finance chart/search
-  responses, watchlist management in **Settings → Stocks**, and an optional
-  direct global shortcut.
+  responses, `⌘S` in-panel watchlist toggle (in both list and detail views),
+  watchlist management in **Settings → Stocks**, and an optional direct global
+  shortcut.
 - **Calculator**: Inline pure-Swift recursive-descent math parser in root search
   (`+`, `-`, `*`/`×`, `/`/`÷`, `^`, parentheses, implicit multiplication,
   percentages like `15% of 200` and `200 * 15%`, constants `pi`/`e`, and

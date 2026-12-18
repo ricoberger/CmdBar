@@ -17,9 +17,11 @@ by Yahoo Finance with local disk caching.
 | Context                | Shortcut   | Action                                |
 | ---------------------- | ---------- | ------------------------------------- |
 | **Watchlist / Search** | `↩`        | View stock chart and details          |
+| **Watchlist / Search** | `⌘S`       | Add or remove from watchlist          |
 | **Watchlist / Search** | `⌘R`       | Refresh watchlist quotes              |
 | **Stock Details**      | `↩`        | Open in Yahoo Finance                 |
 | **Stock Details**      | `⌘↩`       | Open in Apple Stocks (when installed) |
+| **Stock Details**      | `⌘S`       | Add or remove from watchlist          |
 | **Stock Details**      | `⇥` / `⇧⇥` | Cycle chart ranges (`1D`–`ALL`)       |
 | **Stock Details**      | `⌘R`       | Refresh chart                         |
 

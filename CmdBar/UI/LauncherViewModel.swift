@@ -516,6 +516,7 @@ final class LauncherViewModel {
             if isAppleStocksInstalled {
                 hints.append(FooterShortcutHint(key: "⌘↩", label: "Apple Stocks"))
             }
+            hints.append(FooterShortcutHint(key: "⌘S", label: isStockDetailInWatchlist ? "Unwatch" : "Watch"))
             hints.append(FooterShortcutHint(key: "⇥", label: "Range"))
             hints.append(FooterShortcutHint(key: "⌘R", label: "Refresh"))
             hints.append(FooterShortcutHint(key: "⎋", label: "Back"))
@@ -691,8 +692,12 @@ final class LauncherViewModel {
             case .activeTimer(let timer):
                 hints.append(FooterShortcutHint(key: "↩", label: timer.isPaused ? "Resume" : "Pause"))
                 hints.append(FooterShortcutHint(key: "⌘⌫", label: "Cancel"))
-            case .stockWatchlist, .stockSearchMatch:
+            case .stockWatchlist:
                 hints.append(FooterShortcutHint(key: "↩", label: "Details"))
+                hints.append(FooterShortcutHint(key: "⌘S", label: "Unwatch"))
+            case .stockSearchMatch:
+                hints.append(FooterShortcutHint(key: "↩", label: "Details"))
+                hints.append(FooterShortcutHint(key: "⌘S", label: "Watch"))
             }
         }
 
@@ -5063,6 +5068,65 @@ final class LauncherViewModel {
               let url = StocksLinks.appleStocksURL(for: symbol) else { return }
         onDismiss?()
         NSWorkspace.shared.open(url)
+    }
+
+    func isStockInWatchlist(_ symbol: String) -> Bool {
+        let normalized = symbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard !normalized.isEmpty else { return false }
+        return settings.stockWatchlist.contains {
+            $0.symbol.caseInsensitiveCompare(normalized) == .orderedSame
+        }
+    }
+
+    var isStockDetailInWatchlist: Bool {
+        guard let symbol = stockDetailSymbol else { return false }
+        return isStockInWatchlist(symbol)
+    }
+
+    func toggleStockWatchlist(symbol: String, name: String?) {
+        let normalized = symbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard !normalized.isEmpty else { return }
+
+        if isStockInWatchlist(normalized) {
+            settings.stockWatchlist.removeAll {
+                $0.symbol.caseInsensitiveCompare(normalized) == .orderedSame
+            }
+            stocksService.removeCachedSymbol(normalized)
+            statusMessage = "Removed \(normalized) from watchlist"
+        } else {
+            let trimmedName = name?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let itemName = (trimmedName?.isEmpty == false) ? trimmedName : nil
+            settings.stockWatchlist.append(StockWatchlistItem(symbol: normalized, name: itemName))
+            statusMessage = "Added \(normalized) to watchlist"
+            loadStocksWatchlist(force: false)
+        }
+
+        if activeRootCommand == .stocks {
+            let prevIndex = selectedIndex
+            rebuildResults()
+            if !results.isEmpty {
+                selectedIndex = min(prevIndex, results.count - 1)
+            }
+        }
+    }
+
+    func toggleSelectedStockWatchlist() {
+        guard activeRootCommand == .stocks, !isShowingStockDetail,
+              let selected = selectedResult else { return }
+        switch selected.kind {
+        case .stockWatchlist(let symbol, let name, let quote):
+            toggleStockWatchlist(symbol: symbol, name: quote?.displayName ?? name)
+        case .stockSearchMatch(let match):
+            toggleStockWatchlist(symbol: match.symbol, name: match.name)
+        default:
+            break
+        }
+    }
+
+    func toggleStockDetailWatchlist() {
+        guard let symbol = stockDetailSymbol else { return }
+        let name = stockDetailChart?.quote.displayName ?? stockDetailFallbackName
+        toggleStockWatchlist(symbol: symbol, name: name)
     }
 
     // MARK: - AI Navigation & Actions
