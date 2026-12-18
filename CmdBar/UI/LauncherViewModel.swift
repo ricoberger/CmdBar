@@ -48,6 +48,20 @@ final class LauncherViewModel {
     private(set) var activeRootCommand: RootCommand?
     private(set) var windowSwitcherOnly: Bool = false
     private(set) var activeGeneratorSubcommand: GeneratorSubcommand?
+    private(set) var activeTransformSubcommand: TransformSubcommand?
+    var activeTransformDirection: TransformDirection = .encode {
+        didSet {
+            guard activeTransformDirection != oldValue, activeTransformSubcommand != nil else { return }
+            recomputeTransformResult()
+        }
+    }
+    var transformInputText: String = "" {
+        didSet {
+            guard transformInputText != oldValue, activeTransformSubcommand != nil else { return }
+            recomputeTransformResult()
+        }
+    }
+    private(set) var transformResult: TransformResult = .empty
     var activeUUIDVersion: UUIDVersion = .v4 {
         didSet {
             guard activeUUIDVersion != oldValue, activeGeneratorSubcommand == .uuid else { return }
@@ -67,6 +81,7 @@ final class LauncherViewModel {
     private(set) var isScanningUninstall: Bool = false
     private(set) var isUninstalling: Bool = false
     private var enteredGeneratorSubcommandFromRootSearch: Bool = false
+    private var enteredTransformSubcommandFromRootSearch: Bool = false
     private var enteredSystemAudioFromRootSearch: Bool = false
     private var enteredSystemVolumeFromRootSearch: Bool = false
     private var enteredScriptSourceFromRootSearch: Bool = false
@@ -324,6 +339,7 @@ final class LauncherViewModel {
     var isInSubView: Bool {
         activeRootCommand != nil
             || activeGeneratorSubcommand != nil
+            || activeTransformSubcommand != nil
             || activeSafariSubcommand != nil
             || activeSystemAudioDirection != nil
             || isSettingSystemVolume
@@ -349,6 +365,7 @@ final class LauncherViewModel {
         activeRootCommand == .translator
             || activeRootCommand == .dictation
             || activeGeneratorSubcommand?.acceptsLength == false
+            || activeTransformSubcommand != nil
             || uninstallingApp != nil
             || isCreatingCalendarEvent
             || isCreatingNote
@@ -394,6 +411,9 @@ final class LauncherViewModel {
             return "Stocks: \(symbol)"
         }
         if let sub = activeGeneratorSubcommand {
+            return sub.title
+        }
+        if let sub = activeTransformSubcommand {
             return sub.title
         }
         if let safariSub = activeSafariSubcommand {
@@ -511,6 +531,23 @@ final class LauncherViewModel {
             return hints
         }
 
+        if let sub = activeTransformSubcommand {
+            if !transformResult.output.isEmpty {
+                hints.append(FooterShortcutHint(
+                    key: "↩",
+                    label: settings.autoPasteOnSelect ? "Paste" : "Copy"
+                ))
+                if settings.autoPasteOnSelect {
+                    hints.append(FooterShortcutHint(key: "⌘↩", label: "Copy"))
+                }
+            }
+            if sub.supportsDirection {
+                hints.append(FooterShortcutHint(key: "⇥", label: "Mode"))
+            }
+            hints.append(FooterShortcutHint(key: "⎋", label: "Back"))
+            return hints
+        }
+
         if activeRootCommand == .translator {
             if !translatorOutputText.isEmpty {
                 hints.append(FooterShortcutHint(
@@ -545,7 +582,7 @@ final class LauncherViewModel {
 
         if let selected = selectedResult {
             switch selected.kind {
-            case .rootCommand, .aiSubcommand, .generatorSubcommand, .windowSwitcher, .safariSubcommand, .scriptSource, .quicklink:
+            case .rootCommand, .aiSubcommand, .generatorSubcommand, .transformSubcommand, .windowSwitcher, .safariSubcommand, .scriptSource, .quicklink:
                 hints.append(FooterShortcutHint(key: "↩", label: "Select"))
             case .aiAskFallback:
                 hints.append(FooterShortcutHint(key: "↩", label: "Ask AI"))
@@ -726,6 +763,9 @@ final class LauncherViewModel {
             default: return "Length (1–256)…"
             }
         }
+        if let sub = activeTransformSubcommand {
+            return sub.searchPlaceholder
+        }
         if let safariSub = activeSafariSubcommand {
             return safariSub.searchPlaceholder
         }
@@ -767,6 +807,7 @@ final class LauncherViewModel {
     ) {
         cancelActiveScriptRun()
         clearUninstallState()
+        clearTransformState()
         clearStocksState()
         aiManager.resetQuickActionState()
         let effectiveRoot: RootCommand? = {
@@ -901,6 +942,7 @@ final class LauncherViewModel {
 
         cancelActiveScriptRun()
         clearUninstallState()
+        clearTransformState()
         clearStocksState()
         activeRootCommand = command
         windowSwitcherOnly = false
@@ -982,6 +1024,67 @@ final class LauncherViewModel {
             query = ""
             selectedIndex = 0
         }
+    }
+
+    func enterTransformSubcommand(_ subcommand: TransformSubcommand) {
+        enteredTransformSubcommandFromRootSearch = (activeRootCommand == nil)
+        activeRootCommand = .transform
+        activeTransformSubcommand = subcommand
+        activeTransformDirection = .encode
+        statusMessage = nil
+        if settings.transformAutoFillSelectedText,
+           let selected = TranslatorManager.readSelectedText(from: previousApp)
+        {
+            transformInputText = selected
+        } else {
+            transformInputText = ""
+        }
+        recomputeTransformResult()
+        if query.isEmpty {
+            selectedIndex = 0
+            rebuildResults()
+        } else {
+            query = ""
+            selectedIndex = 0
+        }
+    }
+
+    func cycleTransformDirection(by delta: Int) {
+        guard let sub = activeTransformSubcommand, sub.supportsDirection else { return }
+        let all = TransformDirection.allCases
+        let currentIndex = all.firstIndex(of: activeTransformDirection) ?? 0
+        let nextIndex = (currentIndex + delta + all.count) % all.count
+        activeTransformDirection = all[nextIndex]
+    }
+
+    func copyTransformOutput(copyOnly: Bool) {
+        let output = transformResult.output
+        guard !output.isEmpty else { return }
+
+        clipboardMonitor.copyToPasteboard(
+            output,
+            trackInHistory: settings.isCommandEnabled(.clipboard)
+        )
+        let shouldPaste = !copyOnly && settings.autoPasteOnSelect
+        let target = previousApp
+        onDismiss?()
+        clipboardMonitor.pasteIntoPreviousApp(previousApp: target, autoPaste: shouldPaste)
+    }
+
+    private func recomputeTransformResult() {
+        guard let sub = activeTransformSubcommand else {
+            transformResult = .empty
+            return
+        }
+        transformResult = Transform.run(sub, input: transformInputText, direction: activeTransformDirection)
+    }
+
+    private func clearTransformState() {
+        activeTransformSubcommand = nil
+        enteredTransformSubcommandFromRootSearch = false
+        activeTransformDirection = .encode
+        transformInputText = ""
+        transformResult = .empty
     }
 
     func enterWindowSwitcher() {
@@ -1889,6 +1992,22 @@ final class LauncherViewModel {
             return
         }
 
+        if activeTransformSubcommand != nil {
+            let wasFromRoot = enteredTransformSubcommandFromRootSearch
+            clearTransformState()
+            if wasFromRoot {
+                activeRootCommand = nil
+            }
+            if query.isEmpty {
+                selectedIndex = 0
+                rebuildResults()
+            } else {
+                query = ""
+                selectedIndex = 0
+            }
+            return
+        }
+
         if activeAIQuickAction != nil {
             let wasFromRoot = enteredAISubviewFromRootSearch
             aiManager.resetQuickActionState()
@@ -1980,6 +2099,7 @@ final class LauncherViewModel {
         cancelActiveScriptRun()
         clearUninstallState()
         clearTranslatorState()
+        clearTransformState()
         clearDictationState()
         clearStocksState()
         aiManager.resetQuickActionState()
@@ -2225,6 +2345,9 @@ final class LauncherViewModel {
 
         case .generatorSubcommand(let subcommand):
             enterGeneratorSubcommand(subcommand)
+
+        case .transformSubcommand(let subcommand):
+            enterTransformSubcommand(subcommand)
 
         case .windowSwitcher:
             enterWindowSwitcher()
@@ -2719,6 +2842,26 @@ final class LauncherViewModel {
             }
         }
 
+        // 2b. Transform subcommands
+        if settings.isCommandEnabled(.transform) {
+            for sub in TransformSubcommand.allCases {
+                if let s = FuzzyMatcher.bestScore(query: trimmed, primary: sub.title, keywords: sub.keywords) {
+                    scored.append(
+                        SearchResult(
+                            id: "transform-sub-\(sub.id)",
+                            title: sub.title,
+                            subtitle: sub.subtitle,
+                            category: .transform,
+                            symbolName: sub.symbolName,
+                            appIcon: nil,
+                            kind: .transformSubcommand(sub),
+                            score: s + 480
+                        )
+                    )
+                }
+            }
+        }
+
         // 3. Applications
         if settings.isCommandEnabled(.apps) {
             for app in apps.apps {
@@ -2926,6 +3069,10 @@ final class LauncherViewModel {
             return buildSafariResults(query: trimmed)
         case .timer:
             return buildTimerResults(query: trimmed)
+        case .transform:
+            return activeTransformSubcommand == nil
+                ? buildTransformSubcommandResults(query: trimmed)
+                : []
         case .translator:
             return []
         case .dictation:
@@ -3891,6 +4038,46 @@ final class LauncherViewModel {
                         symbolName: nil,
                         appIcon: apps.icon(for: app),
                         kind: .app(app),
+                        score: s
+                    )
+                )
+            }
+        }
+        scored.sort { lhs, rhs in
+            if lhs.score != rhs.score { return lhs.score > rhs.score }
+            return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+        }
+        return scored
+    }
+
+    private func buildTransformSubcommandResults(query trimmed: String) -> [SearchResult] {
+        if trimmed.isEmpty {
+            return TransformSubcommand.allCases.enumerated().map { idx, sub in
+                SearchResult(
+                    id: "transform-sub-\(sub.id)",
+                    title: sub.title,
+                    subtitle: sub.subtitle,
+                    category: .transform,
+                    symbolName: sub.symbolName,
+                    appIcon: nil,
+                    kind: .transformSubcommand(sub),
+                    score: 10_000 - idx
+                )
+            }
+        }
+
+        var scored: [SearchResult] = []
+        for sub in TransformSubcommand.allCases {
+            if let s = FuzzyMatcher.bestScore(query: trimmed, primary: sub.title, keywords: sub.keywords) {
+                scored.append(
+                    SearchResult(
+                        id: "transform-sub-\(sub.id)",
+                        title: sub.title,
+                        subtitle: sub.subtitle,
+                        category: .transform,
+                        symbolName: sub.symbolName,
+                        appIcon: nil,
+                        kind: .transformSubcommand(sub),
                         score: s
                     )
                 )

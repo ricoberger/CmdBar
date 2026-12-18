@@ -19,6 +19,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
     case stocks
     case system
     case timer
+    case transform
     case translator
     case windows
     case settings
@@ -40,6 +41,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .windows: return "Windows"
         case .safari: return "Safari"
         case .timer: return "Timer"
+        case .transform: return "Transform"
         case .translator: return "Translator"
         case .quicklinks: return "Quicklinks"
         case .emoji: return "Emoji"
@@ -65,6 +67,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .windows: return "Switch open windows and snap window layouts"
         case .safari: return "Search open Safari tabs, bookmarks, and Reading List"
         case .timer: return "Start and manage countdown timers"
+        case .transform: return "Encode, decode, and hash text (Base64, URL, MD5, SHA-256, JWT)"
         case .translator: return "Translate text on-device between languages"
         case .quicklinks: return "Open URLs, folders, and parameterized search shortcuts"
         case .emoji: return "Search and copy emojis"
@@ -90,6 +93,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .windows: return "macwindow.on.rectangle"
         case .safari: return "safari"
         case .timer: return "timer"
+        case .transform: return "arrow.left.arrow.right"
         case .translator: return "translate"
         case .quicklinks: return "link"
         case .emoji: return "face.smiling"
@@ -115,6 +119,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .windows: return "Search window layouts…"
         case .safari: return "Search Safari…"
         case .timer: return "Duration (e.g. 5m, 1h 30m, 5m Tea)…"
+        case .transform: return "Search transforms…"
         case .translator: return "Type or paste text to translate…"
         case .quicklinks: return "Search quicklinks…"
         case .emoji: return "Search emojis…"
@@ -140,6 +145,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .windows: return ["window", "windows", "win", "switcher", "layout", "tile", "snap", "resize"]
         case .safari: return ["safari", "browser", "tabs", "bookmarks", "reading", "web"]
         case .timer: return ["timer", "countdown", "alarm", "clock"]
+        case .transform: return ["transform", "encode", "decode", "base64", "b64", "url", "hash", "md5", "sha256", "jwt"]
         case .translator: return ["translate", "translator", "translation", "language", "languages"]
         case .quicklinks: return ["quicklinks", "quicklink", "links", "link", "shortcuts", "web", "search", "url", "folder"]
         case .emoji: return ["emoji", "emojis", "smiley", "emoticon", "reaction"]
@@ -158,6 +164,7 @@ enum ResultCategory: String, CaseIterable {
     case calculator = "Calculator"
     case converter = "Converter"
     case generator = "Generator"
+    case transform = "Transform"
     case app = "App"
     case calendar = "Calendar"
     case menuBar = "Menu Bar"
@@ -190,6 +197,7 @@ enum SearchResultKind {
     case aiQuickAction(AIQuickAction)
     case aiHistoryItem(AIConversationSummary)
     case generatorSubcommand(GeneratorSubcommand)
+    case transformSubcommand(TransformSubcommand)
     case windowSwitcher
     case safariSubcommand(SafariSubcommand)
     case safariTab(SafariTab)

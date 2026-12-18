@@ -24,6 +24,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     case stocks
     case system
     case timer
+    case transform
     case translator
     case windows
 
@@ -45,6 +46,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .windows: return "Windows"
         case .safari: return "Safari"
         case .timer: return "Timer"
+        case .transform: return "Transform"
         case .translator: return "Translator"
         case .quicklinks: return "Quicklinks"
         case .emoji: return "Emoji"
@@ -70,6 +72,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .windows: return "macwindow.on.rectangle"
         case .safari: return "safari"
         case .timer: return "timer"
+        case .transform: return "arrow.left.arrow.right"
         case .translator: return "translate"
         case .quicklinks: return "link"
         case .emoji: return "face.smiling"
@@ -95,6 +98,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .windows: return ["window", "windows", "switch", "switcher", "layout", "tile", "snap", "center", "width", "height", "half", "third", "maximize", "shortcut", "hotkey"]
         case .safari: return ["safari", "tabs", "bookmarks", "reading list", "browser", "shortcut", "hotkey"]
         case .timer: return ["timer", "countdown", "alarm", "clock", "presets", "menu bar", "shortcut", "hotkey"]
+        case .transform: return ["transform", "encode", "decode", "base64", "b64", "url", "hash", "md5", "sha256", "jwt", "auto-fill"]
         case .translator: return ["translate", "translator", "translation", "language", "languages", "pack", "packs", "download", "shortcut", "hotkey"]
         case .quicklinks: return ["quicklinks", "quicklink", "links", "link", "web", "search", "google", "duckduckgo", "bing", "kagi", "github", "custom", "url", "folder", "alias", "fallback", "shortcut", "hotkey"]
         case .emoji: return ["emoji", "emojis", "smiley", "skin", "tone", "recent", "shortcut", "hotkey"]
@@ -232,6 +236,8 @@ struct SettingsView: View {
             safariPane
         case .timer:
             timerPane
+        case .transform:
+            transformPane
         case .translator:
             translatorPane
         case .emoji:
@@ -1769,6 +1775,14 @@ struct SettingsView: View {
                 NSItemProvider(object: Bundle.main.bundleURL as NSURL)
             }
             .help(help)
+    }
+
+    private var transformPane: some View {
+        commandSettingsForm(.transform) {
+            Section {
+                Toggle("Auto-fill selected text", isOn: $settings.transformAutoFillSelectedText)
+            }
+        }
     }
 
     private var generatorPane: some View {
