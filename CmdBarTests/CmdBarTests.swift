@@ -4507,4 +4507,79 @@ struct CmdBarTests {
         #expect(withPreview.supportsPreview == true)
         #expect(withoutPreview.supportsPreview == false)
     }
+
+    // MARK: - Markdown HTML Comment Stripping
+
+    @Test func markdownStripsSingleAndMultilineHTMLComments() {
+        let input = """
+        <!-- walkthrough_start -->
+        # Fix Bug <!-- internal -->
+
+        <!--
+        Please fill out this PR template.
+        - Checklist item
+        -->
+
+        Actual description<!-- trailing -->.
+
+        <!----><!-- a --><!-- b -->
+        - Item 1 <!-- note -->
+        """
+
+        let blocks = AIMarkdownView.parse(input)
+        #expect(blocks == [
+            .heading(id: 0, level: 1, text: "Fix Bug"),
+            .paragraph(id: 1, text: "Actual description."),
+            .bulletItem(id: 2, indent: 0, text: "Item 1")
+        ])
+    }
+
+    @Test func markdownPreservesHTMLCommentsInCodeBlocksAndInlineCode() {
+        let input = """
+        Use `<!-- inline -->` or `` `<!-- double -->` `` in HTML.
+
+        ```html
+        <!-- keep in backtick fence -->
+        <div>Hello</div>
+        ```
+
+        ~~~html
+        <!-- keep in tilde fence -->
+        ~~~
+
+        <!-- strip after fences -->
+        Done
+        """
+
+        let stripped = AIMarkdownView.stripHTMLComments(input)
+        #expect(stripped.contains("`<!-- inline -->`"))
+        #expect(stripped.contains("`` `<!-- double -->` ``"))
+        #expect(stripped.contains("<!-- keep in backtick fence -->"))
+        #expect(stripped.contains("<!-- keep in tilde fence -->"))
+        #expect(!stripped.contains("<!-- strip after fences -->"))
+
+        let blocks = AIMarkdownView.parse(input)
+        #expect(blocks.contains(.codeBlock(
+            id: 1,
+            language: "html",
+            code: "<!-- keep in backtick fence -->\n<div>Hello</div>"
+        )))
+    }
+
+    @Test func markdownHandlesUnclosedCommentAndStrayBacktick() {
+        let unclosed = "Before <!-- unclosed comment stays"
+        #expect(AIMarkdownView.stripHTMLComments(unclosed) == unclosed)
+
+        let strayBacktick = """
+        Stray ` backtick in first paragraph
+
+        <!-- hidden comment -->
+
+        Second paragraph with ` backtick
+        """
+        let stripped = AIMarkdownView.stripHTMLComments(strayBacktick)
+        #expect(!stripped.contains("<!-- hidden comment -->"))
+        #expect(stripped.contains("Stray ` backtick"))
+        #expect(stripped.contains("Second paragraph with ` backtick"))
+    }
 }

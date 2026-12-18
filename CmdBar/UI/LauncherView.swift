@@ -2496,7 +2496,7 @@ private struct AIScrollMetrics: Equatable {
     let maxY: CGFloat
 }
 
-private enum AIMarkdownBlock: Identifiable {
+nonisolated enum AIMarkdownBlock: Identifiable, Equatable {
     case heading(id: Int, level: Int, text: String)
     case bulletItem(id: Int, indent: Int, text: String)
     case orderedItem(id: Int, indent: Int, marker: String, text: String)
@@ -2521,7 +2521,7 @@ private enum AIMarkdownBlock: Identifiable {
     }
 }
 
-private struct AIMarkdownView: View {
+struct AIMarkdownView: View {
     let source: String
 
     private var blocks: [AIMarkdownBlock] {
@@ -2653,8 +2653,142 @@ private struct AIMarkdownView: View {
         }
     }
 
-    private static func parse(_ input: String) -> [AIMarkdownBlock] {
-        let lines = input.components(separatedBy: .newlines)
+    nonisolated static func stripHTMLComments(_ input: String) -> String {
+        guard input.contains("<!--") else { return input }
+
+        var output = ""
+        output.reserveCapacity(input.count)
+
+        var index = input.startIndex
+        let end = input.endIndex
+        var atLineStart = true
+        var fenceChar: Character?
+        var fenceLength = 0
+
+        while index < end {
+            if atLineStart {
+                let lineEnd = input[index...].firstIndex(where: \.isNewline) ?? end
+                let line = input[index..<lineEnd]
+                let trimmedLeading = line.drop(while: { $0 == " " || $0 == "\t" })
+
+                if let activeFence = fenceChar {
+                    let runCount = trimmedLeading.prefix(while: { $0 == activeFence }).count
+                    let afterRun = trimmedLeading.dropFirst(runCount)
+                    let isClosingFence = runCount >= fenceLength && afterRun.allSatisfy({ $0 == " " || $0 == "\t" })
+
+                    output.append(contentsOf: line)
+                    if lineEnd < end {
+                        output.append(input[lineEnd])
+                        index = input.index(after: lineEnd)
+                    } else {
+                        index = end
+                    }
+                    if isClosingFence {
+                        fenceChar = nil
+                        fenceLength = 0
+                    }
+                    atLineStart = true
+                    continue
+                } else if let first = trimmedLeading.first, first == "`" || first == "~" {
+                    let runCount = trimmedLeading.prefix(while: { $0 == first }).count
+                    if runCount >= 3 {
+                        let infoString = trimmedLeading.dropFirst(runCount)
+                        if first == "~" || !infoString.contains("`") {
+                            fenceChar = first
+                            fenceLength = runCount
+                            output.append(contentsOf: line)
+                            if lineEnd < end {
+                                output.append(input[lineEnd])
+                                index = input.index(after: lineEnd)
+                            } else {
+                                index = end
+                            }
+                            atLineStart = true
+                            continue
+                        }
+                    }
+                }
+            }
+
+            let ch = input[index]
+
+            if ch.isNewline {
+                output.append(ch)
+                index = input.index(after: index)
+                atLineStart = true
+                continue
+            }
+
+            // Preserve inline code spans verbatim (do not cross blank lines)
+            if ch == "`" {
+                var tickEnd = index
+                var tickCount = 0
+                while tickEnd < end, input[tickEnd] == "`" {
+                    tickCount += 1
+                    tickEnd = input.index(after: tickEnd)
+                }
+
+                var scan = tickEnd
+                var closingEnd: String.Index?
+                while scan < end {
+                    let scanChar = input[scan]
+                    if scanChar.isNewline {
+                        var next = input.index(after: scan)
+                        while next < end, input[next] == " " || input[next] == "\t" {
+                            next = input.index(after: next)
+                        }
+                        if next < end, input[next].isNewline {
+                            break
+                        }
+                        scan = next
+                    } else if scanChar == "`" {
+                        var runEnd = scan
+                        var runLen = 0
+                        while runEnd < end, input[runEnd] == "`" {
+                            runLen += 1
+                            runEnd = input.index(after: runEnd)
+                        }
+                        if runLen == tickCount {
+                            closingEnd = runEnd
+                            break
+                        }
+                        scan = runEnd
+                    } else {
+                        scan = input.index(after: scan)
+                    }
+                }
+
+                if let closingEnd {
+                    output.append(contentsOf: input[index..<closingEnd])
+                    index = closingEnd
+                } else {
+                    output.append(contentsOf: input[index..<tickEnd])
+                    index = tickEnd
+                }
+                atLineStart = false
+                continue
+            }
+
+            // Strip HTML comments: <!-- ... -->
+            if ch == "<", input[index...].hasPrefix("<!--") {
+                let afterOpen = input.index(index, offsetBy: 4)
+                if let closeRange = input[afterOpen...].range(of: "-->") {
+                    index = closeRange.upperBound
+                    atLineStart = false
+                    continue
+                }
+            }
+
+            output.append(ch)
+            index = input.index(after: index)
+            atLineStart = false
+        }
+
+        return output
+    }
+
+    nonisolated static func parse(_ input: String) -> [AIMarkdownBlock] {
+        let lines = stripHTMLComments(input).components(separatedBy: .newlines)
         var result: [AIMarkdownBlock] = []
         var nextID = 0
         var i = 0
@@ -2795,7 +2929,7 @@ private struct AIMarkdownView: View {
         return result
     }
 
-    private static func isHorizontalRule(_ trimmed: String) -> Bool {
+    private nonisolated static func isHorizontalRule(_ trimmed: String) -> Bool {
         let compact = trimmed.filter { !$0.isWhitespace }
         guard compact.count >= 3, let first = compact.first, first == "-" || first == "*" || first == "_" else {
             return false
@@ -2803,7 +2937,7 @@ private struct AIMarkdownView: View {
         return compact.allSatisfy { $0 == first }
     }
 
-    private static func parseTableRow(_ line: String) -> [String] {
+    private nonisolated static func parseTableRow(_ line: String) -> [String] {
         var working = line.trimmingCharacters(in: .whitespaces)
         if working.hasPrefix("|") { working.removeFirst() }
         if working.hasSuffix("|") { working.removeLast() }
@@ -2811,7 +2945,7 @@ private struct AIMarkdownView: View {
             .map { $0.trimmingCharacters(in: .whitespaces) }
     }
 
-    private static func parseTableSeparator(_ line: String) -> [HorizontalAlignment]? {
+    private nonisolated static func parseTableSeparator(_ line: String) -> [HorizontalAlignment]? {
         let trimmed = line.trimmingCharacters(in: .whitespaces)
         guard trimmed.contains("|") else { return nil }
         let cells = parseTableRow(trimmed)
