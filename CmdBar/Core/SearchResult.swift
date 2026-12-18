@@ -278,4 +278,15 @@ struct SearchResult: Identifiable {
             return false
         }
     }
+
+    var supportsPreview: Bool {
+        switch kind {
+        case .clipboard, .file, .calendarEvent, .reminder:
+            return true
+        case .scriptItem(let item):
+            return item.preview != nil
+        default:
+            return false
+        }
+    }
 }

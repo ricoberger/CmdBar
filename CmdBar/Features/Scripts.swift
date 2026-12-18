@@ -94,6 +94,7 @@ nonisolated struct ScriptItem: Identifiable, Equatable, Sendable {
     let badge: String?
     let keywords: [String]
     let filters: [String]
+    let preview: String?
     let action: ScriptAction?
     let secondaryAction: ScriptAction?
 
@@ -106,6 +107,7 @@ nonisolated struct ScriptItem: Identifiable, Equatable, Sendable {
         badge: String?,
         keywords: [String],
         filters: [String] = [],
+        preview: String? = nil,
         action: ScriptAction?,
         secondaryAction: ScriptAction?
     ) {
@@ -117,6 +119,7 @@ nonisolated struct ScriptItem: Identifiable, Equatable, Sendable {
         self.badge = badge
         self.keywords = keywords
         self.filters = filters
+        self.preview = preview
         self.action = action
         self.secondaryAction = secondaryAction
     }
@@ -277,6 +280,7 @@ private nonisolated struct RawScriptItem: Decodable {
     let keywords: [String]?
     let filter: String?
     let filters: [String]?
+    let preview: String?
     let action: ScriptAction?
     let secondaryAction: ScriptAction?
 }
@@ -561,6 +565,13 @@ final class Scripts {
                 }
             }
 
+            let previewText: String? = {
+                guard let rawPreview = raw.preview,
+                      !rawPreview.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                else { return nil }
+                return rawPreview
+            }()
+
             return ScriptItem(
                 id: itemID,
                 title: raw.title,
@@ -570,6 +581,7 @@ final class Scripts {
                 badge: raw.badge?.trimmingCharacters(in: .whitespacesAndNewlines),
                 keywords: raw.keywords ?? [],
                 filters: itemFilters,
+                preview: previewText,
                 action: raw.action,
                 secondaryAction: raw.secondaryAction
             )

@@ -15,6 +15,7 @@ in the search field.
 | `⇥` / `⇧⇥`                              | Cycle inline dropdown filters, date ranges, or Quick Switch languages                         |
 | `⌘N`                                    | Create a new item (Calendar event, Note, Reminder, or Script form)                            |
 | `⌘R`                                    | Refresh results, regenerate values, or restart Dictation                                      |
+| `⌘Y`                                    | Toggle split-pane preview (Clipboard, Files, Calendar, Reminders, and Scripts with `preview`) |
 | `⌘⌫`                                    | Delete or uninstall selected item (Clipboard entry, Reminder, active Timer, or App uninstall) |
 | `⌘,`                                    | Open **Settings**                                                                             |
 | `⎋`                                     | Navigate back one level, or dismiss CmdBar from root                                          |

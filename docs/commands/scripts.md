@@ -54,6 +54,7 @@ options).
       "badge": "Open",
       "filter": "open",
       "keywords": ["pr", "github", "owner/repo"],
+      "preview": "## #42 Add custom script support\n\nAdds executable script discovery and JSON rendering.",
       "action": {
         "type": "open",
         "label": "Open in Browser",
@@ -92,6 +93,7 @@ options).
 | `filter`          | No       | Single filter `id` matched in `"client"` `filterMode`                           |
 | `filters`         | No       | Array of filter `id`s matched in `"client"` `filterMode`                        |
 | `keywords`        | No       | Array of hidden search terms matched alongside `title`, `subtitle`, and `badge` |
+| `preview`         | No       | Optional Markdown string rendered in the `⌘Y` split-pane preview                |
 | `action`          | No       | Primary action triggered on `↩`                                                 |
 | `secondaryAction` | No       | Secondary action triggered on `⌘↩`                                              |
 

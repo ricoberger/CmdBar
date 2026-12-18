@@ -52,6 +52,21 @@ struct LauncherView: View {
                 emptyState
             } else if viewModel.isEmojiGridActive {
                 emojiGrid
+            } else if viewModel.isShowingSplitPreview, let selected = viewModel.selectedResult {
+                HStack(spacing: 0) {
+                    resultsList
+                        .frame(width: 280)
+
+                    Divider()
+                        .opacity(0.35)
+
+                    ResultPreviewPane(
+                        result: selected,
+                        filePreview: viewModel.activeFilePreview,
+                        isLoadingFilePreview: viewModel.isLoadingFilePreview
+                    )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             } else {
                 resultsList
             }
@@ -2819,5 +2834,515 @@ private struct AIMarkdownView: View {
             }
         }
         return alignments
+    }
+}
+
+private struct ResultPreviewPane: View {
+    let result: SearchResult
+    let filePreview: FilePreviewData?
+    let isLoadingFilePreview: Bool
+
+    var body: some View {
+        switch result.kind {
+        case .clipboard(let entry):
+            clipboardPreview(entry)
+        case .file(let entry):
+            filePreviewView(fallbackTitle: entry.name, fallbackPath: entry.displayPath)
+        case .calendarEvent(let event):
+            calendarEventPreview(event)
+        case .reminder(let item):
+            reminderPreview(item)
+        case .scriptItem(let item):
+            scriptItemPreview(item)
+        default:
+            EmptyView()
+        }
+    }
+
+    // MARK: - Clipboard Preview
+
+    @ViewBuilder
+    private func clipboardPreview(_ entry: ClipboardEntry) -> some View {
+        switch entry.kind {
+        case .text:
+            VStack(spacing: 0) {
+                ScrollView {
+                    Text(entry.content)
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .lineSpacing(2)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(12)
+                }
+                .id(entry.id)
+
+                Divider()
+                    .opacity(0.35)
+
+                clipboardMetadataBar(entry)
+            }
+
+        case .files:
+            if entry.filePaths.count == 1, let path = entry.filePaths.first {
+                filePreviewView(
+                    fallbackTitle: URL(fileURLWithPath: path).lastPathComponent,
+                    fallbackPath: path
+                )
+            } else {
+                VStack(spacing: 0) {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("\(entry.filePaths.count) Copied Files")
+                                .font(.system(size: 13, weight: .semibold))
+                                .padding(.bottom, 2)
+
+                            ForEach(entry.filePaths, id: \.self) { path in
+                                let url = URL(fileURLWithPath: path)
+                                HStack(spacing: 8) {
+                                    Image(nsImage: NSWorkspace.shared.icon(forFile: path))
+                                        .resizable()
+                                        .aspectRatio(contentMode: .fit)
+                                        .frame(width: 18, height: 18)
+
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(url.lastPathComponent)
+                                            .font(.system(size: 12, weight: .medium))
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+                                        Text(url.deletingLastPathComponent().path)
+                                            .font(.system(size: 10.5))
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                            .truncationMode(.head)
+                                    }
+                                }
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(14)
+                    }
+                    .id(entry.id)
+
+                    Divider()
+                        .opacity(0.35)
+
+                    clipboardMetadataBar(entry)
+                }
+            }
+        }
+    }
+
+    private func clipboardMetadataBar(_ entry: ClipboardEntry) -> some View {
+        let lineCount = entry.kind == .text
+            ? entry.content.components(separatedBy: .newlines).count
+            : entry.filePaths.count
+        let sizeText: String = {
+            if entry.kind == .files {
+                return "\(entry.filePaths.count) file\(entry.filePaths.count == 1 ? "" : "s")"
+            }
+            return "\(entry.content.count) char\(entry.content.count == 1 ? "" : "s") · \(lineCount) line\(lineCount == 1 ? "" : "s")"
+        }()
+
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                if let sourceApp = entry.sourceApp, !sourceApp.isEmpty {
+                    Text(sourceApp)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Text("·")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.tertiary)
+                }
+                Text(sizeText)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Text(Self.formattedTimestamp(entry.updatedAt))
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+    }
+
+    // MARK: - File Preview
+
+    private func filePreviewView(fallbackTitle: String, fallbackPath: String) -> some View {
+        VStack(spacing: 0) {
+            Group {
+                if isLoadingFilePreview && filePreview == nil {
+                    VStack(spacing: 8) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text("Loading preview…")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if let preview = filePreview {
+                    switch preview.content {
+                    case .image(let nsImage):
+                        GeometryReader { geo in
+                            Image(nsImage: nsImage)
+                                .resizable()
+                                .aspectRatio(contentMode: .fit)
+                                .frame(
+                                    maxWidth: max(geo.size.width - 24, 40),
+                                    maxHeight: max(geo.size.height - 24, 40)
+                                )
+                                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                .frame(width: geo.size.width, height: geo.size.height)
+                        }
+
+                    case .text(let content, let isTruncated):
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 8) {
+                                if content.isEmpty {
+                                    Text("Empty file")
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(.secondary)
+                                } else {
+                                    Text(content)
+                                        .font(.system(size: 11.5, design: .monospaced))
+                                        .lineSpacing(2)
+                                        .textSelection(.enabled)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                                if isTruncated {
+                                    Text("Showing first 64 KB")
+                                        .font(.system(size: 10.5))
+                                        .foregroundStyle(.tertiary)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(12)
+                        }
+                        .id(preview.url)
+
+                    case .directory(let items, let totalCount):
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text("\(totalCount) item\(totalCount == 1 ? "" : "s")")
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundStyle(.secondary)
+                                    .padding(.bottom, 2)
+
+                                if items.isEmpty {
+                                    Text("Empty folder")
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(.secondary)
+                                } else {
+                                    ForEach(items) { item in
+                                        HStack(spacing: 7) {
+                                            Image(nsImage: NSWorkspace.shared.icon(forFile: item.path))
+                                                .resizable()
+                                                .aspectRatio(contentMode: .fit)
+                                                .frame(width: 15, height: 15)
+                                            Text(item.name)
+                                                .font(.system(size: 12))
+                                                .lineLimit(1)
+                                                .truncationMode(.middle)
+                                        }
+                                    }
+                                    if totalCount > items.count {
+                                        Text("… and \(totalCount - items.count) more")
+                                            .font(.system(size: 11))
+                                            .foregroundStyle(.tertiary)
+                                            .padding(.top, 2)
+                                    }
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(12)
+                        }
+                        .id(preview.url)
+
+                    case .unavailable(let reason):
+                        VStack(spacing: 8) {
+                            Image(nsImage: NSWorkspace.shared.icon(forFile: preview.url.path))
+                                .resizable()
+                                .aspectRatio(contentMode: .fit)
+                                .frame(width: 48, height: 48)
+                            Text(reason)
+                                .font(.system(size: 12))
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 16)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                } else {
+                    VStack(spacing: 6) {
+                        Text(fallbackTitle)
+                            .font(.system(size: 13, weight: .medium))
+                            .lineLimit(2)
+                        Text(fallbackPath)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                            .truncationMode(.middle)
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+
+            Divider()
+                .opacity(0.35)
+
+            fileMetadataBar(fallbackTitle: fallbackTitle, fallbackPath: fallbackPath)
+        }
+    }
+
+    private func fileMetadataBar(fallbackTitle: String, fallbackPath: String) -> some View {
+        let name = filePreview?.fileName ?? fallbackTitle
+        let path = filePreview?.displayPath ?? fallbackPath
+        var metaParts: [String] = []
+        if let kind = filePreview?.typeDescription, !kind.isEmpty {
+            metaParts.append(kind)
+        }
+        if let size = filePreview?.fileSize {
+            metaParts.append(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
+        }
+        if let mod = filePreview?.modifiedDate {
+            metaParts.append(Self.formattedTimestamp(mod))
+        }
+
+        return VStack(alignment: .leading, spacing: 2) {
+            Text(name)
+                .font(.system(size: 11.5, weight: .semibold))
+                .lineLimit(1)
+                .truncationMode(.middle)
+            if !metaParts.isEmpty {
+                Text(metaParts.joined(separator: " · "))
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Text(path)
+                .font(.system(size: 10.5))
+                .foregroundStyle(.tertiary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+    }
+
+    // MARK: - Calendar Preview
+
+    private func calendarEventPreview(_ event: CalendarEventItem) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 6) {
+                    if let rgb = event.calendarColor {
+                        Circle()
+                            .fill(Color(red: rgb.red, green: rgb.green, blue: rgb.blue))
+                            .frame(width: 8, height: 8)
+                    }
+                    Text(event.calendarTitle)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                }
+
+                Text(event.title)
+                    .font(.system(size: 15, weight: .semibold))
+                    .textSelection(.enabled)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    previewMetadataRow(icon: "clock", text: Self.formattedEventDateRange(event))
+
+                    if let location = event.location?.trimmingCharacters(in: .whitespacesAndNewlines),
+                       !location.isEmpty {
+                        previewMetadataRow(icon: "mappin.and.ellipse", text: location)
+                    }
+
+                    if let meetingURL = event.meetingURL {
+                        HStack(alignment: .top, spacing: 7) {
+                            Image(systemName: "video")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 15, alignment: .center)
+                                .padding(.top, 1)
+                            Link(meetingURL.absoluteString, destination: meetingURL)
+                                .font(.system(size: 12))
+                                .lineLimit(2)
+                                .truncationMode(.middle)
+                        }
+                    }
+
+                    if !event.attendees.isEmpty {
+                        previewMetadataRow(
+                            icon: "person.2",
+                            text: event.attendees.joined(separator: ", ")
+                        )
+                    }
+                }
+
+                if let notes = event.notes, !notes.isEmpty {
+                    Divider()
+                        .opacity(0.35)
+                        .padding(.vertical, 2)
+
+                    Text("Notes")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+
+                    Text(notes)
+                        .font(.system(size: 12))
+                        .lineSpacing(2)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+        }
+        .id(event.id)
+    }
+
+    // MARK: - Reminder Preview
+
+    private func reminderPreview(_ item: ReminderItem) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 6) {
+                    if let rgb = item.listColor {
+                        Circle()
+                            .fill(Color(red: rgb.red, green: rgb.green, blue: rgb.blue))
+                            .frame(width: 8, height: 8)
+                    }
+                    Text(item.listTitle)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                }
+
+                HStack(alignment: .firstTextBaseline, spacing: 7) {
+                    Image(systemName: item.isCompleted ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 14))
+                        .foregroundStyle(item.isCompleted ? .green : .secondary)
+                    Text(item.title)
+                        .font(.system(size: 15, weight: .semibold))
+                        .strikethrough(item.isCompleted)
+                        .textSelection(.enabled)
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    if let dueDate = item.dueDate {
+                        let isOverdue = item.isOverdue()
+                        let dueText = Self.formattedReminderDueDate(dueDate, hasTime: item.hasDueTime)
+                        previewMetadataRow(
+                            icon: "calendar",
+                            text: isOverdue ? "Overdue · \(dueText)" : dueText,
+                            tint: isOverdue ? .red : .primary
+                        )
+                    }
+
+                    if item.priority != .none {
+                        previewMetadataRow(icon: "exclamationmark.circle", text: "Priority: \(item.priority.title)")
+                    }
+
+                    if item.isCompleted, let completedAt = item.completionDate {
+                        previewMetadataRow(
+                            icon: "checkmark.circle",
+                            text: "Completed \(Self.formattedTimestamp(completedAt))"
+                        )
+                    }
+                }
+
+                if let notes = item.notes?.trimmingCharacters(in: .whitespacesAndNewlines), !notes.isEmpty {
+                    Divider()
+                        .opacity(0.35)
+                        .padding(.vertical, 2)
+
+                    Text("Notes")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+
+                    Text(notes)
+                        .font(.system(size: 12))
+                        .lineSpacing(2)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+        }
+        .id(item.id)
+    }
+
+    // MARK: - Script Preview (Markdown)
+
+    private func scriptItemPreview(_ item: ScriptItem) -> some View {
+        ScrollView {
+            if let preview = item.preview {
+                AIMarkdownView(source: preview)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(14)
+            }
+        }
+        .id(item.id)
+    }
+
+    // MARK: - Helpers
+
+    private func previewMetadataRow(icon: String, text: String, tint: Color = .primary) -> some View {
+        HStack(alignment: .top, spacing: 7) {
+            Image(systemName: icon)
+                .font(.system(size: 11.5))
+                .foregroundStyle(.secondary)
+                .frame(width: 15, alignment: .center)
+                .padding(.top, 1)
+            Text(text)
+                .font(.system(size: 12))
+                .foregroundStyle(tint)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private static func formattedTimestamp(_ date: Date) -> String {
+        let df = DateFormatter()
+        df.dateStyle = .medium
+        df.timeStyle = .short
+        return df.string(from: date)
+    }
+
+    private static func formattedEventDateRange(_ event: CalendarEventItem) -> String {
+        let cal = Calendar.current
+        let dateFormatter = DateFormatter()
+        dateFormatter.dateStyle = .full
+        dateFormatter.timeStyle = .none
+
+        if event.isAllDay {
+            let startDay = dateFormatter.string(from: event.startDate)
+            return "\(startDay) · All-day"
+        }
+
+        let timeFormatter = DateFormatter()
+        timeFormatter.dateStyle = .none
+        timeFormatter.timeStyle = .short
+
+        if cal.isDate(event.startDate, inSameDayAs: event.endDate) {
+            return "\(dateFormatter.string(from: event.startDate))\n\(timeFormatter.string(from: event.startDate)) – \(timeFormatter.string(from: event.endDate))"
+        } else {
+            let fullFormatter = DateFormatter()
+            fullFormatter.dateStyle = .medium
+            fullFormatter.timeStyle = .short
+            return "\(fullFormatter.string(from: event.startDate)) – \(fullFormatter.string(from: event.endDate))"
+        }
+    }
+
+    private static func formattedReminderDueDate(_ date: Date, hasTime: Bool) -> String {
+        let df = DateFormatter()
+        df.dateStyle = .medium
+        df.timeStyle = hasTime ? .short : .none
+        return df.string(from: date)
     }
 }
