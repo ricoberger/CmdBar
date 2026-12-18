@@ -3822,16 +3822,44 @@ struct CmdBarTests {
         vm.enterRootCommand(.stocks)
         #expect(vm.activeRootCommand == .stocks)
         #expect(vm.results.map(\.title) == ["SAP.DE", "AAPL"])
+        #expect(vm.footerHints.contains(where: { $0.key == "⌘S" && $0.label == "Unwatch" }))
 
         // Cmd+Enter is intentionally unbound in the Stocks list view
         vm.executeSelected(copyOnly: true)
         #expect(vm.isShowingStockDetail == false)
+        #expect(dest.stockWatchlist.map(\.symbol) == ["SAP.DE", "AAPL"])
+
+        // Cmd+S toggles watchlist membership (removes selected watchlist item) without opening detail
+        vm.toggleSelectedStockWatchlist()
+        #expect(vm.isShowingStockDetail == false)
+        #expect(dest.stockWatchlist.map(\.symbol) == ["AAPL"])
+        #expect(vm.results.map(\.title) == ["AAPL"])
+        #expect(vm.statusMessage == "Removed SAP.DE from watchlist")
+
+        // Toggling a non-watchlist symbol adds it back
+        vm.toggleStockWatchlist(symbol: "SAP.DE", name: "SAP SE")
+        #expect(dest.stockWatchlist.map(\.symbol) == ["AAPL", "SAP.DE"])
+        #expect(vm.results.map(\.title) == ["AAPL", "SAP.DE"])
+        #expect(vm.statusMessage == "Added SAP.DE to watchlist")
 
         // Enter opens the in-panel Stock Detail view
         vm.executeSelected(copyOnly: false)
         #expect(vm.isShowingStockDetail == true)
-        #expect(vm.stockDetailSymbol == "SAP.DE")
+        #expect(vm.stockDetailSymbol == "AAPL")
         #expect(vm.stockDetailRange == .oneDay)
+        #expect(vm.isStockDetailInWatchlist == true)
+        #expect(vm.footerHints.contains(where: { $0.key == "⌘S" && $0.label == "Unwatch" }))
+
+        // Toggling watchlist from Stock Detail view updates membership and hint
+        vm.toggleStockDetailWatchlist()
+        #expect(vm.isShowingStockDetail == true)
+        #expect(vm.isStockDetailInWatchlist == false)
+        #expect(dest.stockWatchlist.map(\.symbol) == ["SAP.DE"])
+        #expect(vm.footerHints.contains(where: { $0.key == "⌘S" && $0.label == "Watch" }))
+
+        vm.toggleStockDetailWatchlist()
+        #expect(vm.isStockDetailInWatchlist == true)
+        #expect(dest.stockWatchlist.map(\.symbol) == ["SAP.DE", "AAPL"])
 
         // Tab / Shift+Tab cycles chart range
         vm.cycleStockChartRange(by: 1)
@@ -3843,6 +3871,7 @@ struct CmdBarTests {
         vm.navigateBack()
         #expect(vm.isShowingStockDetail == false)
         #expect(vm.activeRootCommand == .stocks)
+        #expect(vm.results.map(\.title) == ["SAP.DE", "AAPL"])
 
         vm.navigateBack()
         #expect(vm.activeRootCommand == nil)

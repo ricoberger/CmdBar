@@ -875,7 +875,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             }
 
             // Stock detail view handles Esc, Return (Yahoo Finance), Cmd+Return (Apple Stocks),
-            // Tab/Shift+Tab (cycle chart range), Cmd+R (refresh), and Cmd+,.
+            // Cmd+S (toggle watchlist), Tab/Shift+Tab (cycle chart range), Cmd+R (refresh), and Cmd+,.
             if self.viewModel.isShowingStockDetail {
                 switch Int(event.keyCode) {
                 case kVK_Escape:
@@ -887,6 +887,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                     } else if mods.isEmpty {
                         self.viewModel.openStockDetailInYahooFinance()
                     }
+                    return nil
+                case kVK_ANSI_S where mods == .command:
+                    self.viewModel.toggleStockDetailWatchlist()
                     return nil
                 case kVK_Tab where mods.isEmpty || mods == .shift:
                     self.viewModel.cycleStockChartRange(by: mods == .shift ? -1 : 1)
@@ -1054,6 +1057,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             case kVK_ANSI_R where mods == .command:
                 self.viewModel.regenerateValue()
                 return nil
+
+            case kVK_ANSI_S where mods == .command:
+                if self.viewModel.activeRootCommand == .stocks && !self.viewModel.isShowingStockDetail {
+                    self.viewModel.toggleSelectedStockWatchlist()
+                    return nil
+                }
+                return event
 
             case kVK_ANSI_Y where mods == .command:
                 if self.viewModel.isPreviewVisible || self.viewModel.canShowPreview {
