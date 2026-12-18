@@ -179,6 +179,82 @@ struct CmdBarTests {
         #expect(reopened.entries.isEmpty)
     }
 
+    @Test @MainActor func clipboardStoreTouchPromotesEntryWithoutOverwritingMetadata() {
+        let tempPath = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cmdbar-touch-test-\(UUID().uuidString).sqlite")
+            .path
+        defer { try? FileManager.default.removeItem(atPath: tempPath) }
+
+        let now = Date()
+        let t1 = now.addingTimeInterval(-180)
+        let t2 = now.addingTimeInterval(-120)
+        let t3 = now.addingTimeInterval(-60)
+
+        let store = ClipboardStore(databasePath: tempPath, retentionDays: 30)
+        store.addText("first", sourceApp: "Notes", timestamp: t1, retentionDays: 30)
+        store.addText("second", sourceApp: "Safari", timestamp: t2, retentionDays: 30)
+
+        #expect(store.entries.map(\.content) == ["second", "first"])
+        let firstEntry = store.entries[1]
+
+        store.touch(id: firstEntry.id, timestamp: t3)
+
+        #expect(store.entries.map(\.content) == ["first", "second"])
+        #expect(store.entries[0].id == firstEntry.id)
+        #expect(store.entries[0].sourceApp == "Notes")
+        #expect(store.entries[0].createdAt == t1)
+        #expect(store.entries[0].updatedAt == t3)
+
+        let reopened = ClipboardStore(databasePath: tempPath, retentionDays: 30)
+        #expect(reopened.entries.map(\.content) == ["first", "second"])
+        #expect(reopened.entries[0].sourceApp == "Notes")
+    }
+
+    @Test @MainActor func selectingClipboardEntryPromotesItToTop() {
+        let suiteName = "com.ricoberger.CmdBar.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        settings.autoPasteOnSelect = false
+
+        let t1 = Date().addingTimeInterval(-120)
+        let t2 = Date().addingTimeInterval(-60)
+
+        let store = ClipboardStore(databasePath: ":memory:", retentionDays: 30)
+        store.addText("older item", sourceApp: "Notes", timestamp: t1, retentionDays: 30)
+        store.addText("newer item", sourceApp: "Safari", timestamp: t2, retentionDays: 30)
+        let monitor = ClipboardMonitor(store: store, settings: settings)
+
+        let vm = LauncherViewModel(
+            settings: settings,
+            apps: Apps(searchPaths: []),
+            clipboardStore: store,
+            clipboardMonitor: monitor
+        )
+        vm.enterRootCommand(.clipboard)
+        #expect(vm.results.count == 2)
+        #expect(vm.results[0].title == "newer item")
+        #expect(vm.results[1].title == "older item")
+
+        // Select the older entry (index 1)
+        vm.selectedIndex = 1
+        vm.executeSelected(copyOnly: false)
+
+        #expect(store.entries.map(\.content) == ["older item", "newer item"])
+        #expect(store.entries[0].sourceApp == "Notes")
+        #expect(store.entries[0].createdAt == t1)
+
+        // Copy-only selection also promotes the entry to the top
+        vm.enterRootCommand(.clipboard)
+        vm.selectedIndex = 1
+        vm.executeSelected(copyOnly: true)
+
+        #expect(store.entries.map(\.content) == ["newer item", "older item"])
+        #expect(store.entries[0].sourceApp == "Safari")
+        #expect(store.entries[0].createdAt == t2)
+    }
+
     // MARK: - Windows Geometry
 
     @Test func windowsCalculatesHalvesThirdsMaxAndCenter() {
