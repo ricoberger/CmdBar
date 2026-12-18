@@ -185,7 +185,7 @@ struct CmdBarTests {
             .path
         defer { try? FileManager.default.removeItem(atPath: tempPath) }
 
-        let now = Date()
+        let now = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970))
         let t1 = now.addingTimeInterval(-180)
         let t2 = now.addingTimeInterval(-120)
         let t3 = now.addingTimeInterval(-60)
@@ -218,8 +218,9 @@ struct CmdBarTests {
         let settings = SettingsStore(defaults: defaults)
         settings.autoPasteOnSelect = false
 
-        let t1 = Date().addingTimeInterval(-120)
-        let t2 = Date().addingTimeInterval(-60)
+        let now = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970))
+        let t1 = now.addingTimeInterval(-120)
+        let t2 = now.addingTimeInterval(-60)
 
         let store = ClipboardStore(databasePath: ":memory:", retentionDays: 30)
         store.addText("older item", sourceApp: "Notes", timestamp: t1, retentionDays: 30)
