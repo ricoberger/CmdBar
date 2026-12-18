@@ -61,7 +61,7 @@ chat turn:
 
 ## Settings (`Settings → AI`)
 
-- Enable/disable AI and **Show as Search Fallback**
+- Enable/disable AI and **Show as search fallback**
 - Global shortcuts for **AI: New Chat**, **AI: History**, and individual Quick
   Actions
 - Separate default models for **Chat** and **Quick Actions**

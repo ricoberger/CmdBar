@@ -488,7 +488,7 @@ struct LauncherView: View {
                         .padding(6)
 
                     if viewModel.newNoteBody.isEmpty {
-                        Text("Write note content (optional)")
+                        Text("Add note content (optional)")
                             .font(.system(size: 13))
                             .foregroundStyle(.tertiary)
                             .padding(.horizontal, 10)
@@ -1117,7 +1117,7 @@ struct LauncherView: View {
                             viewModel.restartDictation()
                         }
                         .buttonStyle(.borderedProminent)
-                        Button("Dictation Settings…") {
+                        Button("Open Dictation Settings") {
                             viewModel.onDismiss?()
                             viewModel.onOpenDictationSettings?()
                         }
@@ -1295,7 +1295,7 @@ struct LauncherView: View {
                     .padding(.vertical, 4)
             }
             .buttonStyle(.plain)
-            .help("Swap Languages (⌘S)")
+            .help("Swap languages (⌘S)")
 
             Menu {
                 if !quickSwitch.isEmpty {
@@ -1640,7 +1640,7 @@ struct LauncherView: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    Text("No chart data available for this range.")
+                    Text("No chart data available for this range")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1761,7 +1761,7 @@ struct LauncherView: View {
                 Button {
                     Windows.openAccessibilitySettings()
                 } label: {
-                    Label("Enable Accessibility for Window & Auto-Paste", systemImage: "exclamationmark.triangle.fill")
+                    Label("Enable Accessibility for Windows & Auto-Paste", systemImage: "exclamationmark.triangle.fill")
                         .font(.caption)
                         .foregroundStyle(.orange)
                         .lineLimit(1)

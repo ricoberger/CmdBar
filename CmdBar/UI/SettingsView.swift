@@ -416,7 +416,7 @@ struct SettingsView: View {
                     TextField(
                         "",
                         text: $stockSearchQuery,
-                        prompt: Text("Search symbol or company")
+                        prompt: Text("Search symbol or company…")
                     )
                     .labelsHidden()
                     .textFieldStyle(.roundedBorder)
@@ -459,7 +459,7 @@ struct SettingsView: View {
 
             Section("Watchlist") {
                 if settings.stockWatchlist.isEmpty {
-                    Text("No stocks in watchlist.")
+                    Text("No stocks in watchlist")
                         .foregroundStyle(.secondary)
                 } else {
                     ForEach(Array(settings.stockWatchlist.enumerated()), id: \.element.id) { index, item in
@@ -481,7 +481,7 @@ struct SettingsView: View {
                             }
                             .buttonStyle(.borderless)
                             .disabled(index == 0)
-                            .help("Move Up")
+                            .help("Move up")
 
                             Button {
                                 moveWatchlistItem(at: index, delta: 1)
@@ -490,7 +490,7 @@ struct SettingsView: View {
                             }
                             .buttonStyle(.borderless)
                             .disabled(index == settings.stockWatchlist.count - 1)
-                            .help("Move Down")
+                            .help("Move down")
 
                             Button(role: .destructive) {
                                 removeWatchlistItem(symbol: item.symbol)
@@ -498,7 +498,7 @@ struct SettingsView: View {
                                 Image(systemName: "trash")
                             }
                             .buttonStyle(.borderless)
-                            .help("Remove")
+                            .help("Remove stock")
                         }
                     }
                 }
@@ -506,7 +506,7 @@ struct SettingsView: View {
                 if settings.stockWatchlist != StockWatchlistItem.defaultWatchlist {
                     HStack {
                         Spacer()
-                        Button("Reset Defaults") {
+                        Button("Reset") {
                             settings.stockWatchlist = StockWatchlistItem.defaultWatchlist
                             stocksService.pruneCache(keeping: settings.stockWatchlist.map(\.symbol))
                         }
@@ -540,7 +540,7 @@ struct SettingsView: View {
                 guard !Task.isCancelled else { return }
                 stockSearchMatches = matches
                 isSearchingStockWatchlist = false
-                stockSearchError = matches.isEmpty ? "No matching symbols found." : nil
+                stockSearchError = matches.isEmpty ? "No matching symbols found" : nil
             } catch {
                 guard !Task.isCancelled else { return }
                 stockSearchMatches = []
@@ -609,7 +609,7 @@ struct SettingsView: View {
                             Text("Scanning…")
                                 .foregroundStyle(.secondary)
                         } else {
-                            Text("\(files.entryCount) items")
+                            Text("\(files.entryCount) \(files.entryCount == 1 ? "item" : "items")")
                                 .monospacedDigit()
                                 .foregroundStyle(.secondary)
                         }
@@ -647,7 +647,7 @@ struct SettingsView: View {
                     }
                     Spacer()
                     if settings.fileSearchPaths != SettingsStore.defaultFileSearchPaths {
-                        Button("Reset to Defaults") {
+                        Button("Reset") {
                             settings.fileSearchPaths = SettingsStore.defaultFileSearchPaths
                         }
                         .buttonStyle(.borderless)
@@ -744,11 +744,11 @@ struct SettingsView: View {
                     OptionalHotkeyRecorderView(hotkey: $settings.systemHotkey)
                 }
 
-                LabeledContent("Toggle Audio Output") {
+                LabeledContent("Toggle System: Audio Output") {
                     OptionalHotkeyRecorderView(hotkey: $settings.audioOutputHotkey)
                 }
 
-                LabeledContent("Toggle Audio Input") {
+                LabeledContent("Toggle System: Audio Input") {
                     OptionalHotkeyRecorderView(hotkey: $settings.audioInputHotkey)
                 }
             }
@@ -1049,7 +1049,7 @@ struct SettingsView: View {
                     }
 
                     LabeledContent("System Translation Languages") {
-                        Button("Open System Settings") {
+                        Button("Open Settings") {
                             TranslatorManager.openSystemTranslationSettings()
                         }
                     }
@@ -1118,7 +1118,7 @@ struct SettingsView: View {
 
             Section("Quicklinks") {
                 if settings.quicklinks.isEmpty {
-                    Text("No quicklinks configured.")
+                    Text("No quicklinks configured")
                         .foregroundStyle(.secondary)
                 } else {
                     ForEach(Array(settings.quicklinks.enumerated()), id: \.element.id) { index, link in
@@ -1204,7 +1204,7 @@ struct SettingsView: View {
                         editingQuicklinkSheet = .create
                     }
 
-                    Menu("Add Preset…") {
+                    Menu("Add Preset") {
                         ForEach(Quicklinks.presets) { preset in
                             Button("\(preset.title) (\(preset.alias))") {
                                 settings.quicklinks.append(preset.makeQuicklink())
@@ -1337,7 +1337,7 @@ struct SettingsView: View {
                     OptionalHotkeyRecorderView(hotkey: $settings.windowSwitcherHotkey)
                 }
 
-                Toggle("Cycle Halves (½ → ⅓ → ⅔)", isOn: $settings.windowCycleHalves)
+                Toggle("Cycle halves (½ → ⅓ → ⅔)", isOn: $settings.windowCycleHalves)
             }
 
             Section("Layout: Maximize & Center") {
@@ -1465,7 +1465,7 @@ struct SettingsView: View {
                     }
                     Spacer()
                     if settings.appSearchPaths != SettingsStore.defaultAppSearchPaths {
-                        Button("Reset to Defaults") {
+                        Button("Reset") {
                             settings.appSearchPaths = SettingsStore.defaultAppSearchPaths
                         }
                         .buttonStyle(.borderless)
@@ -1853,7 +1853,7 @@ struct SettingsView: View {
 
                 LabeledContent("Retention") {
                     HStack(spacing: 6) {
-                        Text("\(settings.clipboardRetentionDays) days")
+                        Text("\(settings.clipboardRetentionDays) \(settings.clipboardRetentionDays == 1 ? "day" : "days")")
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
                         Stepper("", value: $settings.clipboardRetentionDays, in: 1...365)
@@ -1864,10 +1864,10 @@ struct SettingsView: View {
 
                 LabeledContent("Clipboard Database") {
                     HStack(spacing: 10) {
-                        Text("\(clipboardStore.entries.count) entries")
+                        Text("\(clipboardStore.entries.count) \(clipboardStore.entries.count == 1 ? "entry" : "entries")")
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
-                        Button("Clear History", role: .destructive) {
+                        Button("Clear", role: .destructive) {
                             clipboardStore.clearAll()
                         }
                         .disabled(clipboardStore.entries.isEmpty)
@@ -1967,7 +1967,7 @@ private struct QuicklinkEditorSheet: View {
                     prompt: Text(verbatim: "Optional, auto-detected if empty")
                 )
 
-                Toggle("Use as Fallback", isOn: $isFallback)
+                Toggle("Use as fallback", isOn: $isFallback)
                     .disabled(!isParameterized)
 
                 LabeledContent("Shortcut") {

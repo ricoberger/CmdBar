@@ -111,7 +111,7 @@ nonisolated struct CalendarEventItem: Identifiable, Hashable, Sendable {
     ) -> String {
         let timeLabel: String
         if isAllDay {
-            timeLabel = "All day"
+            timeLabel = "All-day"
         } else {
             let tf = DateFormatter()
             tf.calendar = calendar

@@ -677,7 +677,7 @@ final class Scripts {
                     do {
                         try process.run()
                     } catch {
-                        continuation.resume(returning: .failure("Failed to run \(source.id): \(error.localizedDescription)"))
+                        continuation.resume(returning: .failure("Failed to run \(source.title): \(error.localizedDescription)"))
                         return
                     }
 

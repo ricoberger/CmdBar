@@ -351,3 +351,15 @@ prettier --write AGENTS.md README.md "docs/**/*.md"
     recorder buttons so buttons align flush-right, and use a `ZStack` with a
     `.hidden()` `"Record Shortcut"` placeholder so recorded and unrecorded
     shortcut buttons share identical width.
+  - **User-facing strings**: Use **Title Case** for window/sheet/alert/section
+    headers, commands, subcommands, buttons, menu items, footer actions, and
+    short form row labels, and **Sentence case** for toggles, tooltips
+    (`.help`), placeholders, subtitles, status toasts, empty states, and error
+    messages. Standardize Settings reset buttons to `"Reset"` and row clear
+    buttons to `"Clear"` (keeping specific destructive labels like
+    `"Clear History"` in confirmation dialogs). Use
+    `"<Permission> is required to <action>."` for permission empty states and
+    `"Open <X> Settings"` for settings action buttons (`"Open Settings"` inside
+    Settings panes). Omit trailing periods on short single-line empty states,
+    use `…` only on sheet-opening buttons and search prompts (not menus or
+    subcommands), and pluralize all Settings counts (`1 item` / `2 items`).

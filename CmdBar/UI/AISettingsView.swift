@@ -24,11 +24,11 @@ struct AISettingsView: View {
         Form {
             Section {
                 Toggle("Enable AI", isOn: isEnabled)
-                Toggle("Show as Search Fallback", isOn: $settings.aiSearchFallback)
-                LabeledContent("Toggle New Chat") {
+                Toggle("Show as search fallback", isOn: $settings.aiSearchFallback)
+                LabeledContent("Toggle AI: New Chat") {
                     OptionalHotkeyRecorderView(hotkey: $settings.aiNewChatHotkey)
                 }
-                LabeledContent("Toggle AI History") {
+                LabeledContent("Toggle AI: History") {
                     OptionalHotkeyRecorderView(hotkey: $settings.aiHistoryHotkey)
                 }
             }
@@ -59,7 +59,7 @@ struct AISettingsView: View {
 
             Section("API Connections") {
                 if settings.aiConnections.isEmpty {
-                    Text("No API connections configured.")
+                    Text("No API connections configured")
                         .foregroundStyle(.secondary)
                 } else {
                     ForEach(settings.aiConnections) { connection in
@@ -104,7 +104,7 @@ struct AISettingsView: View {
 
             Section("MCP Servers") {
                 if settings.mcpServers.isEmpty {
-                    Text("No MCP servers configured.")
+                    Text("No MCP servers configured")
                         .foregroundStyle(.secondary)
                 } else {
                     ForEach(settings.mcpServers) { server in
@@ -137,7 +137,7 @@ struct AISettingsView: View {
                     }
                 }
 
-                Button("Add MCP Server") {
+                Button("Add MCP Server…") {
                     let newServer = MCPServerConfig(name: "", transport: .stdio, isEnabled: true)
                     editingMCPServer = MCPServerEditorState(
                         server: newServer,
@@ -170,7 +170,7 @@ struct AISettingsView: View {
                     }
                 }
 
-                Button("Add Quick Action") {
+                Button("Add Quick Action…") {
                     let action = AIQuickAction(
                         id: UUID(),
                         builtInKind: nil,
@@ -199,9 +199,10 @@ struct AISettingsView: View {
 
                 LabeledContent("Saved Conversations") {
                     HStack(spacing: 10) {
-                        Text("\(historyCount)")
+                        Text("\(historyCount) \(historyCount == 1 ? "conversation" : "conversations")")
+                            .monospacedDigit()
                             .foregroundStyle(.secondary)
-                        Button("Clear History", role: .destructive) {
+                        Button("Clear", role: .destructive) {
                             showClearHistoryConfirmation = true
                         }
                         .disabled(historyCount == 0)
@@ -668,7 +669,7 @@ private struct AIQuickActionEditorSheet: View {
 
             HStack {
                 if let builtIn = state.action.builtInKind {
-                    Button("Reset to Default") {
+                    Button("Reset") {
                         name = builtIn.defaultName
                         symbolName = builtIn.defaultSymbolName
                         prompt = builtIn.defaultPrompt

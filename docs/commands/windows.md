@@ -43,5 +43,5 @@ selected window.
 - **Permission**: Requires **Accessibility** (**Settings → General →
   Permissions**).
 - **Settings (`Settings → Windows`)**: Optional global shortcut for **Window:
-  Switch**, **Cycle Halves (`½ → ⅓ → ⅔`)** toggle, **Center Width / Height**
+  Switch**, **Cycle halves (`½ → ⅓ → ⅔`)** toggle, **Center Width / Height**
   percentages, and per-layout global shortcuts.

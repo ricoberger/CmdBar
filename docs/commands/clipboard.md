@@ -27,4 +27,4 @@ SQLite-backed clipboard history for copied text and file URLs.
 
 - Optional global shortcut (**Toggle Clipboard**)
 - Retention period in days
-- **Clear History** button
+- **Clear** button

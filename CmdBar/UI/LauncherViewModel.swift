@@ -713,8 +713,8 @@ final class LauncherViewModel {
         if let sub = activeGeneratorSubcommand {
             switch sub {
             case .uuid: return "UUID v4"
-            case .lorem: return "Words…"
-            default: return "Length…"
+            case .lorem: return "Word count (1–650)…"
+            default: return "Length (1–256)…"
             }
         }
         if let safariSub = activeSafariSubcommand {
@@ -1034,7 +1034,7 @@ final class LauncherViewModel {
             emptyStateMessage = "No active application found. Focus an app before opening Menu Bar."
         case .noMenuItems(let appName):
             menuBarAppName = appName
-            emptyStateMessage = "No menu bar items available for \(appName)."
+            emptyStateMessage = "No menu bar items available for \(appName)"
         }
     }
 
@@ -1049,14 +1049,14 @@ final class LauncherViewModel {
             case .success(let tabs):
                 safariTabs = tabs
                 if tabs.isEmpty {
-                    emptyStateMessage = "No open Safari tabs found."
+                    emptyStateMessage = "No open Safari tabs found"
                 }
             case .safariNotRunning:
                 safariTabs = []
-                emptyStateMessage = "Safari is not currently running."
+                emptyStateMessage = "Safari is not currently running"
             case .permissionDenied:
                 safariTabs = []
-                emptyStateMessage = "CmdBar needs Automation permission to read Safari tabs."
+                emptyStateMessage = "Automation permission is required to read Safari tabs."
                 emptyStateActionTitle = "Open Automation Settings"
                 emptyStateAction = { Safari.openAutomationSettings() }
             case .failure(let msg):
@@ -1069,13 +1069,13 @@ final class LauncherViewModel {
             case .success(let bookmarks):
                 safariBookmarks = bookmarks
                 if bookmarks.isEmpty {
-                    emptyStateMessage = "No Safari bookmarks found."
+                    emptyStateMessage = "No Safari bookmarks found"
                 }
             case .safariNotRunning:
                 safariBookmarks = []
             case .permissionDenied:
                 safariBookmarks = []
-                emptyStateMessage = "CmdBar needs Full Disk Access to read Safari bookmarks."
+                emptyStateMessage = "Full Disk Access is required to read Safari bookmarks."
                 emptyStateActionTitle = "Open Full Disk Access Settings"
                 emptyStateAction = { Safari.openFullDiskAccessSettings() }
             case .failure(let msg):
@@ -1088,13 +1088,13 @@ final class LauncherViewModel {
             case .success(let items):
                 safariReadingList = items
                 if items.isEmpty {
-                    emptyStateMessage = "No Safari Reading List items found."
+                    emptyStateMessage = "No Safari Reading List items found"
                 }
             case .safariNotRunning:
                 safariReadingList = []
             case .permissionDenied:
                 safariReadingList = []
-                emptyStateMessage = "CmdBar needs Full Disk Access to read Safari Reading List."
+                emptyStateMessage = "Full Disk Access is required to read Safari Reading List."
                 emptyStateActionTitle = "Open Full Disk Access Settings"
                 emptyStateAction = { Safari.openFullDiskAccessSettings() }
             case .failure(let msg):
@@ -1382,7 +1382,7 @@ final class LauncherViewModel {
                 self.isApplyingScriptResponse = false
 
                 if response.items.isEmpty {
-                    self.emptyStateMessage = "No items returned by \(source.title)."
+                    self.emptyStateMessage = "No items returned by \(source.title)"
                     self.emptyStateActionTitle = "Refresh"
                     self.emptyStateAction = { [weak self] in
                         self?.refreshActiveScript()
@@ -2318,7 +2318,7 @@ final class LauncherViewModel {
                 let prevIndex = selectedIndex
                 do {
                     let nowCompleted = try remindersManager.toggleComplete(identifier: item.calendarItemIdentifier)
-                    statusMessage = nowCompleted ? "Completed \"\(item.title)\"" : "Marked incomplete"
+                    statusMessage = nowCompleted ? "Completed \"\(item.title)\"" : "Marked \"\(item.title)\" incomplete"
                     reminders.removeAll { $0.id == item.id }
                     rebuildResults()
                     if !results.isEmpty {
@@ -3021,7 +3021,7 @@ final class LauncherViewModel {
 
             if !scriptItems.isEmpty {
                 if visibleItems.isEmpty && trimmed.isEmpty, let filter = activeScriptFilter {
-                    emptyStateMessage = "No items in \(filter.title)."
+                    emptyStateMessage = "No items in \(filter.title)"
                     emptyStateActionTitle = nil
                     emptyStateAction = nil
                 } else {
@@ -3081,7 +3081,7 @@ final class LauncherViewModel {
         }
 
         if scripts.sources.isEmpty {
-            emptyStateMessage = "No executable scripts found in \(scripts.directoryPath)."
+            emptyStateMessage = "No executable scripts found in \(scripts.directoryPath)"
             emptyStateActionTitle = "Open Scripts Settings"
             emptyStateAction = { [weak self] in
                 self?.onDismiss?()
@@ -3287,7 +3287,7 @@ final class LauncherViewModel {
             return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
         }
 
-        emptyStateMessage = scored.isEmpty ? "No matching quicklinks." : nil
+        emptyStateMessage = scored.isEmpty ? "No matching quicklinks" : nil
         return scored
     }
 
@@ -3358,8 +3358,8 @@ final class LauncherViewModel {
         if let direction = activeSystemAudioDirection {
             if audioDevices.isEmpty {
                 emptyStateMessage = direction == .output
-                    ? "No audio output devices found."
-                    : "No audio input devices found."
+                    ? "No audio output devices found"
+                    : "No audio input devices found"
                 return []
             }
 
@@ -3679,9 +3679,9 @@ final class LauncherViewModel {
 
         if filtered.isEmpty {
             if let folder = activeNotesFolderName {
-                emptyStateMessage = "No notes in \"\(folder)\"."
+                emptyStateMessage = "No notes in \"\(folder)\""
             } else {
-                emptyStateMessage = "No notes found."
+                emptyStateMessage = "No notes found"
             }
             return []
         }
@@ -3743,7 +3743,7 @@ final class LauncherViewModel {
 
         let now = Date()
         if reminders.isEmpty {
-            emptyStateMessage = "No reminders in \(activeRemindersFilter.title.lowercased())."
+            emptyStateMessage = "No reminders in \(activeRemindersFilter.title.lowercased())"
             return []
         }
 
@@ -3798,7 +3798,7 @@ final class LauncherViewModel {
 
         let now = Date()
         if calendarEvents.isEmpty {
-            emptyStateMessage = "No events for \(activeCalendarRange.title.lowercased())."
+            emptyStateMessage = "No events for \(activeCalendarRange.title.lowercased())"
             return []
         }
 
@@ -4616,7 +4616,7 @@ final class LauncherViewModel {
             } else if let err = stockSearchError {
                 emptyStateMessage = err
             } else {
-                emptyStateMessage = "No matching stocks for \"\(trimmed)\"."
+                emptyStateMessage = "No matching stocks for \"\(trimmed)\""
             }
         } else {
             emptyStateMessage = nil
