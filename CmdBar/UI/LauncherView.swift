@@ -951,6 +951,12 @@ struct LauncherView: View {
                 .padding(.horizontal, 8)
                 .padding(.vertical, 6)
             }
+            .id(viewModel.breadcrumbTitle ?? "root")
+            .onChange(of: viewModel.query) { _, _ in
+                if let first = viewModel.results.first {
+                    proxy.scrollTo(first.id, anchor: .top)
+                }
+            }
             .onChange(of: viewModel.selectedIndex) { _, newIndex in
                 if viewModel.results.indices.contains(newIndex) {
                     withAnimation(.easeOut(duration: 0.08)) {

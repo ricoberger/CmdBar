@@ -40,6 +40,7 @@ final class LauncherViewModel {
             }
 
             if query != oldValue {
+                selectedIndex = 0
                 rebuildResults()
             }
         }
