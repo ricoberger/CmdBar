@@ -10,7 +10,8 @@ All subcommands are searchable directly from root search or under **Generator**:
 - **Generator: String** — Random string (default `32` characters; configurable
   lowercase, uppercase, digits, symbols, and exclude-ambiguous option).
 - **Generator: PIN** — Random numeric PIN (default `6` digits).
-- **Generator: UUID** — Random UUID v4.
+- **Generator: UUID** — UUID v4 (random) or RFC 9562 UUID v7 (time-sortable);
+  press `⇥` / `⇧⇥` or use the search-bar menu to switch versions.
 - **Generator: Hex** — Random hexadecimal string (default `32` characters).
 - **Generator: Lorem Ipsum** — Placeholder text by word count (default `50`
   words).
@@ -23,11 +24,12 @@ live.
 
 ## Shortcuts
 
-| Shortcut | Action                              |
-| -------- | ----------------------------------- |
-| `↩`      | Copy and auto-paste generated value |
-| `⌘↩`     | Copy value only                     |
-| `⌘R`     | Regenerate a new value              |
+| Shortcut   | Action                                                        |
+| ---------- | ------------------------------------------------------------- |
+| `↩`        | Copy and auto-paste generated value                           |
+| `⌘↩`       | Copy value only                                               |
+| `⇥` / `⇧⇥` | Switch UUID version (`v4` / `v7`, inside **Generator: UUID**) |
+| `⌘R`       | Regenerate a new value                                        |
 
 ## Settings (`Settings → Generator`)
 

@@ -66,9 +66,10 @@ Core features:
   UUID**, **Generator: Hex**, **Generator: Lorem Ipsum**). Selecting a
   subcommand shows the generated value as a standard search result; numeric-only
   input adjusts length live for String, PIN, Hex (`1–256`), and Lorem Ipsum word
-  count (`1–650`), while UUID disables input. Default lengths (String `32`, PIN
-  `6`, Hex `32`, Lorem Ipsum `50` words) and character sets are configurable in
-  **Settings → Generator**.
+  count (`1–650`), while UUID disables input and supports switching between v4
+  and RFC 9562 v7 via `⇥` / `⇧⇥` or the inline search-bar menu. Default lengths
+  (String `32`, PIN `6`, Hex `32`, Lorem Ipsum `50` words) and character sets
+  are configurable in **Settings → Generator**.
 - **Menu Bar**: Indexes enabled leaf menu bar items of the frontmost app
   (`previousApp`) via Accessibility (`AXUIElement`) in `MenuBar.swift`
   (excluding Apple menu, separators, disabled items, and non-leaf submenu

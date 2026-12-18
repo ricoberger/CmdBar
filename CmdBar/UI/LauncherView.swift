@@ -275,6 +275,29 @@ struct LauncherView: View {
                 .padding(.vertical, 4)
                 .background(Color.primary.opacity(0.08), in: Capsule())
                 .fixedSize()
+            } else if viewModel.activeGeneratorSubcommand == .uuid {
+                Menu {
+                    ForEach(UUIDVersion.allCases) { version in
+                        Button {
+                            viewModel.activeUUIDVersion = version
+                        } label: {
+                            if viewModel.activeUUIDVersion == version {
+                                Label(version.title, systemImage: "checkmark")
+                            } else {
+                                Text(version.title)
+                            }
+                        }
+                    }
+                } label: {
+                    Text(viewModel.activeUUIDVersion.title)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.primary)
+                }
+                .menuStyle(.borderlessButton)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Color.primary.opacity(0.08), in: Capsule())
+                .fixedSize()
             } else if viewModel.activeScriptSource != nil
                 && !viewModel.isShowingScriptForm
                 && !viewModel.scriptFilters.isEmpty {
