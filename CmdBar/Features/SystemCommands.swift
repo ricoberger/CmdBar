@@ -77,9 +77,9 @@ nonisolated enum SystemSubcommand: String, CaseIterable, Identifiable, Hashable,
         case .openTrash: return "Open Trash"
         case .playPause: return "Play / Pause"
         case .previousTrack: return "Previous Track"
-        case .quitAllApps: return "Quit All Applications"
+        case .quitAllApps: return "Quit All Apps"
         case .restart: return "Restart"
-        case .setVolume: return "Set Volume…"
+        case .setVolume: return "Set Volume"
         case .showDesktop: return "Show Desktop"
         case .shutDown: return "Shut Down"
         case .sleep: return "Sleep"
@@ -227,8 +227,8 @@ nonisolated enum SystemSubcommand: String, CaseIterable, Identifiable, Hashable,
             )
         case .quitAllApps:
             return SystemConfirmationPrompt(
-                title: "Quit All Applications?",
-                message: "All open applications except Finder will be asked to quit.",
+                title: "Quit All Apps?",
+                message: "All open apps except Finder will be asked to quit.",
                 confirmButton: "Quit All"
             )
         case .restart:
@@ -334,16 +334,16 @@ enum SystemCommands {
 
         case .showDesktop:
             showDesktop()
-            return .success("Toggled Desktop")
+            return .success("Toggled desktop")
 
         case .toggleDarkMode:
             return runAppleScript(
                 #"tell application "System Events" to tell appearance preferences to set dark mode to not dark mode"#
-            ).map { _ in "Toggled Dark Mode" }
+            ).map { _ in "Toggled dark mode" }
 
         case .toggleStageManager:
             let enabled = toggleStageManager()
-            return .success(enabled ? "Stage Manager On" : "Stage Manager Off")
+            return .success(enabled ? "Stage Manager on" : "Stage Manager off")
 
         case .hideOtherApps:
             let count = hideAllAppsExceptFrontmost(frontmostApp: frontmostApp)
@@ -377,11 +377,11 @@ enum SystemCommands {
 
         case .toggleHiddenFiles:
             let showing = toggleHiddenFiles()
-            return .success(showing ? "Hidden Files Shown" : "Hidden Files Hidden")
+            return .success(showing ? "Hidden files on" : "Hidden files off")
 
         case .toggleBluetooth:
             return toggleBluetooth().map { enabled in
-                enabled ? "Bluetooth On" : "Bluetooth Off"
+                enabled ? "Bluetooth on" : "Bluetooth off"
             }
 
         case .toggleMute:
@@ -556,12 +556,12 @@ enum SystemCommands {
         }
 
         guard !targets.isEmpty else {
-            return .success("No applications to quit")
+            return .success("No apps to quit")
         }
 
         let prompt = SystemConfirmationPrompt(
-            title: "Quit All Applications?",
-            message: "This will quit \(targets.count) open application\(targets.count == 1 ? "" : "s"). Apps with unsaved changes will prompt you to save.",
+            title: "Quit All Apps?",
+            message: "This will quit \(targets.count) open app\(targets.count == 1 ? "" : "s"). Apps with unsaved changes will prompt you to save.",
             confirmButton: "Quit All"
         )
         guard confirm(prompt) else {
@@ -574,7 +574,7 @@ enum SystemCommands {
                 quitCount += 1
             }
         }
-        return .success("Quitting \(quitCount) application\(quitCount == 1 ? "" : "s")")
+        return .success("Quitting \(quitCount) app\(quitCount == 1 ? "" : "s")")
     }
 
     private static func dismissNotifications() -> Result<Int, Error> {

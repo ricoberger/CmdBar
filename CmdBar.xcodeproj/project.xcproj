@@ -50,7 +50,7 @@
         "INFOPLIST_KEY_CFBundleDisplayName": "CmdBar",
         "INFOPLIST_KEY_LSApplicationCategoryType": "public.app-category.productivity",
         "INFOPLIST_KEY_LSUIElement": "YES",
-        "INFOPLIST_KEY_NSAppleEventsUsageDescription": "CmdBar needs Automation access to list and switch open Safari tabs.",
+        "INFOPLIST_KEY_NSAppleEventsUsageDescription": "CmdBar needs Automation access to control apps such as Safari, Notes, and System Events.",
         "INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription": "CmdBar needs Calendar access to display upcoming events and create new events.",
         "INFOPLIST_KEY_NSHumanReadableCopyright": "",
         "INFOPLIST_KEY_NSMicrophoneUsageDescription": "CmdBar needs Microphone access to transcribe your speech on-device.",

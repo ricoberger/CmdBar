@@ -1522,7 +1522,7 @@ struct CmdBarTests {
         )
 
         vm.enterGeneratorSubcommand(.lorem)
-        #expect(vm.searchPlaceholder == "Words…")
+        #expect(vm.searchPlaceholder == "Word count (1–650)…")
         #expect(vm.activeGeneratorPreview?.value.split(separator: " ").count == 25)
         #expect(vm.activeGeneratorPreview?.label == "Generator: Lorem Ipsum (25 words)")
         #expect(vm.footerHints == [
@@ -1938,7 +1938,7 @@ struct CmdBarTests {
         vm.cycleScriptFilter(by: 1)
         #expect(vm.activeScriptFilterID == "empty")
         #expect(vm.results.isEmpty)
-        #expect(vm.emptyStateMessage == "No items in Empty.")
+        #expect(vm.emptyStateMessage == "No items in Empty")
 
         vm.cycleScriptFilter(by: 1)
         #expect(vm.activeScriptFilterID == "all")
@@ -2895,7 +2895,7 @@ struct CmdBarTests {
             location: "Berlin",
             meetingURL: nil
         )
-        #expect(allDayEvent.formattedSubtitle(relativeTo: now, calendar: cal) == "Today · All day · Berlin")
+        #expect(allDayEvent.formattedSubtitle(relativeTo: now, calendar: cal) == "Today · All-day · Berlin")
         #expect(
             CalendarManager.calendarEventURL(event: allDayEvent)?.absoluteString
                 == "ical://ekevent/20261212T000000Z/ITEM-UUID-1?method=show&options=more"

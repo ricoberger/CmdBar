@@ -12,7 +12,7 @@ Create unlimited static and parameterized shortcuts for websites, app deep links
   percent-encoding.
 - **Inline Alias Triggers**: Type `<alias> <argument>` directly in root search
   (e.g. `gh swift`, `g macos`) to open a parameterized quicklink immediately.
-- **Root Search Fallbacks**: Mark quicklinks as fallbacks (`Use as Fallback`,
+- **Root Search Fallbacks**: Mark quicklinks as fallbacks (`Use as fallback`,
   defaulting to **Google** and **GitHub**) so unmatched root search queries can
   be sent straight to your preferred search engines.
 - **Per-Quicklink Hotkeys**: Assign a dedicated global shortcut to any

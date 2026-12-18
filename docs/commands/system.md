@@ -10,7 +10,7 @@ shortcuts.
 
 - **Audio Output** — Interactive default audio output device switcher
 - **Audio Input** — Interactive default audio input device switcher
-- **Set Volume…** — Set output volume to a custom percentage
+- **Set Volume** — Set output volume to a custom percentage
 - **Turn Volume Up** / **Turn Volume Down** — Adjust output volume by 5%
 - **Toggle Mute** — Mute or unmute default audio output
 - **Toggle Microphone Mute** — Mute or unmute default audio input
@@ -28,7 +28,7 @@ shortcuts.
 
 - **Toggle Hidden Files** — Show or hide hidden files in Finder
 - **Hide All Apps Except Frontmost** / **Unhide All Hidden Apps**
-- **Quit All Applications** — Quit all running apps except Finder _(confirmation
+- **Quit All Apps** — Quit all running apps except Finder _(confirmation
   prompt)_
 - **Dismiss Notifications** — Clear visible Notification Center banners
 - **Toggle Bluetooth** — Turn Bluetooth on or off
@@ -51,5 +51,5 @@ shortcuts.
 
 ## Settings (`Settings → System`)
 
-- Optional global shortcuts for **Toggle System**, **Toggle Audio Output**,
-  **Toggle Audio Input**, and any individual system command.
+- Optional global shortcuts for **Toggle System**, **Toggle System: Audio
+  Output**, **Toggle System: Audio Input**, and any individual system command.
