@@ -13,15 +13,16 @@ Core features:
   root commands in alphabetical order with **Settings** last (**AI**, **Apps**,
   **Calendar**, **Clipboard**, **Dictation**, **Emoji**, **Files**,
   **Generator**, **Menu Bar**, **Notes**, **Quicklinks**, **Reminders**,
-  **Safari**, **Scripts**, **Stocks**, **System**, **Timer**, **Translator**,
-  **Windows**, **Settings**), plus any active timers or available update at the
-  top. Searching from root searches enabled root commands, subcommands, custom
-  script sources, quicklinks (including inline `<alias> <arg>` triggers), apps,
-  window layouts, and inline calculator/converter expressions (with **Ask AI**
-  and fallback-enabled **Quicklinks** when nothing matches locally) while
-  excluding individual files, clipboard entries, open windows, menu bar items,
-  emojis, and Safari tabs/bookmarks. Pressing `⎋` inside a sub-view navigates
-  back one level; `⌫` only deletes text.
+  **Safari**, **Scripts**, **Stocks**, **System**, **Timer**, **Transform**,
+  **Translator**, **Windows**, **Settings**), plus any active timers or
+  available update at the top. Searching from root searches enabled root
+  commands, subcommands, custom script sources, quicklinks (including inline
+  `<alias> <arg>` triggers), apps, window layouts, and inline
+  calculator/converter expressions (with **Ask AI** and fallback-enabled
+  **Quicklinks** when nothing matches locally) while excluding individual files,
+  clipboard entries, open windows, menu bar items, emojis, and Safari
+  tabs/bookmarks. Pressing `⎋` inside a sub-view navigates back one level; `⌫`
+  only deletes text.
 - **AI & MCP**: Native AI Chat, Quick Actions, and SQLite chat history
   (`Features/AI/`, `~/Library/Application Support/CmdBar/ai-chats.sqlite`)
   supporting on-device **Apple Intelligence** (`FoundationModels`) and HTTP API
@@ -120,6 +121,15 @@ Core features:
   active timer controls in both the **Timer** view and root overview (`↩`
   Pause/Resume, `⌘⌫` Cancel), optional direct global shortcut in **Settings →
   Timer**, and macOS notification + sound on completion.
+- **Transform**: Dual-pane text encoder/decoder/hasher (`Transform.swift`,
+  `Foundation` + `CryptoKit`) with 5 subcommands (**Transform: Base64**,
+  **Transform: URL**, **Transform: MD5**, **Transform: SHA-256**, **Transform:
+  JWT Decode**). Base64 & URL switch between **Encode** and **Decode** via `⇥` /
+  `⇧⇥` or the inline search-bar menu (tolerant standard + Base64URL + unpadded
+  decode, RFC 3986 component URL encode), JWT Decode strips optional `Bearer `
+  and outputs sorted pretty JSON plus an `exp` expiry caption, optional
+  `AXSelectedText` pre-fill in **Settings → Transform**, and `↩` Paste / `⌘↩`
+  Copy / `⇧↩` Newline.
 - **Translator**: On-device Apple `Translation` framework dual-pane translator
   (`Translator.swift`) with `NaturalLanguage` auto-detection and bilingual smart
   fallback flipping (configurable Default & Fallback target languages), optional
@@ -224,6 +234,7 @@ CmdBar/
 │   ├── Stocks.swift                # Watchlist quotes, chart ranges & live ticker search
 │   ├── SystemCommands.swift        # Native macOS system actions, NSAlert confirmations & CoreAudio switchers
 │   ├── Timer.swift                 # Countdown TimerManager, duration parser, notifications & sound
+│   ├── Transform.swift             # Dual-pane Base64/URL encode & decode, MD5/SHA-256 hashes & JWT decoder
 │   ├── Translator.swift            # Apple Translation on-device translator, language packs & AXSelectedText
 │   └── Windows.swift               # AXUIElement layouts, geometry helpers, open window search
 └── UI/

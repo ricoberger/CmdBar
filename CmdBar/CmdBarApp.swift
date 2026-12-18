@@ -812,6 +812,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 }
             }
 
+            // When in Transform sub-view, let the source TextEditor handle normal typing, arrows, and
+            // Shift+Return (newline), while intercepting Esc, Return, Cmd+Return, Tab/Shift+Tab, and Cmd+,.
+            if let transformSub = self.viewModel.activeTransformSubcommand {
+                switch Int(event.keyCode) {
+                case kVK_Escape:
+                    self.viewModel.navigateBack()
+                    return nil
+                case kVK_Return, kVK_ANSI_KeypadEnter:
+                    if mods.contains(.shift) {
+                        return event
+                    }
+                    if mods.isEmpty || mods == .command {
+                        self.viewModel.copyTransformOutput(copyOnly: mods.contains(.command))
+                        return nil
+                    }
+                    return event
+                case kVK_Tab where mods.isEmpty || mods == .shift:
+                    if transformSub.supportsDirection {
+                        self.viewModel.cycleTransformDirection(by: mods == .shift ? -1 : 1)
+                        return nil
+                    }
+                    return event
+                case kVK_ANSI_Comma where mods == .command:
+                    self.hideLauncher()
+                    self.openSettings(section: .transform)
+                    return nil
+                default:
+                    return event
+                }
+            }
+
             // When in Translator view, let the source TextEditor handle normal typing, arrows, and
             // Shift+Return (newline), while intercepting Esc, Return, Cmd+Return, Tab/Shift+Tab, Cmd+S, and Cmd+,.
             if self.viewModel.activeRootCommand == .translator {

@@ -32,5 +32,6 @@ Welcome to the **CmdBar** documentation.
 | [Stocks](commands/stocks.md)                               | Watchlist quotes, chart ranges, and live ticker search                                      |
 | [System](commands/system.md)                               | macOS system actions and CoreAudio input/output device switchers                            |
 | [Timer](commands/timer.md)                                 | Countdown timers with menu bar display and notifications                                    |
+| [Transform](commands/transform.md)                         | Dual-pane Base64/URL encode & decode, MD5/SHA-256 hashes, and JWT decoder                   |
 | [Translator](commands/translator.md)                       | On-device dual-pane translator powered by Apple Translation                                 |
 | [Windows](commands/windows.md)                             | Window snapping layouts, multi-display movement, and open window switcher                   |

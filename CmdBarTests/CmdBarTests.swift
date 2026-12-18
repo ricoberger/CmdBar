@@ -559,9 +559,9 @@ struct CmdBarTests {
             clipboardMonitor: clipboardMonitor
         )
 
-        // Root overview shows exactly the 20 root commands (alphabetical, Settings last)
+        // Root overview shows exactly the 21 root commands (alphabetical, Settings last)
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 20)
+        #expect(vm.results.count == 21)
         #expect(vm.results.map(\.title) == [
             "AI",
             "Apps",
@@ -580,6 +580,7 @@ struct CmdBarTests {
             "Stocks",
             "System",
             "Timer",
+            "Transform",
             "Translator",
             "Windows",
             "Settings",
@@ -600,10 +601,149 @@ struct CmdBarTests {
         #expect(vm.results.count == 1)
         #expect(vm.results[0].category == .clipboard)
 
-        // Exiting returns to the 20 root commands
+        // Exiting returns to the 21 root commands
         vm.exitToRoot()
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 20)
+        #expect(vm.results.count == 21)
+    }
+
+    // MARK: - Transform
+
+    @Test func transformBase64URLEncodeDecodeAndHashes() {
+        #expect(Transform.run(.base64, input: "", direction: .encode) == .empty)
+        #expect(Transform.run(.md5, input: "") == .empty)
+        #expect(Transform.run(.sha256, input: "") == .empty)
+
+        // Base64 encode & decode (standard, URL-safe, unpadded, multiline)
+        let b64Enc = Transform.run(.base64, input: "Hello, CmdBar!", direction: .encode)
+        #expect(b64Enc.output == "SGVsbG8sIENtZEJhciE=")
+        #expect(b64Enc.errorMessage == nil)
+
+        let b64Dec = Transform.run(.base64, input: "SGVsbG8s\nIENtZEJhciE", direction: .decode)
+        #expect(b64Dec.output == "Hello, CmdBar!")
+        #expect(b64Dec.errorMessage == nil)
+
+        // Base64URL with `-` and `_` (encodes bytes for "?>?")
+        let b64UrlDec = Transform.run(.base64, input: "Pz4_", direction: .decode)
+        #expect(b64UrlDec.output == "?>?")
+
+        let b64Invalid = Transform.run(.base64, input: "not!valid!base64", direction: .decode)
+        #expect(b64Invalid.errorMessage == "Invalid Base64 string")
+
+        // Non-UTF-8 binary bytes (0xff, 0xfe)
+        let b64Binary = Transform.run(.base64, input: "//4=", direction: .decode)
+        #expect(b64Binary.errorMessage == "Decoded bytes are not valid UTF-8")
+
+        // URL encode & decode (RFC 3986 component encoding; `+` stays literal on decode)
+        let urlEnc = Transform.run(.url, input: "a b/c?d=1&e+f~_.-", direction: .encode)
+        #expect(urlEnc.output == "a%20b%2Fc%3Fd%3D1%26e%2Bf~_.-")
+
+        let urlDec = Transform.run(.url, input: "a%20b%2Fc%3Fd%3D1%26e+f", direction: .decode)
+        #expect(urlDec.output == "a b/c?d=1&e+f")
+
+        let urlInvalid = Transform.run(.url, input: "%ZZ", direction: .decode)
+        #expect(urlInvalid.errorMessage == "Invalid percent-encoded URL")
+
+        // MD5 & SHA-256 known digests
+        #expect(Transform.run(.md5, input: "hello").output == "5d41402abc4b2a76b9719d911017c592")
+        #expect(Transform.run(.sha256, input: "hello").output == "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824")
+    }
+
+    @Test func transformJWTDecodeParsesHeaderPayloadAndExpiry() {
+        // {"alg":"HS256","typ":"JWT"} . {"exp":1800000000,"sub":"1234"} . sig
+        let header = Data(#"{"alg":"HS256","typ":"JWT"}"#.utf8)
+            .base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+        let payload = Data(#"{"exp":1800000000,"sub":"1234"}"#.utf8)
+            .base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+        let token = "Bearer \(header).\(payload).signature"
+
+        let beforeExp = Date(timeIntervalSince1970: 1_799_996_400) // 1h before exp
+        let futureResult = Transform.run(.jwtDecode, input: token, now: beforeExp)
+        #expect(futureResult.errorMessage == nil)
+        #expect(futureResult.output.contains("\"alg\" : \"HS256\""))
+        #expect(futureResult.output.contains("\"sub\" : \"1234\""))
+        #expect(futureResult.metadataLine?.hasPrefix("Expires ") == true)
+        #expect(futureResult.metadataLine?.contains("(in 1h)") == true)
+
+        let afterExp = Date(timeIntervalSince1970: 1_800_003_600) // 1h after exp
+        let expiredResult = Transform.run(.jwtDecode, input: token, now: afterExp)
+        #expect(expiredResult.metadataLine?.hasPrefix("Expired ") == true)
+        #expect(expiredResult.metadataLine?.contains("(1h ago)") == true)
+
+        let malformed = Transform.run(.jwtDecode, input: "not-a-jwt")
+        #expect(malformed.errorMessage != nil)
+        #expect(malformed.output.isEmpty)
+    }
+
+    @Test @MainActor func transformViewModelNavigationTabCyclingAndSettingsRoundTrip() throws {
+        let suiteName = "cmdbar.test.transform.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        settings.transformAutoFillSelectedText = false
+        let apps = Apps(searchPaths: [])
+        let clipboardStore = ClipboardStore(databasePath: ":memory:", retentionDays: 30)
+        let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
+        let vm = LauncherViewModel(
+            settings: settings,
+            apps: apps,
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor
+        )
+
+        // Root search finds Transform subcommands
+        vm.query = "jwt"
+        #expect(vm.results.first?.title == "Transform: JWT Decode")
+
+        // Entering Transform shows all 5 subcommands
+        vm.enterRootCommand(.transform)
+        #expect(vm.results.map(\.title) == [
+            "Transform: Base64",
+            "Transform: URL",
+            "Transform: MD5",
+            "Transform: SHA-256",
+            "Transform: JWT Decode",
+        ])
+
+        // Base64 supports direction cycling with Tab and live updates
+        vm.enterTransformSubcommand(.base64)
+        #expect(vm.isSearchInputDisabled == true)
+        #expect(vm.activeTransformDirection == .encode)
+        #expect(vm.footerHints.contains(FooterShortcutHint(key: "⇥", label: "Mode")))
+
+        vm.transformInputText = "abc"
+        #expect(vm.transformResult.output == "YWJj")
+
+        vm.transformInputText = "YWJj"
+        vm.cycleTransformDirection(by: 1)
+        #expect(vm.activeTransformDirection == .decode)
+        #expect(vm.transformResult.output == "abc")
+
+        // SHA-256 does not show Mode hint
+        vm.navigateBack()
+        #expect(vm.activeTransformSubcommand == nil)
+        #expect(vm.activeRootCommand == .transform)
+        vm.enterTransformSubcommand(.sha256)
+        #expect(!vm.footerHints.contains(FooterShortcutHint(key: "⇥", label: "Mode")))
+        vm.transformInputText = "hello"
+        #expect(vm.transformResult.output == "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824")
+
+        // Settings export/import round-trip
+        let data = try settings.exportSettingsData()
+        let destSuite = "cmdbar.test.transform.import.\(UUID().uuidString)"
+        let destDefaults = UserDefaults(suiteName: destSuite)!
+        defer { destDefaults.removePersistentDomain(forName: destSuite) }
+        let destSettings = SettingsStore(defaults: destDefaults)
+        #expect(destSettings.transformAutoFillSelectedText == true)
+        try destSettings.importSettingsData(data)
+        #expect(destSettings.transformAutoFillSelectedText == false)
     }
 
     // MARK: - Apps Settings & Custom Search Paths

@@ -9,6 +9,7 @@ struct LauncherView: View {
     @FocusState private var isNewReminderTitleFocused: Bool
     @FocusState private var focusedScriptFormFieldID: String?
     @FocusState private var isTranslatorInputFocused: Bool
+    @FocusState private var isTransformInputFocused: Bool
     @State private var aiChatScrollPosition = ScrollPosition(edge: .bottom)
     @State private var aiChatScrollOffsetY: CGFloat = 0
     @State private var aiChatMaxScrollY: CGFloat = 0
@@ -35,6 +36,8 @@ struct LauncherView: View {
                 scriptFormView(form: form)
             } else if viewModel.activeRootCommand == .translator {
                 translatorView
+            } else if viewModel.activeTransformSubcommand != nil {
+                transformView
             } else if viewModel.activeRootCommand == .dictation {
                 dictationView
             } else if viewModel.isShowingAIChat {
@@ -267,6 +270,30 @@ struct LauncherView: View {
                     }
                 } label: {
                     Text(viewModel.activeRemindersFilter.title)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.primary)
+                }
+                .menuStyle(.borderlessButton)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Color.primary.opacity(0.08), in: Capsule())
+                .fixedSize()
+            } else if let transformSub = viewModel.activeTransformSubcommand,
+                      transformSub.supportsDirection {
+                Menu {
+                    ForEach(TransformDirection.allCases) { direction in
+                        Button {
+                            viewModel.activeTransformDirection = direction
+                        } label: {
+                            if viewModel.activeTransformDirection == direction {
+                                Label(direction.title, systemImage: "checkmark")
+                            } else {
+                                Text(direction.title)
+                            }
+                        }
+                    }
+                } label: {
+                    Text(viewModel.activeTransformDirection.title)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(.primary)
                 }
@@ -1458,6 +1485,82 @@ struct LauncherView: View {
         .onAppear {
             DispatchQueue.main.async {
                 isTranslatorInputFocused = true
+            }
+        }
+    }
+
+    private var transformView: some View {
+        HStack(spacing: 12) {
+            // Source input pane
+            TextEditor(text: $viewModel.transformInputText)
+                .font(.system(size: 13, design: .monospaced))
+                .scrollContentBackground(.hidden)
+                .focused($isTransformInputFocused)
+                .padding(10)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(.primary.opacity(0.04))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(.primary.opacity(0.10), lineWidth: 1)
+                )
+
+            // Transformed output pane
+            ZStack(alignment: .topLeading) {
+                if let error = viewModel.transformResult.errorMessage {
+                    VStack(spacing: 8) {
+                        Spacer()
+                        Text(error)
+                            .font(.system(size: 13))
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                        Spacer()
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if !viewModel.transformResult.output.isEmpty {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ScrollView {
+                            Text(viewModel.transformResult.output)
+                                .font(.system(size: 13, design: .monospaced))
+                                .foregroundStyle(.primary)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 12)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                        if let metadata = viewModel.transformResult.metadataLine {
+                            Divider()
+                                .opacity(0.35)
+                            Text(metadata)
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 7)
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(.primary.opacity(0.04))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(.primary.opacity(0.08), lineWidth: 1)
+            )
+        }
+        .padding(12)
+        .onAppear {
+            DispatchQueue.main.async {
+                isTransformInputFocused = true
             }
         }
     }

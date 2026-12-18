@@ -52,6 +52,7 @@
 | [**Stocks**](docs/commands/stocks.md)                               | Watchlist quotes, interactive chart ranges (`1D`–`ALL`), and live ticker search                                                                 |
 | [**System**](docs/commands/system.md)                               | macOS power, display, media, Finder, and Bluetooth actions plus CoreAudio input/output switchers                                                |
 | [**Timer**](docs/commands/timer.md)                                 | Countdown timers (`5m`, `1h 30m`, `5m Tea`) with menu bar display and notifications                                                             |
+| [**Transform**](docs/commands/transform.md)                         | Dual-pane Base64/URL encode & decode, MD5/SHA-256 hashes, and JWT decoder with `AXSelectedText` pre-fill                                        |
 | [**Translator**](docs/commands/translator.md)                       | On-device dual-pane translator powered by Apple Translation with smart bilingual flipping                                                       |
 | [**Windows**](docs/commands/windows.md)                             | Window snapping layouts (halves, quarters, thirds, center, maximize, multi-display) and open window switcher                                    |
 
