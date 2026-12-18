@@ -1055,6 +1055,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 self.viewModel.regenerateValue()
                 return nil
 
+            case kVK_ANSI_Y where mods == .command:
+                if self.viewModel.isPreviewVisible || self.viewModel.canShowPreview {
+                    self.viewModel.togglePreview()
+                    return nil
+                }
+                return event
+
             case kVK_ANSI_Comma where mods == .command:
                 self.hideLauncher()
                 self.openSettings()

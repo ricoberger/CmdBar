@@ -63,6 +63,8 @@ nonisolated struct CalendarEventItem: Identifiable, Hashable, Sendable {
     let calendarColor: CalendarRGBColor?
     let location: String?
     let meetingURL: URL?
+    let notes: String?
+    let attendees: [String]
 
     init(
         id: String,
@@ -75,7 +77,9 @@ nonisolated struct CalendarEventItem: Identifiable, Hashable, Sendable {
         calendarTitle: String,
         calendarColor: CalendarRGBColor? = nil,
         location: String?,
-        meetingURL: URL?
+        meetingURL: URL?,
+        notes: String? = nil,
+        attendees: [String] = []
     ) {
         self.id = id
         self.eventIdentifier = eventIdentifier
@@ -88,6 +92,8 @@ nonisolated struct CalendarEventItem: Identifiable, Hashable, Sendable {
         self.calendarColor = calendarColor
         self.location = location
         self.meetingURL = meetingURL
+        self.notes = notes
+        self.attendees = attendees
     }
 
     func daySectionTitle(relativeTo now: Date = Date(), calendar: Calendar = .current) -> String {
@@ -252,6 +258,18 @@ final class CalendarManager {
                 let calendarRGB: CalendarRGBColor? = event.calendar?.color?
                     .usingColorSpace(.sRGB)
                     .map { CalendarRGBColor(red: $0.redComponent, green: $0.greenComponent, blue: $0.blueComponent) }
+                let trimmedNotes = event.notes?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let attendeeNames: [String] = (event.attendees ?? []).compactMap { participant in
+                    if let name = participant.name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+                        return name
+                    }
+                    let urlString = participant.url.absoluteString
+                    if urlString.lowercased().hasPrefix("mailto:") {
+                        let email = String(urlString.dropFirst("mailto:".count)).trimmingCharacters(in: .whitespacesAndNewlines)
+                        return email.isEmpty ? nil : email
+                    }
+                    return nil
+                }
                 return CalendarEventItem(
                     id: uniqueID,
                     eventIdentifier: eventID,
@@ -267,7 +285,9 @@ final class CalendarManager {
                         eventURL: event.url,
                         location: event.location,
                         notes: event.notes
-                    )
+                    ),
+                    notes: trimmedNotes?.isEmpty == false ? trimmedNotes : nil,
+                    attendees: attendeeNames
                 )
             }
     }

@@ -4306,4 +4306,176 @@ struct CmdBarTests {
         try settingsB.importSettingsData(exportedData)
         #expect(settingsB.mcpServers == [existingServer])
     }
+
+    // MARK: - Split-Pane Preview
+
+    @Test func scriptResponseParsesOptionalMarkdownPreview() throws {
+        let json = """
+        {
+          "items": [
+            {
+              "id": "pr-1",
+              "title": "#1 Fix bug",
+              "subtitle": "repo",
+              "preview": "## Summary\\n\\n- Fixes crash\\n- Adds test"
+            },
+            {
+              "id": "pr-2",
+              "title": "#2 Blank preview",
+              "preview": "   \\n\\t  "
+            },
+            {
+              "id": "pr-3",
+              "title": "#3 No preview"
+            }
+          ]
+        }
+        """
+        let response = try Scripts.decodeResponse(from: Data(json.utf8))
+        #expect(response.items.count == 3)
+        #expect(response.items[0].preview == "## Summary\n\n- Fixes crash\n- Adds test")
+        #expect(response.items[1].preview == nil)
+        #expect(response.items[2].preview == nil)
+    }
+
+    @MainActor
+    @Test func filePreviewLoaderHandlesTextTruncationBinaryDirectoryAndMissing() async throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cmdbar-preview-tests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        // 1. UTF-8 text file
+        let textURL = tempDir.appendingPathComponent("notes.txt")
+        try "Hello\nWorld".write(to: textURL, atomically: true, encoding: .utf8)
+        let textPreview = await FilePreviewLoader.load(url: textURL)
+        if case .text(let content, let truncated) = textPreview.content {
+            #expect(content == "Hello\nWorld")
+            #expect(truncated == false)
+        } else {
+            Issue.record("Expected .text preview for notes.txt")
+        }
+
+        // 2. Truncated UTF-8 file with multi-byte characters at boundary
+        let bigURL = tempDir.appendingPathComponent("big.log")
+        let bigText = String(repeating: "a", count: FilePreviewLoader.maxTextPreviewBytes - 1) + "🚀tail"
+        try bigText.write(to: bigURL, atomically: true, encoding: .utf8)
+        let bigPreview = await FilePreviewLoader.load(url: bigURL)
+        if case .text(let content, let truncated) = bigPreview.content {
+            #expect(truncated == true)
+            #expect(content.utf8.count <= FilePreviewLoader.maxTextPreviewBytes)
+        } else {
+            Issue.record("Expected truncated .text preview for big.log")
+        }
+
+        // 3. Binary file with NUL bytes rejected by readUTF8Preview
+        let binURL = tempDir.appendingPathComponent("blob.bin")
+        try Data([0x89, 0x50, 0x00, 0x4E, 0x47]).write(to: binURL)
+        #expect(FilePreviewLoader.readUTF8Preview(at: binURL) == nil)
+
+        // 4. Directory listing
+        let subDir = tempDir.appendingPathComponent("alpha-dir", isDirectory: true)
+        try FileManager.default.createDirectory(at: subDir, withIntermediateDirectories: true)
+        let dirPreview = await FilePreviewLoader.load(url: tempDir)
+        if case .directory(let items, let totalCount) = dirPreview.content {
+            #expect(totalCount == 4)
+            #expect(items.first?.name == "alpha-dir")
+            #expect(items.first?.isDirectory == true)
+        } else {
+            Issue.record("Expected .directory preview for tempDir")
+        }
+
+        // 5. Missing file
+        let missingURL = tempDir.appendingPathComponent("does-not-exist.txt")
+        let missingPreview = await FilePreviewLoader.load(url: missingURL)
+        if case .unavailable = missingPreview.content {
+            // expected
+        } else {
+            Issue.record("Expected .unavailable preview for missing file")
+        }
+    }
+
+    @MainActor
+    @Test func searchResultSupportsPreviewAndViewModelToggle() throws {
+        let suite = "cmdbar.tests.preview.vm.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let settings = SettingsStore(defaults: defaults)
+        let clipStore = ClipboardStore(databasePath: ":memory:")
+        clipStore.addText("Line 1\nLine 2\nLine 3", sourceApp: "Notes")
+        let clipMonitor = ClipboardMonitor(store: clipStore, settings: settings)
+        let vm = LauncherViewModel(
+            settings: settings,
+            apps: Apps(searchPaths: []),
+            clipboardStore: clipStore,
+            clipboardMonitor: clipMonitor
+        )
+
+        // Root overview items do not support preview
+        #expect(vm.canShowPreview == false)
+        vm.togglePreview()
+        #expect(vm.isPreviewVisible == false)
+
+        // Clipboard supports preview; toggle on/off and navigateBack directly resets it
+        vm.enterRootCommand(.clipboard)
+        #expect(vm.canShowPreview == true)
+        vm.togglePreview()
+        #expect(vm.isShowingSplitPreview == true)
+
+        vm.togglePreview()
+        #expect(vm.isShowingSplitPreview == false)
+
+        vm.togglePreview()
+        #expect(vm.isShowingSplitPreview == true)
+        vm.navigateBack()
+        #expect(vm.activeRootCommand == nil)
+        #expect(vm.isPreviewVisible == false)
+
+        // ScriptItem supportsPreview only when preview is non-nil
+        let withPreview = SearchResult(
+            id: "s1",
+            title: "With",
+            subtitle: "",
+            category: .script,
+            symbolName: "terminal",
+            appIcon: nil,
+            kind: .scriptItem(ScriptItem(
+                id: "s1",
+                title: "With",
+                subtitle: "",
+                icon: nil,
+                iconColor: nil,
+                badge: nil,
+                keywords: [],
+                preview: "# Hello",
+                action: nil,
+                secondaryAction: nil
+            )),
+            score: 1
+        )
+        let withoutPreview = SearchResult(
+            id: "s2",
+            title: "Without",
+            subtitle: "",
+            category: .script,
+            symbolName: "terminal",
+            appIcon: nil,
+            kind: .scriptItem(ScriptItem(
+                id: "s2",
+                title: "Without",
+                subtitle: "",
+                icon: nil,
+                iconColor: nil,
+                badge: nil,
+                keywords: [],
+                preview: nil,
+                action: nil,
+                secondaryAction: nil
+            )),
+            score: 1
+        )
+        #expect(withPreview.supportsPreview == true)
+        #expect(withoutPreview.supportsPreview == false)
+    }
 }

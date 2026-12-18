@@ -89,13 +89,28 @@ final class LauncherViewModel {
     private var enteredQuicklinkFromRootSearch: Bool = false
     private var enteredUninstallFromRootSearch: Bool = false
 
-    private(set) var results: [SearchResult] = []
+    private(set) var results: [SearchResult] = [] {
+        didSet {
+            refreshActiveFilePreviewIfNeeded()
+        }
+    }
     private(set) var activeGeneratorPreview: GeneratorPreview?
     private(set) var emptyStateMessage: String?
     private(set) var emptyStateActionTitle: String?
     private var emptyStateAction: (() -> Void)?
-    var selectedIndex: Int = 0
+    var selectedIndex: Int = 0 {
+        didSet {
+            if selectedIndex != oldValue {
+                refreshActiveFilePreviewIfNeeded()
+            }
+        }
+    }
     var statusMessage: String?
+    private(set) var isPreviewVisible: Bool = false
+    private(set) var activeFilePreview: FilePreviewData?
+    private(set) var isLoadingFilePreview: Bool = false
+    private var filePreviewTask: Task<Void, Never>?
+    private var activeFilePreviewTargetURL: URL?
 
     let settings: SettingsStore
     let apps: Apps
@@ -807,6 +822,7 @@ final class LauncherViewModel {
         capturedQuickActionText: String? = nil
     ) {
         cancelActiveScriptRun()
+        closePreview()
         clearUninstallState()
         clearTransformState()
         clearStocksState()
@@ -942,6 +958,7 @@ final class LauncherViewModel {
         guard settings.isCommandEnabled(command) else { return }
 
         cancelActiveScriptRun()
+        closePreview()
         clearUninstallState()
         clearTransformState()
         clearStocksState()
@@ -1257,6 +1274,7 @@ final class LauncherViewModel {
 
     func beginScriptForm() {
         guard activeScriptSource != nil, let form = scriptForm, !isShowingScriptForm else { return }
+        closePreview()
         scriptFormSubmitTask?.cancel()
         scriptFormSubmitTask = nil
         isSubmittingScriptForm = false
@@ -1600,6 +1618,7 @@ final class LauncherViewModel {
 
     func beginCreateCalendarEvent() {
         guard activeRootCommand == .calendar else { return }
+        closePreview()
         if calendarManager.accessState != .authorized {
             loadCalendarData()
             rebuildResults()
@@ -1785,6 +1804,7 @@ final class LauncherViewModel {
 
     func beginCreateReminder() {
         guard activeRootCommand == .reminders else { return }
+        closePreview()
         if remindersManager.accessState != .authorized {
             loadRemindersData()
             rebuildResults()
@@ -1837,6 +1857,7 @@ final class LauncherViewModel {
     }
 
     func navigateBack() {
+        closePreview()
         statusMessage = nil
         emptyStateMessage = nil
         emptyStateActionTitle = nil
@@ -2160,6 +2181,99 @@ final class LauncherViewModel {
 
     var isEmojiGridActive: Bool {
         activeRootCommand == .emoji
+    }
+
+    var canShowPreview: Bool {
+        guard !isEmojiGridActive,
+              uninstallingApp == nil,
+              !isCreatingCalendarEvent,
+              !isCreatingNote,
+              !isCreatingReminder,
+              !isShowingScriptForm,
+              !isShowingAIChat,
+              !isShowingAIQuickAction,
+              !isShowingStockDetail,
+              activeGeneratorPreview == nil,
+              activeRootCommand != .translator,
+              activeRootCommand != .dictation,
+              activeTransformSubcommand == nil
+        else { return false }
+        return selectedResult?.supportsPreview == true
+    }
+
+    var isShowingSplitPreview: Bool {
+        isPreviewVisible && canShowPreview
+    }
+
+    func togglePreview() {
+        if isPreviewVisible {
+            closePreview()
+        } else if canShowPreview {
+            isPreviewVisible = true
+            refreshActiveFilePreviewIfNeeded()
+        }
+    }
+
+    func closePreview() {
+        isPreviewVisible = false
+        filePreviewTask?.cancel()
+        filePreviewTask = nil
+        activeFilePreview = nil
+        activeFilePreviewTargetURL = nil
+        isLoadingFilePreview = false
+    }
+
+    private func refreshActiveFilePreviewIfNeeded() {
+        guard isShowingSplitPreview, let selected = selectedResult else {
+            filePreviewTask?.cancel()
+            filePreviewTask = nil
+            activeFilePreview = nil
+            activeFilePreviewTargetURL = nil
+            isLoadingFilePreview = false
+            return
+        }
+
+        let target: (url: URL, displayPath: String?)? = {
+            switch selected.kind {
+            case .file(let entry):
+                return (entry.url, entry.displayPath)
+            case .clipboard(let entry) where entry.kind == .files && entry.filePaths.count == 1:
+                guard let path = entry.filePaths.first else { return nil }
+                return (URL(fileURLWithPath: path), nil)
+            default:
+                return nil
+            }
+        }()
+
+        guard let target else {
+            filePreviewTask?.cancel()
+            filePreviewTask = nil
+            activeFilePreview = nil
+            activeFilePreviewTargetURL = nil
+            isLoadingFilePreview = false
+            return
+        }
+
+        if activeFilePreviewTargetURL == target.url && (activeFilePreview != nil || isLoadingFilePreview) {
+            return
+        }
+
+        filePreviewTask?.cancel()
+        activeFilePreviewTargetURL = target.url
+        activeFilePreview = nil
+        isLoadingFilePreview = true
+
+        let url = target.url
+        let displayPath = target.displayPath
+        filePreviewTask = Task { [weak self] in
+            let loaded = await FilePreviewLoader.load(url: url, displayPath: displayPath)
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                guard let self, self.activeFilePreviewTargetURL == url else { return }
+                self.activeFilePreview = loaded
+                self.isLoadingFilePreview = false
+            }
+        }
     }
 
     func moveSelection(delta: Int) {
