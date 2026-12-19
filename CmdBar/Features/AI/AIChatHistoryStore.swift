@@ -69,9 +69,23 @@ final class AIChatHistoryStore {
             seq INTEGER NOT NULL,
             FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE CASCADE
         );
+        CREATE TABLE IF NOT EXISTS message_attachments (
+            id TEXT PRIMARY KEY,
+            message_id TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            filename TEXT NOT NULL,
+            mime_type TEXT NOT NULL,
+            byte_count INTEGER NOT NULL,
+            extracted_text TEXT,
+            image_data BLOB,
+            was_truncated INTEGER NOT NULL DEFAULT 0,
+            seq INTEGER NOT NULL,
+            FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE CASCADE
+        );
         CREATE INDEX IF NOT EXISTS idx_conversations_updated_at ON conversations(updated_at DESC);
         CREATE INDEX IF NOT EXISTS idx_messages_conversation_seq ON messages(conversation_id, seq ASC);
         CREATE INDEX IF NOT EXISTS idx_message_tools_message_seq ON message_tools(message_id, seq ASC);
+        CREATE INDEX IF NOT EXISTS idx_message_attachments_message_seq ON message_attachments(message_id, seq ASC);
         """
         sqlite3_exec(db, sql, nil, nil, nil)
     }
@@ -128,9 +142,15 @@ final class AIChatHistoryStore {
         INSERT INTO message_tools (id, message_id, server_name, tool_name, summary, status, seq)
         VALUES (?, ?, ?, ?, ?, ?, ?);
         """
+        let insertAttachmentSQL = """
+        INSERT INTO message_attachments (id, message_id, kind, filename, mime_type, byte_count, extracted_text, image_data, was_truncated, seq)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+        """
         var msgStmt: OpaquePointer?
         var toolStmt: OpaquePointer?
+        var attachStmt: OpaquePointer?
         let hasToolStmt = sqlite3_prepare_v2(db, insertToolSQL, -1, &toolStmt, nil) == SQLITE_OK
+        let hasAttachStmt = sqlite3_prepare_v2(db, insertAttachmentSQL, -1, &attachStmt, nil) == SQLITE_OK
         if sqlite3_prepare_v2(db, insertMsgSQL, -1, &msgStmt, nil) == SQLITE_OK {
             for (index, msg) in messages.enumerated() {
                 sqlite3_reset(msgStmt)
@@ -158,11 +178,48 @@ final class AIChatHistoryStore {
                         sqlite3_step(toolStmt)
                     }
                 }
+
+                if hasAttachStmt, !msg.attachments.isEmpty {
+                    for (attIdx, att) in msg.attachments.enumerated() {
+                        sqlite3_reset(attachStmt)
+                        sqlite3_clear_bindings(attachStmt)
+                        sqlite3_bind_text(attachStmt, 1, att.id.uuidString, -1, SQLITE_TRANSIENT_AI)
+                        sqlite3_bind_text(attachStmt, 2, msg.id.uuidString, -1, SQLITE_TRANSIENT_AI)
+                        sqlite3_bind_text(attachStmt, 3, att.kind.rawValue, -1, SQLITE_TRANSIENT_AI)
+                        sqlite3_bind_text(attachStmt, 4, att.filename, -1, SQLITE_TRANSIENT_AI)
+                        sqlite3_bind_text(attachStmt, 5, att.mimeType, -1, SQLITE_TRANSIENT_AI)
+                        sqlite3_bind_int64(attachStmt, 6, Int64(att.byteCount))
+                        if let extractedText = att.extractedText {
+                            sqlite3_bind_text(attachStmt, 7, extractedText, -1, SQLITE_TRANSIENT_AI)
+                        } else {
+                            sqlite3_bind_null(attachStmt, 7)
+                        }
+                        if let imageData = att.imageData, !imageData.isEmpty {
+                            _ = imageData.withUnsafeBytes { rawBuffer in
+                                sqlite3_bind_blob(
+                                    attachStmt,
+                                    8,
+                                    rawBuffer.baseAddress,
+                                    Int32(imageData.count),
+                                    SQLITE_TRANSIENT_AI
+                                )
+                            }
+                        } else {
+                            sqlite3_bind_null(attachStmt, 8)
+                        }
+                        sqlite3_bind_int(attachStmt, 9, att.wasTruncated ? 1 : 0)
+                        sqlite3_bind_int(attachStmt, 10, Int32(attIdx))
+                        sqlite3_step(attachStmt)
+                    }
+                }
             }
             sqlite3_finalize(msgStmt)
         }
         if hasToolStmt {
             sqlite3_finalize(toolStmt)
+        }
+        if hasAttachStmt {
+            sqlite3_finalize(attachStmt)
         }
 
         sqlite3_exec(db, "COMMIT;", nil, nil, nil)
@@ -300,6 +357,53 @@ final class AIChatHistoryStore {
             sqlite3_finalize(toolsStmt)
         }
 
+        var attachmentsByMessageID: [UUID: [AIChatAttachment]] = [:]
+        let attachSQL = """
+        SELECT ma.id, ma.message_id, ma.kind, ma.filename, ma.mime_type, ma.byte_count,
+               ma.extracted_text, ma.image_data, ma.was_truncated
+        FROM message_attachments ma
+        JOIN messages m ON m.id = ma.message_id
+        WHERE m.conversation_id = ?
+        ORDER BY ma.seq ASC;
+        """
+        var attachStmt: OpaquePointer?
+        if sqlite3_prepare_v2(db, attachSQL, -1, &attachStmt, nil) == SQLITE_OK {
+            sqlite3_bind_text(attachStmt, 1, conversationID.uuidString, -1, SQLITE_TRANSIENT_AI)
+            while sqlite3_step(attachStmt) == SQLITE_ROW {
+                guard let idCStr = sqlite3_column_text(attachStmt, 0),
+                      let id = UUID(uuidString: String(cString: idCStr)),
+                      let msgIDCStr = sqlite3_column_text(attachStmt, 1),
+                      let msgID = UUID(uuidString: String(cString: msgIDCStr)),
+                      let kindCStr = sqlite3_column_text(attachStmt, 2),
+                      let kind = AIChatAttachment.Kind(rawValue: String(cString: kindCStr)),
+                      let filenameCStr = sqlite3_column_text(attachStmt, 3),
+                      let mimeCStr = sqlite3_column_text(attachStmt, 4)
+                else { continue }
+
+                let byteCount = Int(sqlite3_column_int64(attachStmt, 5))
+                let extractedText = sqlite3_column_text(attachStmt, 6).map { String(cString: $0) }
+                let imageData: Data? = {
+                    let blobLen = Int(sqlite3_column_bytes(attachStmt, 7))
+                    guard blobLen > 0, let blobPtr = sqlite3_column_blob(attachStmt, 7) else { return nil }
+                    return Data(bytes: blobPtr, count: blobLen)
+                }()
+                let wasTruncated = sqlite3_column_int(attachStmt, 8) != 0
+
+                let attachment = AIChatAttachment(
+                    id: id,
+                    kind: kind,
+                    filename: String(cString: filenameCStr),
+                    mimeType: String(cString: mimeCStr),
+                    byteCount: byteCount,
+                    extractedText: extractedText,
+                    imageData: imageData,
+                    wasTruncated: wasTruncated
+                )
+                attachmentsByMessageID[msgID, default: []].append(attachment)
+            }
+            sqlite3_finalize(attachStmt)
+        }
+
         let sql = """
         SELECT id, role, content, is_error, created_at
         FROM messages
@@ -331,7 +435,8 @@ final class AIChatHistoryStore {
                 content: content,
                 createdAt: createdAt,
                 isError: isError,
-                toolUses: toolsByMessageID[id] ?? []
+                toolUses: toolsByMessageID[id] ?? [],
+                attachments: attachmentsByMessageID[id] ?? []
             ))
         }
         return messages
@@ -363,6 +468,7 @@ final class AIChatHistoryStore {
     func clearAll() {
         guard let db else { return }
         sqlite3_exec(db, "DELETE FROM conversations;", nil, nil, nil)
+        sqlite3_exec(db, "VACUUM;", nil, nil, nil)
     }
 
     func conversationCount() -> Int {
@@ -377,6 +483,14 @@ final class AIChatHistoryStore {
         guard let db else { return 0 }
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, "SELECT COUNT(*) FROM message_tools;", -1, &stmt, nil) == SQLITE_OK else { return 0 }
+        defer { sqlite3_finalize(stmt) }
+        return sqlite3_step(stmt) == SQLITE_ROW ? Int(sqlite3_column_int(stmt, 0)) : 0
+    }
+
+    func attachmentRowCount() -> Int {
+        guard let db else { return 0 }
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "SELECT COUNT(*) FROM message_attachments;", -1, &stmt, nil) == SQLITE_OK else { return 0 }
         defer { sqlite3_finalize(stmt) }
         return sqlite3_step(stmt) == SQLITE_ROW ? Int(sqlite3_column_int(stmt, 0)) : 0
     }

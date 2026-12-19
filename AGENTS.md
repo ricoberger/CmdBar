@@ -31,14 +31,20 @@ Core features:
   (`com.ricoberger.CmdBar.ai-api-keys`). Includes **AI: New Chat**, **AI:
   History**, built-in & custom **Quick Actions** (**Fix Grammar**, **Rewrite**,
   **Summarize** with optional `AXSelectedText` pre-fill and per-action hotkeys),
-  optional root-search **Ask AI** fallback, and a zero-dependency **Model
-  Context Protocol (MCP)** client (`MCPModels.swift`, `MCPTransport.swift`,
-  `MCPClient.swift`) offering enabled local `stdio` and remote Streamable HTTP
-  MCP servers to HTTP chat turns (bounded 10-round in-turn tool-calling loop,
-  Gemini `extra_content` thought signature preservation, 10-minute idle `stdio`
-  shutdown, 32 KB UTF-8-safe output truncation, Keychain secret storage under
-  `com.ricoberger.CmdBar.mcp-secrets` excluded from `SettingsSnapshot`, and
-  compact non-interactive tool rows persisted in `message_tools`).
+  optional root-search **Ask AI** fallback, **AI Chat file & image attachments**
+  (`AIAttachmentProcessor.swift`, supporting up to 5 attachments per message via
+  `⌘O` file picker, `⌘V` paste of Finder files/screenshots, and drag & drop:
+  local text/code/RTF/PDF extraction via `PDFKit` and auto-downscaled base64
+  images for HTTP models, persisted in `message_attachments` in
+  `ai-chats.sqlite`, with Apple Intelligence image guard), and a zero-dependency
+  **Model Context Protocol (MCP)** client (`MCPModels.swift`,
+  `MCPTransport.swift`, `MCPClient.swift`) offering enabled local `stdio` and
+  remote Streamable HTTP MCP servers to HTTP chat turns (bounded 10-round
+  in-turn tool-calling loop, Gemini `extra_content` thought signature
+  preservation, 10-minute idle `stdio` shutdown, 32 KB UTF-8-safe output
+  truncation, Keychain secret storage under `com.ricoberger.CmdBar.mcp-secrets`
+  excluded from `SettingsSnapshot`, and compact non-interactive tool rows
+  persisted in `message_tools`).
 - **Apps**: Scans configurable application directories (defaulting to
   `/Applications`, `/System/Applications`, `/System/Applications/Utilities`,
   `/System/Library/CoreServices/Applications`, and `~/Applications`), with
@@ -204,7 +210,8 @@ CmdBar/
 │   └── UpdateCheckService.swift    # GitHub release update checker
 ├── Features/
 │   ├── AI/
-│   │   ├── AIChatHistoryStore.swift    # SQLite chat & message_tools persistence (ai-chats.sqlite)
+│   │   ├── AIAttachmentProcessor.swift # Local text/RTF/PDFKit extraction, image downscaling & pasteboard loading
+│   │   ├── AIChatHistoryStore.swift    # SQLite chat, message_tools & message_attachments persistence (ai-chats.sqlite)
 │   │   ├── AIKeychain.swift            # macOS Keychain storage for HTTP API keys
 │   │   ├── AIManager.swift             # Chat, Quick Actions, model selection & MCP orchestration
 │   │   ├── AIModels.swift              # Provider, connection, message, quick action & URL policy models

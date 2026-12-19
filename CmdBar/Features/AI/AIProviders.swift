@@ -80,6 +80,13 @@ nonisolated struct AppleIntelligenceProvider: AIProvider {
                     return
                 }
 
+                if latestUser.attachments.contains(where: { $0.kind == .image }) {
+                    continuation.finish(throwing: AIProviderError.unsupportedAttachment(
+                        "Apple Intelligence does not support image attachments. Remove the image or switch to an API model."
+                    ))
+                    return
+                }
+
                 let guardrails: SystemLanguageModel.Guardrails = permissiveGuardrails
                     ? .permissiveContentTransformations
                     : .default
@@ -126,16 +133,51 @@ nonisolated struct AppleIntelligenceProvider: AIProvider {
 
     static func composePrompt(from bounded: [AIChatMessage], latestUser: AIChatMessage) -> String {
         let prior = bounded.dropLast()
-        guard !prior.isEmpty else { return latestUser.content }
+        let latestBody = formatMessageForAppleIntelligence(
+            latestUser,
+            attachmentCharLimit: AIContextBudget.maxAppleIntelligenceAttachmentTextCharacters
+        )
+        guard !prior.isEmpty else { return latestBody }
 
         var lines: [String] = ["Previous conversation:"]
         for msg in prior {
             let speaker = msg.role == .user ? "User" : "Assistant"
-            lines.append("\(speaker): \(msg.content)")
+            let body = formatMessageForAppleIntelligence(
+                msg,
+                attachmentCharLimit: AIContextBudget.maxAppleIntelligenceAttachmentTextCharacters / 2
+            )
+            lines.append("\(speaker): \(body)")
         }
         lines.append("")
-        lines.append("User: \(latestUser.content)")
+        lines.append("User: \(latestBody)")
         return lines.joined(separator: "\n")
+    }
+
+    private static func formatMessageForAppleIntelligence(
+        _ message: AIChatMessage,
+        attachmentCharLimit: Int
+    ) -> String {
+        let trimmed = message.content.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !message.attachments.isEmpty else { return message.content }
+
+        let budgeted = AIAttachmentProcessor.applyTotalTextBudget(
+            to: message.attachments,
+            maxTotalCharacters: attachmentCharLimit
+        )
+        var parts: [String] = []
+        for attachment in budgeted {
+            if let block = attachment.formattedTextBlock() {
+                parts.append(block)
+            } else if attachment.kind == .image {
+                parts.append("[Image attachment: \(attachment.filename)]")
+            }
+        }
+        if !trimmed.isEmpty {
+            parts.append(trimmed)
+        } else if !parts.isEmpty {
+            parts.append("Analyze the attached file(s).")
+        }
+        return parts.joined(separator: "\n\n")
     }
 
     private static func friendlyErrorMessage(for error: Error) -> String {
@@ -197,15 +239,26 @@ nonisolated enum AISSEParser {
     }
 
     static func extractErrorMessage(from bodyData: Data, redactKey: String?) -> String? {
-        var message: String?
-        if let json = try? JSONSerialization.jsonObject(with: bodyData) as? [String: Any] {
-            if let errorObj = json["error"] as? [String: Any],
+        func extractMessage(from dict: [String: Any]) -> String? {
+            if let errorObj = dict["error"] as? [String: Any],
                let msg = errorObj["message"] as? String {
-                message = msg
-            } else if let errorStr = json["error"] as? String {
-                message = errorStr
-            } else if let msg = json["message"] as? String {
-                message = msg
+                return msg
+            }
+            if let errorStr = dict["error"] as? String {
+                return errorStr
+            }
+            if let msg = dict["message"] as? String {
+                return msg
+            }
+            return nil
+        }
+
+        var message: String?
+        if let parsed = try? JSONSerialization.jsonObject(with: bodyData) {
+            if let dict = parsed as? [String: Any] {
+                message = extractMessage(from: dict)
+            } else if let array = parsed as? [[String: Any]] {
+                message = array.compactMap(extractMessage(from:)).first
             }
         }
         if message == nil, let raw = String(data: bodyData, encoding: .utf8) {
@@ -667,15 +720,90 @@ nonisolated struct HTTPAIProvider: AIProvider {
                 apiMessages.append(["role": "system", "content": trimmedSystem])
             }
             for msg in bounded {
-                apiMessages.append(["role": msg.role.rawValue, "content": msg.content])
+                apiMessages.append(Self.buildOpenAIMessagePayload(for: msg))
             }
             return apiMessages
 
         case .anthropicMessages:
             return bounded
                 .filter { $0.role != .system }
-                .map { ["role": $0.role.rawValue, "content": $0.content] }
+                .map { Self.buildAnthropicMessagePayload(for: $0) }
         }
+    }
+
+    static func buildOpenAIMessagePayload(for msg: AIChatMessage) -> [String: Any] {
+        guard !msg.attachments.isEmpty else {
+            return ["role": msg.role.rawValue, "content": msg.content]
+        }
+
+        let textBody = composeHTTPTextBody(for: msg)
+        let images = msg.attachments.filter { $0.kind == .image && $0.base64DataURL != nil }
+        guard !images.isEmpty else {
+            return ["role": msg.role.rawValue, "content": textBody]
+        }
+
+        var parts: [[String: Any]] = []
+        if !textBody.isEmpty {
+            parts.append(["type": "text", "text": textBody])
+        }
+        for image in images {
+            if let dataURL = image.base64DataURL {
+                parts.append([
+                    "type": "image_url",
+                    "image_url": ["url": dataURL],
+                ])
+            }
+        }
+        return ["role": msg.role.rawValue, "content": parts]
+    }
+
+    static func buildAnthropicMessagePayload(for msg: AIChatMessage) -> [String: Any] {
+        guard !msg.attachments.isEmpty else {
+            return ["role": msg.role.rawValue, "content": msg.content]
+        }
+
+        let textBody = composeHTTPTextBody(for: msg)
+        let images = msg.attachments.filter { $0.kind == .image && ($0.imageData?.isEmpty == false) }
+        guard !images.isEmpty else {
+            return ["role": msg.role.rawValue, "content": textBody]
+        }
+
+        var blocks: [[String: Any]] = []
+        for image in images {
+            if let data = image.imageData, !data.isEmpty {
+                blocks.append([
+                    "type": "image",
+                    "source": [
+                        "type": "base64",
+                        "media_type": image.mimeType,
+                        "data": data.base64EncodedString(),
+                    ],
+                ])
+            }
+        }
+        if !textBody.isEmpty {
+            blocks.append(["type": "text", "text": textBody])
+        }
+        return ["role": msg.role.rawValue, "content": blocks]
+    }
+
+    private static func composeHTTPTextBody(for msg: AIChatMessage) -> String {
+        let trimmed = msg.content.trimmingCharacters(in: .whitespacesAndNewlines)
+        var parts: [String] = []
+        for attachment in msg.attachments {
+            if let block = attachment.formattedTextBlock() {
+                parts.append(block)
+            }
+        }
+        if !trimmed.isEmpty {
+            parts.append(trimmed)
+        } else if parts.isEmpty {
+            let hasImages = msg.attachments.contains { $0.kind == .image }
+            parts.append(hasImages ? "Analyze the attached image(s)." : "Analyze the attached file(s).")
+        } else {
+            parts.append("Analyze the attached file(s).")
+        }
+        return parts.joined(separator: "\n\n")
     }
 
     private func buildStreamRequest(apiMessages: [[String: Any]], systemPrompt: String?) throws -> URLRequest {

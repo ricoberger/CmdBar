@@ -125,6 +125,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             self?.hideLauncher()
             self?.openSettings(section: .dictation)
         }
+        viewModel.onPickAIChatAttachments = { [weak self] in
+            self?.presentAIChatAttachmentPicker()
+        }
 
         UNUserNotificationCenter.current().delegate = self
 
@@ -657,6 +660,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         installKeyMonitor()
     }
 
+    private func presentAIChatAttachmentPicker() {
+        guard let panel, viewModel.isShowingAIChat else { return }
+        let openPanel = NSOpenPanel()
+        openPanel.title = "Attach Files"
+        openPanel.prompt = "Attach"
+        openPanel.canChooseFiles = true
+        openPanel.canChooseDirectories = false
+        openPanel.allowsMultipleSelection = true
+        openPanel.level = .floating
+
+        panel.suppressDismissOnResignKey = true
+        NSApp.activate(ignoringOtherApps: true)
+        openPanel.begin { [weak self, weak panel] response in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                panel?.suppressDismissOnResignKey = false
+                if response == .OK, !openPanel.urls.isEmpty {
+                    self.viewModel.stageAIChatFiles(urls: openPanel.urls)
+                }
+                if let panel, panel.isVisible {
+                    panel.makeKeyAndOrderFront(nil)
+                }
+            }
+        }
+    }
+
     private func hideLauncher(restorePreviousApp: Bool = false) {
         removeKeyMonitor()
         viewModel.cancelActiveScriptRun()
@@ -722,6 +751,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 case kVK_Tab where mods.isEmpty || mods == .shift:
                     self.viewModel.cycleAIChatModel(by: mods == .shift ? -1 : 1)
                     return nil
+                case kVK_ANSI_O where mods == .command:
+                    self.viewModel.pickAIChatAttachments()
+                    return nil
+                case kVK_ANSI_V where mods == .command:
+                    if self.viewModel.pasteAIChatAttachments() {
+                        return nil
+                    }
+                    return event
                 case kVK_ANSI_Comma where mods == .command:
                     self.hideLauncher()
                     self.openSettings(section: .ai)

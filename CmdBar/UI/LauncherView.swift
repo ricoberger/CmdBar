@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct LauncherView: View {
     @Bindable var viewModel: LauncherViewModel
@@ -16,6 +17,7 @@ struct LauncherView: View {
     @State private var aiQuickActionScrollPosition = ScrollPosition(edge: .top)
     @State private var aiQuickActionScrollOffsetY: CGFloat = 0
     @State private var aiQuickActionMaxScrollY: CGFloat = 0
+    @State private var isAIChatDropTargeted: Bool = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -81,8 +83,17 @@ struct LauncherView: View {
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(.primary.opacity(0.14), lineWidth: 1)
+                .strokeBorder(
+                    (viewModel.isShowingAIChat && isAIChatDropTargeted)
+                        ? Color.accentColor.opacity(0.75)
+                        : Color.primary.opacity(0.14),
+                    lineWidth: (viewModel.isShowingAIChat && isAIChatDropTargeted) ? 2 : 1
+                )
         )
+        .onDrop(of: [.fileURL, .image], isTargeted: $isAIChatDropTargeted) { providers in
+            guard viewModel.isShowingAIChat else { return false }
+            return handleAIChatDrop(providers: providers)
+        }
         .onAppear {
             isSearchFocused = true
         }
@@ -2244,76 +2255,209 @@ private struct StockChartView: View {
 
 private extension LauncherView {
     var aiChatView: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                if viewModel.aiManager.messages.isEmpty {
-                    VStack(spacing: 10) {
-                        Spacer(minLength: 80)
-                        Image(systemName: "sparkles")
-                            .font(.system(size: 28, weight: .light))
-                            .foregroundStyle(.secondary)
-                        Text("Ask anything")
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(.primary)
-                        Text(viewModel.aiManager.label(for: viewModel.aiManager.selectedModel))
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding()
-                } else {
-                    LazyVStack(alignment: .leading, spacing: 12) {
-                        ForEach(viewModel.aiManager.messages) { message in
-                            aiMessageRow(message)
-                                .id(message.id)
+        VStack(spacing: 0) {
+            if !viewModel.aiManager.stagedAttachments.isEmpty || viewModel.aiManager.effectiveAttachmentNotice != nil {
+                aiStagedAttachmentsBar
+                Divider()
+                    .opacity(0.35)
+            }
+
+            ScrollViewReader { proxy in
+                ScrollView {
+                    if viewModel.aiManager.messages.isEmpty {
+                        VStack(spacing: 10) {
+                            Spacer(minLength: 80)
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 28, weight: .light))
+                                .foregroundStyle(.secondary)
+                            Text("Ask anything")
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundStyle(.primary)
+                            Text(viewModel.aiManager.label(for: viewModel.aiManager.selectedModel))
+                                .font(.system(size: 12))
+                                .foregroundStyle(.secondary)
+                            Spacer()
                         }
-                        Color.clear
-                            .frame(height: 1)
-                            .id("ai-chat-bottom")
+                        .frame(maxWidth: .infinity)
+                        .padding()
+                    } else {
+                        LazyVStack(alignment: .leading, spacing: 12) {
+                            ForEach(viewModel.aiManager.messages) { message in
+                                aiMessageRow(message)
+                                    .id(message.id)
+                            }
+                            Color.clear
+                                .frame(height: 1)
+                                .id("ai-chat-bottom")
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
                 }
-            }
-            .scrollPosition($aiChatScrollPosition)
-            .onScrollGeometryChange(for: AIScrollMetrics.self) { geo in
-                AIScrollMetrics(
-                    offsetY: geo.contentOffset.y,
-                    maxY: max(0, geo.contentSize.height - geo.containerSize.height)
-                )
-            } action: { _, metrics in
-                aiChatScrollOffsetY = metrics.offsetY
-                aiChatMaxScrollY = metrics.maxY
-            }
-            .onChange(of: viewModel.aiScrollRequest) { _, request in
-                guard let request, viewModel.isShowingAIChat else { return }
-                let targetY = min(max(0, aiChatScrollOffsetY + request.delta), aiChatMaxScrollY)
-                withAnimation(.easeOut(duration: 0.12)) {
-                    aiChatScrollPosition.scrollTo(y: targetY)
+                .scrollPosition($aiChatScrollPosition)
+                .onScrollGeometryChange(for: AIScrollMetrics.self) { geo in
+                    AIScrollMetrics(
+                        offsetY: geo.contentOffset.y,
+                        maxY: max(0, geo.contentSize.height - geo.containerSize.height)
+                    )
+                } action: { _, metrics in
+                    aiChatScrollOffsetY = metrics.offsetY
+                    aiChatMaxScrollY = metrics.maxY
                 }
-            }
-            .onAppear {
-                DispatchQueue.main.async {
+                .onChange(of: viewModel.aiScrollRequest) { _, request in
+                    guard let request, viewModel.isShowingAIChat else { return }
+                    let targetY = min(max(0, aiChatScrollOffsetY + request.delta), aiChatMaxScrollY)
+                    withAnimation(.easeOut(duration: 0.12)) {
+                        aiChatScrollPosition.scrollTo(y: targetY)
+                    }
+                }
+                .onAppear {
+                    DispatchQueue.main.async {
+                        proxy.scrollTo("ai-chat-bottom", anchor: .bottom)
+                    }
+                }
+                .onChange(of: viewModel.aiManager.activeConversationID) { _, _ in
+                    DispatchQueue.main.async {
+                        proxy.scrollTo("ai-chat-bottom", anchor: .bottom)
+                    }
+                }
+                .onChange(of: viewModel.aiManager.messages.count) { _, _ in
+                    proxy.scrollTo("ai-chat-bottom", anchor: .bottom)
+                }
+                .onChange(of: viewModel.aiManager.messages.last?.content) { _, _ in
+                    proxy.scrollTo("ai-chat-bottom", anchor: .bottom)
+                }
+                .onChange(of: viewModel.aiManager.messages.last?.toolUses) { _, _ in
                     proxy.scrollTo("ai-chat-bottom", anchor: .bottom)
                 }
             }
-            .onChange(of: viewModel.aiManager.activeConversationID) { _, _ in
-                DispatchQueue.main.async {
-                    proxy.scrollTo("ai-chat-bottom", anchor: .bottom)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private var aiStagedAttachmentsBar: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if !viewModel.aiManager.stagedAttachments.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(viewModel.aiManager.stagedAttachments) { attachment in
+                            aiAttachmentChip(attachment, removable: true) {
+                                viewModel.removeStagedAIAttachment(id: attachment.id)
+                            }
+                        }
+                    }
                 }
             }
-            .onChange(of: viewModel.aiManager.messages.count) { _, _ in
-                proxy.scrollTo("ai-chat-bottom", anchor: .bottom)
-            }
-            .onChange(of: viewModel.aiManager.messages.last?.content) { _, _ in
-                proxy.scrollTo("ai-chat-bottom", anchor: .bottom)
-            }
-            .onChange(of: viewModel.aiManager.messages.last?.toolUses) { _, _ in
-                proxy.scrollTo("ai-chat-bottom", anchor: .bottom)
+
+            if let notice = viewModel.aiManager.effectiveAttachmentNotice {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.orange)
+                    Text(notice)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                    Spacer(minLength: 4)
+                    if !viewModel.aiManager.hasUnsupportedStagedAttachmentsForSelectedModel {
+                        Button {
+                            viewModel.aiManager.attachmentNotice = nil
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(Color.primary.opacity(0.03))
+    }
+
+    @ViewBuilder
+    private func aiAttachmentChip(
+        _ attachment: AIChatAttachment,
+        removable: Bool,
+        onRemove: (() -> Void)? = nil
+    ) -> some View {
+        HStack(spacing: 6) {
+            if attachment.kind == .image,
+               let data = attachment.imageData,
+               let nsImage = NSImage(data: data) {
+                Image(nsImage: nsImage)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+                    .frame(width: 18, height: 18)
+                    .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
+            } else {
+                Image(systemName: attachment.symbolName)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+            }
+
+            Text(attachment.filename)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .frame(maxWidth: 160, alignment: .leading)
+                .fixedSize(horizontal: true, vertical: false)
+
+            if attachment.wasTruncated {
+                Text("Truncated")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.orange)
+            }
+
+            if removable, let onRemove {
+                Button(action: onRemove) {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+    }
+
+    private func handleAIChatDrop(providers: [NSItemProvider]) -> Bool {
+        var accepted = false
+        for provider in providers {
+            if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                accepted = true
+                provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                    let url: URL?
+                    if let data = item as? Data {
+                        url = URL(dataRepresentation: data, relativeTo: nil)
+                    } else if let direct = item as? URL {
+                        url = direct
+                    } else if let nsurl = item as? NSURL {
+                        url = nsurl as URL
+                    } else {
+                        url = nil
+                    }
+                    guard let url else { return }
+                    DispatchQueue.main.async {
+                        viewModel.stageAIChatFiles(urls: [url])
+                    }
+                }
+            } else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+                accepted = true
+                provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
+                    guard let data, let image = NSImage(data: data) else { return }
+                    DispatchQueue.main.async {
+                        viewModel.stageAIChatImage(image, filename: "Dropped Image.png")
+                    }
+                }
+            }
+        }
+        return accepted
     }
 
     @ViewBuilder
@@ -2321,13 +2465,24 @@ private extension LauncherView {
         if message.role == .user {
             HStack {
                 Spacer(minLength: 60)
-                Text(message.content)
-                    .font(.system(size: 13.5))
-                    .textSelection(.enabled)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(Color.accentColor.opacity(0.18), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .foregroundStyle(.primary)
+                VStack(alignment: .trailing, spacing: 4) {
+                    if !message.attachments.isEmpty {
+                        HStack(spacing: 6) {
+                            ForEach(message.attachments) { attachment in
+                                aiAttachmentChip(attachment, removable: false)
+                            }
+                        }
+                    }
+                    if !message.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Text(message.content)
+                            .font(.system(size: 13.5))
+                            .textSelection(.enabled)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(Color.accentColor.opacity(0.18), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .foregroundStyle(.primary)
+                    }
+                }
             }
         } else {
             VStack(alignment: .leading, spacing: 6) {
@@ -2398,7 +2553,7 @@ private extension LauncherView {
                 } else if message.isError {
                     Text(message.content)
                         .font(.system(size: 13))
-                        .foregroundStyle(.red)
+                        .foregroundStyle(.primary)
                         .textSelection(.enabled)
                 } else if !message.content.isEmpty {
                     aiMarkdownText(message.content)
@@ -2410,7 +2565,10 @@ private extension LauncherView {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
-            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .background(
+                message.isError ? Color.red.opacity(0.18) : Color.primary.opacity(0.05),
+                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+            )
         }
     }
 

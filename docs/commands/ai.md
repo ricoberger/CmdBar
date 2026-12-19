@@ -31,6 +31,32 @@ built-in **Model Context Protocol (MCP)** client.
 API keys are stored securely in the macOS Keychain and are never exported in
 Settings backups.
 
+## File & Image Attachments
+
+AI Chat supports attaching up to **5 files or images** per message:
+
+- **How to attach**:
+  - Press **`⌘O`** to open the macOS file picker.
+  - Press **`⌘V`** to paste files copied in Finder or a screenshot/image from
+    the clipboard (plain text paste continues to work normally).
+  - **Drag & drop** files or images directly onto the CmdBar panel.
+- **Supported formats**:
+  - **Text, code, Markdown, JSON, YAML, CSV, RTF, and PDF**: Extracted locally
+    (using `Foundation` and `PDFKit`), gracefully truncated to fit the active
+    model's context budget (`80,000` characters for HTTP models, `8,000` for
+    Apple Intelligence) with a **Truncated** indicator when trimmed. Scanned
+    image-only PDFs with no text layer are rejected with an inline error.
+  - **Images** (`PNG`, `JPEG`, `WebP`, `HEIC`, screenshots): Auto-downscaled to
+    at most `2048px` on the longest edge and sent inline as base64 to HTTP
+    models (OpenAI, Gemini, Anthropic, OpenRouter, custom endpoints). Apple
+    Intelligence is text-only; staging an image while Apple Intelligence is
+    selected shows a warning until you remove the image or press `⇥` to switch
+    models.
+- **Persistence**: Attachments are persisted alongside messages in
+  `ai-chats.sqlite` (`message_attachments`) so reopening a chat from **AI:
+  History** retains full context, and are automatically deleted when
+  conversations are deleted or pruned.
+
 ## MCP Servers
 
 CmdBar ships with a zero-dependency **Model Context Protocol (MCP)** client so
@@ -48,16 +74,18 @@ chat turn:
 
 ## Shortcuts
 
-| Context           | Shortcut   | Action                                   |
-| ----------------- | ---------- | ---------------------------------------- |
-| **AI Chat**       | `↩`        | Send message                             |
-| **AI Chat**       | `⇧↩`       | Insert newline                           |
-| **AI Chat**       | `⌘↩`       | Copy last assistant reply                |
-| **AI Chat**       | `⇥` / `⇧⇥` | Cycle available models                   |
-| **Quick Actions** | `↩`        | Run action, or replace/auto-paste result |
-| **Quick Actions** | `⌘↩`       | Copy result only                         |
-| **AI History**    | `↩`        | Open saved conversation                  |
-| **AI History**    | `⌘⌫`       | Delete saved conversation                |
+| Context           | Shortcut   | Action                                       |
+| ----------------- | ---------- | -------------------------------------------- |
+| **AI Chat**       | `↩`        | Send message (works with attachments alone)  |
+| **AI Chat**       | `⇧↩`       | Insert newline                               |
+| **AI Chat**       | `⌘O`       | Attach files                                 |
+| **AI Chat**       | `⌘V`       | Paste text, copied Finder files, or an image |
+| **AI Chat**       | `⌘↩`       | Copy last assistant reply                    |
+| **AI Chat**       | `⇥` / `⇧⇥` | Cycle available models                       |
+| **Quick Actions** | `↩`        | Run action, or replace/auto-paste result     |
+| **Quick Actions** | `⌘↩`       | Copy result only                             |
+| **AI History**    | `↩`        | Open saved conversation                      |
+| **AI History**    | `⌘⌫`       | Delete saved conversation                    |
 
 ## Settings (`Settings → AI`)
 

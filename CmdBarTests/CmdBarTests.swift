@@ -1,6 +1,8 @@
+import AppKit
 import AVFoundation
 import CoreGraphics
 import Foundation
+import PDFKit
 import SQLite3
 import Testing
 @testable import CmdBar
@@ -3930,6 +3932,9 @@ struct CmdBarTests {
         let errBody = Data(#"{"error":{"message":"Invalid key sk-secret-12345678"}}"#.utf8)
         let parsed = AISSEParser.extractErrorMessage(from: errBody, redactKey: "sk-secret-12345678")
         #expect(parsed == "Invalid key [redacted]")
+
+        let geminiArrayErr = Data(#"[{"error":{"code":400,"message":"Missing or invalid Authorization header.","status":"INVALID_ARGUMENT"}}]"#.utf8)
+        #expect(AISSEParser.extractErrorMessage(from: geminiArrayErr, redactKey: nil) == "Missing or invalid Authorization header.")
     }
 
     @Test func aiHTTPProviderBuildsOpenAIAndAnthropicRequests() throws {
@@ -4581,5 +4586,227 @@ struct CmdBarTests {
         #expect(!stripped.contains("<!-- hidden comment -->"))
         #expect(stripped.contains("Stray ` backtick"))
         #expect(stripped.contains("Second paragraph with ` backtick"))
+    }
+
+    // MARK: - AI Chat File Attachments
+
+    @Test func aiAttachmentProcessorLoadsTextTruncatesAndRejectsBinaryAndFolders() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cmdbar-ai-attach-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        // Plain markdown file with truncation
+        let mdURL = tempDir.appendingPathComponent("notes.md")
+        try String(repeating: "a", count: 500).write(to: mdURL, atomically: true, encoding: .utf8)
+        let mdAttachment = try AIAttachmentProcessor.loadAttachment(from: mdURL, maxTextCharacters: 120)
+        #expect(mdAttachment.kind == .text)
+        #expect(mdAttachment.filename == "notes.md")
+        #expect(mdAttachment.extractedText?.count == 120)
+        #expect(mdAttachment.wasTruncated == true)
+
+        // Extensionless UTF-8 text file (e.g. Dockerfile)
+        let dockerfileURL = tempDir.appendingPathComponent("Dockerfile")
+        try "FROM alpine:3.20\nRUN echo hi\n".write(to: dockerfileURL, atomically: true, encoding: .utf8)
+        let dockerAttachment = try AIAttachmentProcessor.loadAttachment(from: dockerfileURL)
+        #expect(dockerAttachment.kind == .text)
+        #expect(dockerAttachment.extractedText?.contains("FROM alpine:3.20") == true)
+        #expect(dockerAttachment.wasTruncated == false)
+
+        // Binary file rejected
+        let binURL = tempDir.appendingPathComponent("archive.bin")
+        try Data([0x50, 0x4B, 0x03, 0x04, 0x00, 0xFF, 0x00]).write(to: binURL)
+        #expect(throws: AIAttachmentError.unsupportedFileType("archive.bin")) {
+            _ = try AIAttachmentProcessor.loadAttachment(from: binURL)
+        }
+
+        // Folder rejected
+        #expect(throws: AIAttachmentError.directoryNotSupported(tempDir.lastPathComponent)) {
+            _ = try AIAttachmentProcessor.loadAttachment(from: tempDir)
+        }
+    }
+
+    @Test func aiAttachmentProcessorExtractsPDFTextAndRejectsScannedPDF() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cmdbar-ai-pdf-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        // Create a real single-page PDF containing selectable text via NSAttributedString + CGContext
+        let textPDFURL = tempDir.appendingPathComponent("report.pdf")
+        var mediaBox = CGRect(x: 0, y: 0, width: 300, height: 200)
+        guard let consumer = CGDataConsumer(url: textPDFURL as CFURL),
+              let ctx = CGContext(consumer: consumer, mediaBox: &mediaBox, nil)
+        else {
+            Issue.record("Failed to create PDF CGContext")
+            return
+        }
+        ctx.beginPDFPage(nil)
+        let nsCtx = NSGraphicsContext(cgContext: ctx, flipped: false)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = nsCtx
+        let attrStr = NSAttributedString(
+            string: "Quarterly Revenue Summary 2026",
+            attributes: [.font: NSFont.systemFont(ofSize: 14)]
+        )
+        attrStr.draw(at: NSPoint(x: 20, y: 120))
+        NSGraphicsContext.restoreGraphicsState()
+        ctx.endPDFPage()
+        ctx.closePDF()
+
+        let pdfAttachment = try AIAttachmentProcessor.loadAttachment(from: textPDFURL)
+        #expect(pdfAttachment.kind == .pdf)
+        #expect(pdfAttachment.mimeType == "application/pdf")
+        #expect(pdfAttachment.extractedText?.contains("Quarterly Revenue Summary 2026") == true)
+
+        // Create a blank/image-only PDF with no text layer
+        let blankPDFURL = tempDir.appendingPathComponent("scanned.pdf")
+        guard let blankConsumer = CGDataConsumer(url: blankPDFURL as CFURL),
+              let blankCtx = CGContext(consumer: blankConsumer, mediaBox: &mediaBox, nil)
+        else {
+            Issue.record("Failed to create blank PDF CGContext")
+            return
+        }
+        blankCtx.beginPDFPage(nil)
+        blankCtx.setFillColor(CGColor(red: 0.2, green: 0.4, blue: 0.8, alpha: 1))
+        blankCtx.fill(CGRect(x: 10, y: 10, width: 100, height: 100))
+        blankCtx.endPDFPage()
+        blankCtx.closePDF()
+
+        #expect(throws: AIAttachmentError.scannedPDFNotSupported("scanned.pdf")) {
+            _ = try AIAttachmentProcessor.loadAttachment(from: blankPDFURL)
+        }
+    }
+
+    @Test func aiAttachmentProcessorDownscalesLargeImageAndEncodes() throws {
+        // Build a 3000x1500 opaque image
+        let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: 3000,
+            pixelsHigh: 1500,
+            bitsPerSample: 8,
+            samplesPerPixel: 3,
+            hasAlpha: false,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        )!
+        let largeImage = NSImage(size: NSSize(width: 3000, height: 1500))
+        largeImage.addRepresentation(rep)
+
+        let attachment = try AIAttachmentProcessor.encodeImage(largeImage, filename: "screenshot.png")
+        #expect(attachment.kind == .image)
+        #expect(attachment.mimeType == "image/jpeg")
+        #expect(attachment.imageData != nil)
+        #expect(attachment.byteCount <= AIAttachmentProcessor.maxEncodedImageBytes)
+
+        let decoded = NSImage(data: attachment.imageData!)
+        let cg = decoded?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        #expect(cg != nil)
+        #expect(max(cg!.width, cg!.height) == 2048)
+    }
+
+    @Test func aiProvidersSerializeAttachmentsForOpenAIAnthropicAndAppleIntelligence() {
+        let textAtt = AIChatAttachment(
+            kind: .text,
+            filename: "log.txt",
+            mimeType: "text/plain",
+            byteCount: 12,
+            extractedText: "ERROR: timeout"
+        )
+        let imgData = Data([0x89, 0x50, 0x4E, 0x47])
+        let imgAtt = AIChatAttachment(
+            kind: .image,
+            filename: "err.png",
+            mimeType: "image/png",
+            byteCount: imgData.count,
+            imageData: imgData
+        )
+
+        // Text-only attachment stays a plain string content in OpenAI-compatible wire format
+        let textOnlyMsg = AIChatMessage(role: .user, content: "Explain this", attachments: [textAtt])
+        let openAITextPayload = HTTPAIProvider.buildOpenAIMessagePayload(for: textOnlyMsg)
+        let openAITextContent = openAITextPayload["content"] as? String
+        #expect(openAITextContent?.contains("<file name=\"log.txt\">") == true)
+        #expect(openAITextContent?.contains("ERROR: timeout") == true)
+        #expect(openAITextContent?.contains("Explain this") == true)
+
+        // Image attachment uses OpenAI multimodal content array
+        let imageMsg = AIChatMessage(role: .user, content: "", attachments: [imgAtt])
+        let openAIImgPayload = HTTPAIProvider.buildOpenAIMessagePayload(for: imageMsg)
+        let openAIParts = openAIImgPayload["content"] as? [[String: Any]]
+        #expect(openAIParts?.count == 2)
+        #expect(openAIParts?.first?["type"] as? String == "text")
+        #expect(openAIParts?.last?["type"] as? String == "image_url")
+        let imgURLDict = openAIParts?.last?["image_url"] as? [String: Any]
+        #expect((imgURLDict?["url"] as? String)?.hasPrefix("data:image/png;base64,") == true)
+
+        // Anthropic uses base64 image source block + text block
+        let anthropicPayload = HTTPAIProvider.buildAnthropicMessagePayload(for: imageMsg)
+        let anthropicBlocks = anthropicPayload["content"] as? [[String: Any]]
+        #expect(anthropicBlocks?.count == 2)
+        #expect(anthropicBlocks?.first?["type"] as? String == "image")
+        let source = anthropicBlocks?.first?["source"] as? [String: Any]
+        #expect(source?["type"] as? String == "base64")
+        #expect(source?["media_type"] as? String == "image/png")
+        #expect(source?["data"] as? String == imgData.base64EncodedString())
+        #expect(anthropicBlocks?.last?["type"] as? String == "text")
+
+        // Apple Intelligence prompt includes <file> block
+        let applePrompt = AppleIntelligenceProvider.composePrompt(from: [textOnlyMsg], latestUser: textOnlyMsg)
+        #expect(applePrompt.contains("<file name=\"log.txt\">"))
+        #expect(applePrompt.contains("ERROR: timeout"))
+
+        // Conversation title falls back to attachment filename when prompt is empty
+        #expect(AIContextBudget.makeConversationTitle(from: "", attachments: [textAtt, imgAtt]) == "log.txt (+1)")
+    }
+
+    @Test func aiChatHistoryStorePersistsAndCascadesAttachments() {
+        let store = AIChatHistoryStore(databasePath: ":memory:", retentionDays: nil)
+        let convID = UUID()
+        let imgData = Data([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10])
+        let pdfAtt = AIChatAttachment(
+            kind: .pdf,
+            filename: "spec.pdf",
+            mimeType: "application/pdf",
+            byteCount: 1024,
+            extractedText: "Section 1: Architecture",
+            wasTruncated: true
+        )
+        let imgAtt = AIChatAttachment(
+            kind: .image,
+            filename: "diagram.jpg",
+            mimeType: "image/jpeg",
+            byteCount: imgData.count,
+            imageData: imgData
+        )
+
+        let userMsg = AIChatMessage(role: .user, content: "Summarize", attachments: [pdfAtt, imgAtt])
+        let assistantMsg = AIChatMessage(role: .assistant, content: "Here is a summary.")
+
+        store.saveConversation(
+            id: convID,
+            title: "Summarize",
+            modelSelection: .appleIntelligence,
+            modelLabel: "Apple Intelligence",
+            messages: [userMsg, assistantMsg],
+            retentionDays: nil
+        )
+
+        #expect(store.attachmentRowCount() == 2)
+        let loaded = store.loadMessages(conversationID: convID)
+        #expect(loaded.count == 2)
+        #expect(loaded[0].attachments.count == 2)
+        #expect(loaded[0].attachments[0].kind == .pdf)
+        #expect(loaded[0].attachments[0].filename == "spec.pdf")
+        #expect(loaded[0].attachments[0].extractedText == "Section 1: Architecture")
+        #expect(loaded[0].attachments[0].wasTruncated == true)
+        #expect(loaded[0].attachments[1].kind == .image)
+        #expect(loaded[0].attachments[1].imageData == imgData)
+
+        // Cascade delete removes message_attachments rows
+        store.deleteConversation(id: convID)
+        #expect(store.attachmentRowCount() == 0)
     }
 }

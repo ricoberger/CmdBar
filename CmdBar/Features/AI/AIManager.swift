@@ -12,6 +12,8 @@ final class AIManager {
     private(set) var activeConversationID: UUID = UUID()
     private(set) var activeConversationTitle: String = "New Chat"
     private(set) var messages: [AIChatMessage] = []
+    private(set) var stagedAttachments: [AIChatAttachment] = []
+    var attachmentNotice: String?
     var selectedModel: AIModelSelection
     private(set) var isStreaming: Bool = false
     private var activeChatTask: Task<Void, Never>?
@@ -146,6 +148,8 @@ final class AIManager {
         activeConversationID = UUID()
         activeConversationTitle = "New Chat"
         messages = []
+        stagedAttachments = []
+        attachmentNotice = nil
         selectedModel = resolvedSelection(settings.aiDefaultModel)
         isStreaming = false
     }
@@ -154,8 +158,92 @@ final class AIManager {
         activeConversationID = summary.id
         activeConversationTitle = summary.title
         messages = ensureHistoryStore()?.loadMessages(conversationID: summary.id) ?? []
+        stagedAttachments = []
+        attachmentNotice = nil
         selectedModel = resolvedSelection(summary.modelSelection)
         isStreaming = false
+    }
+
+    // MARK: - Attachments
+
+    var hasUnsupportedStagedAttachmentsForSelectedModel: Bool {
+        resolvedSelection(selectedModel) == .appleIntelligence
+            && stagedAttachments.contains { $0.kind == .image }
+    }
+
+    var effectiveAttachmentNotice: String? {
+        if hasUnsupportedStagedAttachmentsForSelectedModel {
+            return "Apple Intelligence does not support images. Remove the image or press ⇥ to switch models."
+        }
+        return attachmentNotice
+    }
+
+    func stageFiles(urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        attachmentNotice = nil
+        var errors: [String] = []
+        var hitLimit = false
+
+        for url in urls {
+            if stagedAttachments.count >= AIContextBudget.maxAttachmentsPerMessage {
+                hitLimit = true
+                break
+            }
+            do {
+                let attachment = try AIAttachmentProcessor.loadAttachment(from: url)
+                stagedAttachments.append(attachment)
+            } catch {
+                errors.append(error.localizedDescription)
+            }
+        }
+
+        if hitLimit {
+            errors.append("You can attach up to \(AIContextBudget.maxAttachmentsPerMessage) files per message.")
+        }
+        if !errors.isEmpty {
+            attachmentNotice = errors.first
+        }
+    }
+
+    func stageImage(_ image: NSImage, filename: String = "Pasted Image.png") {
+        attachmentNotice = nil
+        guard stagedAttachments.count < AIContextBudget.maxAttachmentsPerMessage else {
+            attachmentNotice = "You can attach up to \(AIContextBudget.maxAttachmentsPerMessage) files per message."
+            return
+        }
+        do {
+            let attachment = try AIAttachmentProcessor.encodeImage(image, filename: filename)
+            stagedAttachments.append(attachment)
+        } catch {
+            attachmentNotice = error.localizedDescription
+        }
+    }
+
+    @discardableResult
+    func stagePasteboardAttachments(_ pasteboard: NSPasteboard = .general) -> Bool {
+        guard let payload = AIAttachmentProcessor.readPasteboardPayload(pasteboard) else {
+            return false
+        }
+        switch payload {
+        case .fileURLs(let urls):
+            stageFiles(urls: urls)
+            return true
+        case .image(let image, let filename):
+            stageImage(image, filename: filename)
+            return true
+        }
+    }
+
+    func removeStagedAttachment(id: UUID) {
+        stagedAttachments.removeAll { $0.id == id }
+        if stagedAttachments.isEmpty {
+            attachmentNotice = nil
+        }
+    }
+
+    func clearStagedAttachments() {
+        stagedAttachments = []
+        attachmentNotice = nil
     }
 
     func selectChatModel(_ selection: AIModelSelection) {
@@ -183,22 +271,36 @@ final class AIManager {
 
     func sendMessage(_ rawText: String) {
         let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
+        guard !text.isEmpty || !stagedAttachments.isEmpty else { return }
+
+        if hasUnsupportedStagedAttachmentsForSelectedModel {
+            return
+        }
 
         // If already streaming in this conversation, cancel the active stream before sending a new message
         if isStreaming {
             stopChatStreaming()
         }
 
+        let selection = resolvedSelection(selectedModel)
+        let textBudget = (selection == .appleIntelligence)
+            ? AIContextBudget.maxAppleIntelligenceAttachmentTextCharacters
+            : AIContextBudget.maxHTTPAttachmentTextCharacters
+        let attachments = AIAttachmentProcessor.applyTotalTextBudget(
+            to: stagedAttachments,
+            maxTotalCharacters: textBudget
+        )
+        stagedAttachments = []
+        attachmentNotice = nil
+
         let conversationID = activeConversationID
         if messages.isEmpty {
-            activeConversationTitle = AIContextBudget.makeConversationTitle(from: text)
+            activeConversationTitle = AIContextBudget.makeConversationTitle(from: text, attachments: attachments)
         }
         let title = activeConversationTitle
-        let selection = resolvedSelection(selectedModel)
         let modelLabel = label(for: selection)
 
-        let userMessage = AIChatMessage(role: .user, content: text)
+        let userMessage = AIChatMessage(role: .user, content: text, attachments: attachments)
         let assistantMessageID = UUID()
         let assistantPlaceholder = AIChatMessage(id: assistantMessageID, role: .assistant, content: "")
 
