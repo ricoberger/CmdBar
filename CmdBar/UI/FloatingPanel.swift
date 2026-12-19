@@ -4,6 +4,7 @@ import Foundation
 /// Floating, borderless spotlight-style panel that can become key without activating the whole app.
 final class FloatingPanel: NSPanel {
     var onDismiss: (() -> Void)?
+    var suppressDismissOnResignKey: Bool = false
 
     init(contentRect: NSRect) {
         super.init(
@@ -35,6 +36,7 @@ final class FloatingPanel: NSPanel {
 
     override func resignKey() {
         super.resignKey()
+        guard !suppressDismissOnResignKey else { return }
         onDismiss?()
     }
 

@@ -126,6 +126,86 @@ nonisolated enum AIChatRole: String, Codable, Equatable, Sendable {
     case assistant
 }
 
+nonisolated struct AIChatAttachment: Identifiable, Codable, Equatable, Sendable {
+    nonisolated enum Kind: String, Codable, Equatable, Sendable {
+        case text
+        case pdf
+        case image
+    }
+
+    var id: UUID
+    var kind: Kind
+    var filename: String
+    var mimeType: String
+    var byteCount: Int
+    var extractedText: String?
+    var imageData: Data?
+    var wasTruncated: Bool
+
+    init(
+        id: UUID = UUID(),
+        kind: Kind,
+        filename: String,
+        mimeType: String,
+        byteCount: Int,
+        extractedText: String? = nil,
+        imageData: Data? = nil,
+        wasTruncated: Bool = false
+    ) {
+        self.id = id
+        self.kind = kind
+        self.filename = filename
+        self.mimeType = mimeType
+        self.byteCount = byteCount
+        self.extractedText = extractedText
+        self.imageData = imageData
+        self.wasTruncated = wasTruncated
+    }
+
+    var symbolName: String {
+        switch kind {
+        case .text: return "doc.text"
+        case .pdf: return "doc.richtext"
+        case .image: return "photo"
+        }
+    }
+
+    var formattedSize: String {
+        ByteCountFormatter.string(fromByteCount: Int64(max(0, byteCount)), countStyle: .file)
+    }
+
+    var base64DataURL: String? {
+        guard kind == .image, let imageData, !imageData.isEmpty else { return nil }
+        return "data:\(mimeType);base64,\(imageData.base64EncodedString())"
+    }
+
+    var contextCharacterCost: Int {
+        switch kind {
+        case .text, .pdf:
+            return (extractedText?.count ?? 0) + filename.count + 40
+        case .image:
+            return 8_000
+        }
+    }
+
+    func formattedTextBlock(characterLimit: Int? = nil) -> String? {
+        guard kind == .text || kind == .pdf, let raw = extractedText, !raw.isEmpty else {
+            return nil
+        }
+        var body = raw
+        var truncated = wasTruncated
+        if let limit = characterLimit, body.count > limit {
+            body = String(body.prefix(limit))
+            truncated = true
+        }
+        let truncatedAttr = truncated ? " truncated=\"true\"" : ""
+        let escapedName = filename
+            .replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "\"", with: "&quot;")
+        return "<file name=\"\(escapedName)\"\(truncatedAttr)>\n\(body)\n</file>"
+    }
+}
+
 nonisolated struct AIChatMessage: Identifiable, Codable, Equatable, Sendable {
     var id: UUID
     var role: AIChatRole
@@ -133,6 +213,7 @@ nonisolated struct AIChatMessage: Identifiable, Codable, Equatable, Sendable {
     var createdAt: Date
     var isError: Bool
     var toolUses: [AIChatToolUse]
+    var attachments: [AIChatAttachment]
 
     init(
         id: UUID = UUID(),
@@ -140,7 +221,8 @@ nonisolated struct AIChatMessage: Identifiable, Codable, Equatable, Sendable {
         content: String,
         createdAt: Date = Date(),
         isError: Bool = false,
-        toolUses: [AIChatToolUse] = []
+        toolUses: [AIChatToolUse] = [],
+        attachments: [AIChatAttachment] = []
     ) {
         self.id = id
         self.role = role
@@ -148,10 +230,15 @@ nonisolated struct AIChatMessage: Identifiable, Codable, Equatable, Sendable {
         self.createdAt = createdAt
         self.isError = isError
         self.toolUses = toolUses
+        self.attachments = attachments
+    }
+
+    var hasContentOrAttachments: Bool {
+        !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, role, content, createdAt, isError, toolUses
+        case id, role, content, createdAt, isError, toolUses, attachments
     }
 
     init(from decoder: Decoder) throws {
@@ -162,6 +249,7 @@ nonisolated struct AIChatMessage: Identifiable, Codable, Equatable, Sendable {
         createdAt = try container.decode(Date.self, forKey: .createdAt)
         isError = try container.decodeIfPresent(Bool.self, forKey: .isError) ?? false
         toolUses = try container.decodeIfPresent([AIChatToolUse].self, forKey: .toolUses) ?? []
+        attachments = try container.decodeIfPresent([AIChatAttachment].self, forKey: .attachments) ?? []
     }
 }
 
@@ -398,38 +486,61 @@ nonisolated enum AIQuickActionPrompt {
 nonisolated enum AIContextBudget {
     static let httpCharacterLimit = 100_000
     static let appleIntelligenceCharacterLimit = 10_000
+    static let maxAttachmentsPerMessage = 5
+    static let maxHTTPAttachmentTextCharacters = 80_000
+    static let maxAppleIntelligenceAttachmentTextCharacters = 8_000
+    static let maxImagesInHistoryRequest = 6
 
     /// Keeps the newest user message whole and includes older non-error turns newest-first
-    /// up to `maxCharacters`.
+    /// up to `maxCharacters` and `maxImagesInHistoryRequest`.
     static func boundedMessages(_ messages: [AIChatMessage], maxCharacters: Int) -> [AIChatMessage] {
-        let valid = messages.filter { !$0.isError && !$0.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let valid = messages.filter { !$0.isError && $0.hasContentOrAttachments }
         guard let last = valid.last else { return [] }
 
         var selected: [AIChatMessage] = [last]
-        var used = last.content.count
+        var used = messageCharacterCost(last)
+        var usedImages = last.attachments.filter { $0.kind == .image }.count
 
         for message in valid.dropLast().reversed() {
-            let cost = message.content.count
-            if used + cost > maxCharacters {
+            let cost = messageCharacterCost(message)
+            let imageCount = message.attachments.filter { $0.kind == .image }.count
+            if used + cost > maxCharacters || usedImages + imageCount > maxImagesInHistoryRequest {
                 break
             }
             selected.append(message)
             used += cost
+            usedImages += imageCount
         }
         return selected.reversed()
     }
 
-    static func makeConversationTitle(from firstUserMessage: String) -> String {
+    static func messageCharacterCost(_ message: AIChatMessage) -> Int {
+        message.content.count + message.attachments.reduce(0) { $0 + $1.contextCharacterCost }
+    }
+
+    static func makeConversationTitle(
+        from firstUserMessage: String,
+        attachments: [AIChatAttachment] = []
+    ) -> String {
         let singleLine = firstUserMessage
             .components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
             .joined(separator: " ")
-        guard !singleLine.isEmpty else { return "New Chat" }
-        if singleLine.count <= 64 {
-            return singleLine
+        if !singleLine.isEmpty {
+            if singleLine.count <= 64 {
+                return singleLine
+            }
+            return String(singleLine.prefix(63)) + "…"
         }
-        return String(singleLine.prefix(63)) + "…"
+        if let first = attachments.first {
+            let base = attachments.count > 1 ? "\(first.filename) (+\(attachments.count - 1))" : first.filename
+            if base.count <= 64 {
+                return base
+            }
+            return String(base.prefix(63)) + "…"
+        }
+        return "New Chat"
     }
 }
 
@@ -444,6 +555,7 @@ nonisolated enum AIStreamEvent: Sendable, Equatable {
 
 nonisolated enum AIProviderError: LocalizedError, Sendable {
     case appleIntelligenceUnavailable(String)
+    case unsupportedAttachment(String)
     case connectionNotFound
     case invalidBaseURL(String)
     case httpError(statusCode: Int, message: String?)
@@ -453,6 +565,8 @@ nonisolated enum AIProviderError: LocalizedError, Sendable {
     var errorDescription: String? {
         switch self {
         case .appleIntelligenceUnavailable(let reason):
+            return reason
+        case .unsupportedAttachment(let reason):
             return reason
         case .connectionNotFound:
             return "The selected AI connection is no longer configured. Choose another model in Settings → AI."

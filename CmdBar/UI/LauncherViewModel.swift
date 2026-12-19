@@ -297,6 +297,7 @@ final class LauncherViewModel {
     var onOpenSettings: (() -> Void)?
     var onOpenTranslatorSettings: (() -> Void)?
     var onOpenDictationSettings: (() -> Void)?
+    var onPickAIChatAttachments: (() -> Void)?
 
     init(
         settings: SettingsStore,
@@ -481,6 +482,7 @@ final class LauncherViewModel {
             if !aiManager.isStreaming {
                 hints.append(FooterShortcutHint(key: "↩", label: "Send"))
                 hints.append(FooterShortcutHint(key: "⇧↩", label: "Newline"))
+                hints.append(FooterShortcutHint(key: "⌘O", label: "Attach"))
                 if aiManager.lastAssistantReply != nil {
                     hints.append(FooterShortcutHint(key: "⌘↩", label: "Copy"))
                 }
@@ -761,7 +763,9 @@ final class LauncherViewModel {
             return scriptForm?.title ?? "New \(activeScriptSource?.title ?? "Item")"
         }
         if isShowingAIChat {
-            return "Ask anything…"
+            return aiManager.stagedAttachments.isEmpty
+                ? "Ask anything…"
+                : "Ask about attached files…"
         }
         if isShowingAIQuickAction {
             return aiManager.quickActionNeedsInput
@@ -5198,9 +5202,35 @@ final class LauncherViewModel {
 
     func sendAIChatMessage() {
         let prompt = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !prompt.isEmpty else { return }
+        guard !prompt.isEmpty || !aiManager.stagedAttachments.isEmpty else { return }
+        guard !aiManager.hasUnsupportedStagedAttachmentsForSelectedModel else { return }
         query = ""
         aiManager.sendMessage(prompt)
+    }
+
+    func pickAIChatAttachments() {
+        guard isShowingAIChat else { return }
+        onPickAIChatAttachments?()
+    }
+
+    func stageAIChatFiles(urls: [URL]) {
+        guard isShowingAIChat else { return }
+        aiManager.stageFiles(urls: urls)
+    }
+
+    func stageAIChatImage(_ image: NSImage, filename: String = "Dropped Image.png") {
+        guard isShowingAIChat else { return }
+        aiManager.stageImage(image, filename: filename)
+    }
+
+    @discardableResult
+    func pasteAIChatAttachments(_ pasteboard: NSPasteboard = .general) -> Bool {
+        guard isShowingAIChat else { return false }
+        return aiManager.stagePasteboardAttachments(pasteboard)
+    }
+
+    func removeStagedAIAttachment(id: UUID) {
+        aiManager.removeStagedAttachment(id: id)
     }
 
     func stopAIChatStreaming() {
