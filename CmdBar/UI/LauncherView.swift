@@ -2150,6 +2150,8 @@ private struct ResultRowView: View {
                 Text(badgeText)
                     .font(.caption2.weight(.medium))
                     .foregroundStyle(isSelected ? .primary : .secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 3)
                     .background(
