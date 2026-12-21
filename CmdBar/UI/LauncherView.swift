@@ -983,6 +983,9 @@ struct LauncherView: View {
         if case .activeTimer = result.kind {
             return "Timers"
         }
+        if result.favoriteCommandID != nil {
+            return "Favorites"
+        }
         if result.recentCommandID != nil {
             return viewModel.settings.topCommandsMode.sectionHeader
         }

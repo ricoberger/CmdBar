@@ -5155,4 +5155,73 @@ struct CmdBarTests {
         vm.rebuildResults()
         #expect(vm.results.first?.recentCommandID == "root:timer")
     }
+
+    @Test @MainActor func favoriteCommandsEligibilityOrderingDeduplicationAndSettingsRoundTrip() throws {
+        // Eligibility: container root commands are allowed for Favorites, Settings is excluded
+        #expect(RecentCommandID.favoriteIdentifier(for: .rootCommand(.apps)) == "root:apps")
+        #expect(RecentCommandID.favoriteIdentifier(for: .rootCommand(.clipboard)) == "root:clipboard")
+        #expect(RecentCommandID.favoriteIdentifier(for: .rootCommand(.settings)) == nil)
+        #expect(RecentCommandID.favoriteIdentifier(for: .generatorSubcommand(.uuid)) == "generator:uuid")
+        #expect(RecentCommandID.favoriteIdentifier(for: .systemSubcommand(.restart)) == nil)
+
+        let suiteName = "cmdbar.tests.favorites.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        settings.topCommandsMode = .recent
+        settings.topCommandsLimit = .three
+
+        // Insertion order, move, and SettingsSnapshot round-trip
+        #expect(settings.toggleFavoriteCommand("root:apps") == true)
+        #expect(settings.toggleFavoriteCommand("generator:uuid") == true)
+        #expect(settings.favoriteCommandIDs == ["root:apps", "generator:uuid"])
+
+        settings.moveFavoriteCommand(at: 1, delta: -1)
+        #expect(settings.favoriteCommandIDs == ["generator:uuid", "root:apps"])
+
+        let exported = try settings.exportSettingsData()
+        let destSuite = "cmdbar.tests.favorites.import.\(UUID().uuidString)"
+        let destDefaults = try #require(UserDefaults(suiteName: destSuite))
+        defer { destDefaults.removePersistentDomain(forName: destSuite) }
+        let destSettings = SettingsStore(defaults: destDefaults)
+        try destSettings.importSettingsData(exported)
+        #expect(destSettings.favoriteCommandIDs == ["generator:uuid", "root:apps"])
+
+        // ViewModel: Favorites appear above Top Commands, deduplicated from Top Commands
+        settings.recordRecentCommand("generator:uuid", now: 400)
+        settings.recordRecentCommand("root:timer", now: 300)
+        settings.recordRecentCommand("safari:tabs", now: 200)
+        settings.recordRecentCommand("transform:base64", now: 100)
+
+        let clipboardStore = ClipboardStore(databasePath: ":memory:")
+        let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
+        let vm = LauncherViewModel(
+            settings: settings,
+            apps: Apps(searchPaths: []),
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor
+        )
+
+        let favoriteTitles = vm.results.filter { $0.favoriteCommandID != nil }.map(\.title)
+        #expect(favoriteTitles == ["Generator: UUID", "Apps"])
+
+        // Generator: UUID is skipped in Recent and backfilled with Transform: Base64
+        let recentTitles = vm.results.filter { $0.recentCommandID != nil }.map(\.title)
+        #expect(recentTitles == ["Timer", "Safari: Tabs", "Transform: Base64"])
+
+        // Footer does NOT show ⌘S on favorite rows
+        vm.selectedIndex = 0
+        #expect(!vm.footerHints.contains { $0.key == "⌘S" })
+
+        // Toggling selected favorite removes it from Favorites
+        #expect(vm.toggleSelectedFavoriteCommand() == true)
+        #expect(settings.favoriteCommandIDs == ["root:apps"])
+        #expect(vm.results.filter { $0.favoriteCommandID != nil }.map(\.title) == ["Apps"])
+
+        // Disabling Apps hides it from Favorites
+        settings.setCommandEnabled(.apps, false)
+        vm.rebuildResults()
+        #expect(vm.results.filter { $0.favoriteCommandID != nil }.isEmpty)
+    }
 }

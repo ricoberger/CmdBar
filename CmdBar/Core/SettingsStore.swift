@@ -270,6 +270,7 @@ nonisolated struct SettingsSnapshot: Codable, Equatable, Sendable {
     var displayPreference: DisplayPreference?
     var topCommandsMode: TopCommandsMode?
     var topCommandsLimit: TopCommandsLimit?
+    var favoriteCommandIDs: [String]?
     var quicklinks: [Quicklink]?
     var calendarRange: CalendarRange?
     var remindersFilter: ReminderFilter?
@@ -610,6 +611,10 @@ final class SettingsStore {
         didSet { defaults.set(topCommandsLimit.rawValue, forKey: Keys.topCommandsLimit) }
     }
 
+    var favoriteCommandIDs: [String] {
+        didSet { defaults.set(favoriteCommandIDs, forKey: Keys.favoriteCommandIDs) }
+    }
+
     /// Per-command usage statistics (`count` + `lastUsed`) used to populate the Recent section.
     /// Excluded from `SettingsSnapshot` so exported configs stay machine-independent.
     var recentCommandUsage: [String: RecentCommandUsage] {
@@ -748,6 +753,7 @@ final class SettingsStore {
         static let displayPreference = "cmdbar.displayPreference"
         static let topCommandsMode = "cmdbar.topCommandsMode"
         static let topCommandsLimit = "cmdbar.topCommandsLimit"
+        static let favoriteCommandIDs = "cmdbar.favoriteCommandIDs"
         static let recentCommandUsage = "cmdbar.recentCommandUsage"
         static let aiNewChatHotkey = "cmdbar.aiNewChatHotkey"
         static let aiHistoryHotkey = "cmdbar.aiHistoryHotkey"
@@ -926,11 +932,39 @@ final class SettingsStore {
             self.topCommandsLimit = .five
         }
 
+        self.favoriteCommandIDs = defaults.stringArray(forKey: Keys.favoriteCommandIDs) ?? []
+
         self.recentCommandUsage = Self.loadCodable(
             [String: RecentCommandUsage].self,
             from: defaults,
             forKey: Keys.recentCommandUsage
         ) ?? [:]
+    }
+
+    func isFavoriteCommand(_ id: String) -> Bool {
+        favoriteCommandIDs.contains(id)
+    }
+
+    @discardableResult
+    func toggleFavoriteCommand(_ id: String) -> Bool {
+        if let idx = favoriteCommandIDs.firstIndex(of: id) {
+            favoriteCommandIDs.remove(at: idx)
+            return false
+        }
+        favoriteCommandIDs.append(id)
+        return true
+    }
+
+    func removeFavoriteCommand(_ id: String) {
+        favoriteCommandIDs.removeAll { $0 == id }
+    }
+
+    func moveFavoriteCommand(at index: Int, delta: Int) {
+        let target = index + delta
+        guard favoriteCommandIDs.indices.contains(index),
+              favoriteCommandIDs.indices.contains(target)
+        else { return }
+        favoriteCommandIDs.swapAt(index, target)
     }
 
     func recordRecentCommand(_ id: String, now: TimeInterval = Date().timeIntervalSince1970) {
@@ -1096,6 +1130,7 @@ final class SettingsStore {
             displayPreference: displayPreference,
             topCommandsMode: topCommandsMode,
             topCommandsLimit: topCommandsLimit,
+            favoriteCommandIDs: favoriteCommandIDs,
             quicklinks: quicklinks,
             calendarRange: calendarRange,
             remindersFilter: remindersFilter,
@@ -1190,6 +1225,7 @@ final class SettingsStore {
         if let v = snapshot.displayPreference { displayPreference = v }
         if let v = snapshot.topCommandsMode { topCommandsMode = v }
         if let v = snapshot.topCommandsLimit { topCommandsLimit = v }
+        if let v = snapshot.favoriteCommandIDs { favoriteCommandIDs = v }
         if let v = snapshot.quicklinks { quicklinks = v }
         if let v = snapshot.calendarRange { calendarRange = v }
         if let v = snapshot.remindersFilter { remindersFilter = v }

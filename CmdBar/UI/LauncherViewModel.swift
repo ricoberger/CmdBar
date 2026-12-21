@@ -645,7 +645,7 @@ final class LauncherViewModel {
                 }
             case .app(let app):
                 hints.append(FooterShortcutHint(key: "↩", label: "Open"))
-                if app.isUninstallable && selected.recentCommandID == nil {
+                if app.isUninstallable && selected.recentCommandID == nil && selected.favoriteCommandID == nil {
                     hints.append(FooterShortcutHint(key: "⌘⌫", label: "Uninstall"))
                 }
             case .calendarEvent(let event):
@@ -2429,6 +2429,24 @@ final class LauncherViewModel {
         rebuildResults()
     }
 
+    @discardableResult
+    func toggleSelectedFavoriteCommand() -> Bool {
+        guard let selected = selectedResult,
+              let favID = RecentCommandID.favoriteIdentifier(for: selected.kind)
+        else { return false }
+
+        let prevIndex = selectedIndex
+        let added = settings.toggleFavoriteCommand(favID)
+        statusMessage = added
+            ? "Added \"\(selected.title)\" to Favorites"
+            : "Removed \"\(selected.title)\" from Favorites"
+        rebuildResults()
+        if !results.isEmpty {
+            selectedIndex = min(prevIndex, results.count - 1)
+        }
+        return true
+    }
+
     func deleteSelectedClipboardEntry() {
         guard let selected = selectedResult else { return }
         if let recentID = selected.recentCommandID {
@@ -2451,6 +2469,7 @@ final class LauncherViewModel {
                 selectedIndex = min(prevIndex, results.count - 1)
             }
         case .app(let app):
+            guard selected.favoriteCommandID == nil else { return }
             beginUninstall(app)
         case .aiHistoryItem(let summary):
             let prevIndex = selectedIndex
@@ -2897,13 +2916,36 @@ final class LauncherViewModel {
             }
         }
 
+        var displayedFavoriteIDs: Set<String> = []
+        if !settings.favoriteCommandIDs.isEmpty {
+            var favoriteItems: [SearchResult] = []
+            for favID in settings.favoriteCommandIDs {
+                if let resolved = resolveCommandResult(
+                    id: favID,
+                    score: 13_500 - favoriteItems.count,
+                    allowContainerRootCommands: true,
+                    idPrefix: "favorite-",
+                    recentCommandID: nil,
+                    favoriteCommandID: favID
+                ) {
+                    favoriteItems.append(resolved)
+                    displayedFavoriteIDs.insert(favID)
+                }
+            }
+            items.append(contentsOf: favoriteItems)
+        }
+
         let recentLimit = settings.topCommandsLimit.rawValue
         if settings.topCommandsMode != .off, recentLimit > 0 {
             var recentItems: [SearchResult] = []
-            for recentID in settings.rankedRecentCommandIDs() {
-                if let resolved = resolveRecentResult(
+            for recentID in settings.rankedRecentCommandIDs() where !displayedFavoriteIDs.contains(recentID) {
+                if let resolved = resolveCommandResult(
                     id: recentID,
-                    score: 12_000 - recentItems.count
+                    score: 12_000 - recentItems.count,
+                    allowContainerRootCommands: false,
+                    idPrefix: "recent-",
+                    recentCommandID: recentID,
+                    favoriteCommandID: nil
                 ) {
                     recentItems.append(resolved)
                     if recentItems.count >= recentLimit {
@@ -2930,7 +2972,14 @@ final class LauncherViewModel {
         return items
     }
 
-    private func resolveRecentResult(id: String, score: Int) -> SearchResult? {
+    private func resolveCommandResult(
+        id: String,
+        score: Int,
+        allowContainerRootCommands: Bool,
+        idPrefix: String,
+        recentCommandID: String?,
+        favoriteCommandID: String?
+    ) -> SearchResult? {
         guard let separatorIndex = id.firstIndex(of: ":") else { return nil }
         let prefix = id[..<separatorIndex]
         let value = String(id[id.index(after: separatorIndex)...])
@@ -2939,7 +2988,8 @@ final class LauncherViewModel {
         switch prefix {
         case "root":
             guard let command = RootCommand(rawValue: value),
-                  command.isLeafCommand,
+                  command != .settings,
+                  (allowContainerRootCommands || command.isLeafCommand),
                   settings.isCommandEnabled(command)
             else { return nil }
             base = SearchResult(
@@ -3137,7 +3187,7 @@ final class LauncherViewModel {
 
         guard let base else { return nil }
         return SearchResult(
-            id: "recent-\(base.id)",
+            id: "\(idPrefix)\(base.id)",
             title: base.title,
             subtitle: base.subtitle,
             category: base.category,
@@ -3148,7 +3198,8 @@ final class LauncherViewModel {
             appIcon: base.appIcon,
             kind: base.kind,
             score: score,
-            recentCommandID: id
+            recentCommandID: recentCommandID,
+            favoriteCommandID: favoriteCommandID
         )
     }
 

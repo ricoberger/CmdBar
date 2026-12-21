@@ -84,7 +84,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
 
     var keywords: [String] {
         switch self {
-        case .general: return ["general", "hotkey", "shortcut", "launch", "login", "startup", "update", "version", "accessibility", "full disk access", "permissions", "paste", "auto-paste", "display", "screen", "monitor", "export", "import", "backup"]
+        case .general: return ["general", "hotkey", "shortcut", "launch", "login", "startup", "update", "version", "accessibility", "full disk access", "permissions", "paste", "auto-paste", "display", "screen", "monitor", "export", "import", "backup", "top commands", "recent", "most used", "suggested", "favorites"]
         case .ai: return ["ai", "chat", "llm", "apple intelligence", "openai", "anthropic", "claude", "gemini", "openrouter", "ollama", "api", "key", "model", "quick actions", "grammar", "rewrite", "summarize", "history", "system prompt", "shortcut", "hotkey"]
         case .apps: return ["app", "apps", "applications", "index", "refresh", "paths", "folders", "shortcut", "hotkey"]
         case .calendar: return ["calendar", "events", "meetings", "schedule", "range", "today", "shortcut", "hotkey"]
@@ -1601,6 +1601,47 @@ struct SettingsView: View {
                 }
             }
 
+            Section("Favorites") {
+                if settings.favoriteCommandIDs.isEmpty {
+                    Text("No favorite commands")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(Array(settings.favoriteCommandIDs.enumerated()), id: \.element) { index, favID in
+                        HStack(spacing: 10) {
+                            Text(favoriteDisplayTitle(for: favID))
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                            Spacer()
+                            Button {
+                                settings.moveFavoriteCommand(at: index, delta: -1)
+                            } label: {
+                                Image(systemName: "chevron.up")
+                            }
+                            .buttonStyle(.borderless)
+                            .disabled(index == 0)
+                            .help("Move up")
+
+                            Button {
+                                settings.moveFavoriteCommand(at: index, delta: 1)
+                            } label: {
+                                Image(systemName: "chevron.down")
+                            }
+                            .buttonStyle(.borderless)
+                            .disabled(index == settings.favoriteCommandIDs.count - 1)
+                            .help("Move down")
+
+                            Button(role: .destructive) {
+                                settings.removeFavoriteCommand(favID)
+                            } label: {
+                                Image(systemName: "trash")
+                            }
+                            .buttonStyle(.borderless)
+                            .help("Remove from Favorites")
+                        }
+                    }
+                }
+            }
+
             Section("Backup") {
                 LabeledContent("Settings") {
                     HStack(spacing: 8) {
@@ -1932,6 +1973,54 @@ struct SettingsView: View {
                     }
                 }
             }
+        }
+    }
+
+    private func favoriteDisplayTitle(for id: String) -> String {
+        guard let separatorIndex = id.firstIndex(of: ":") else { return id }
+        let prefix = id[..<separatorIndex]
+        let value = String(id[id.index(after: separatorIndex)...])
+
+        switch prefix {
+        case "root":
+            return RootCommand(rawValue: value)?.title ?? value
+        case "ai":
+            return AISubcommand(rawValue: value)?.rootTitle ?? value
+        case "ai-action":
+            if let uuid = UUID(uuidString: value),
+               let action = settings.aiQuickActions.first(where: { $0.id == uuid }) {
+                return "AI: \(action.name)"
+            }
+            return "AI Quick Action"
+        case "generator":
+            return GeneratorSubcommand(rawValue: value)?.title ?? value
+        case "transform":
+            return TransformSubcommand(rawValue: value)?.title ?? value
+        case "safari":
+            return SafariSubcommand(rawValue: value)?.title ?? value
+        case "window":
+            return value == "switch" ? "Window: Switch" : value
+        case "window-layout":
+            return WindowLayoutAction(rawValue: value)?.title ?? value
+        case "app":
+            if let app = apps.apps.first(where: { $0.id == value }) {
+                return app.name
+            }
+            return URL(fileURLWithPath: value).deletingPathExtension().lastPathComponent
+        case "script":
+            return scripts.sources.first(where: { $0.id == value })?.displayTitle ?? value
+        case "quicklink":
+            if let uuid = UUID(uuidString: value),
+               let link = settings.quicklinks.first(where: { $0.id == uuid }) {
+                return link.displayTitle
+            }
+            return "Quicklink"
+        case "system":
+            return SystemSubcommand(rawValue: value)?.title ?? value
+        case "system-pane":
+            return SystemCommands.systemSettingsPanes().first(where: { $0.id == value })?.title ?? value
+        default:
+            return id
         }
     }
 

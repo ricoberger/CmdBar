@@ -1107,6 +1107,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                     self.viewModel.toggleSelectedStockWatchlist()
                     return nil
                 }
+                if self.viewModel.toggleSelectedFavoriteCommand() {
+                    return nil
+                }
                 return event
 
             case kVK_ANSI_Y where mods == .command:
