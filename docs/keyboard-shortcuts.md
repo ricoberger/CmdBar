@@ -5,29 +5,32 @@
 CmdBar is designed to be operated entirely from the keyboard while keeping focus
 in the search field.
 
-| Shortcut                                | Action                                                                                        |
-| --------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `⌘Space`                                | Toggle CmdBar (configurable in **Settings → General**)                                        |
-| `↑` / `↓` or `⌃P` / `⌃N` or `⌃K` / `⌃J` | Move selection up / down                                                                      |
-| `←` / `→` or `⌃H` / `⌃L`                | Move selection left / right (in grid views like **Emoji**)                                    |
-| `↩`                                     | Run primary action (open, launch, paste, enter sub-view)                                      |
-| `⌘↩`                                    | Run secondary action (e.g. copy only, reveal in Finder, join meeting, complete reminder)      |
-| `⇥` / `⇧⇥`                              | Cycle inline dropdown filters, date ranges, or Quick Switch languages                         |
-| `⌘N`                                    | Create a new item (Calendar event, Note, Reminder, or Script form)                            |
-| `⌘R`                                    | Refresh results, regenerate values, or restart Dictation                                      |
-| `⌘Y`                                    | Toggle split-pane preview (Clipboard, Files, Calendar, Reminders, and Scripts with `preview`) |
-| `⌘⌫`                                    | Delete or uninstall selected item (Clipboard entry, Reminder, active Timer, or App uninstall) |
-| `⌘,`                                    | Open **Settings**                                                                             |
-| `⎋`                                     | Navigate back one level, or dismiss CmdBar from root                                          |
+| Shortcut                                | Action                                                                                                                   |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `⌘Space`                                | Toggle CmdBar (configurable in **Settings → General**)                                                                   |
+| `↑` / `↓` or `⌃P` / `⌃N` or `⌃K` / `⌃J` | Move selection up / down                                                                                                 |
+| `←` / `→` or `⌃H` / `⌃L`                | Move selection left / right (in grid views like **Emoji**)                                                               |
+| `↩`                                     | Run primary action (open, launch, paste, enter sub-view)                                                                 |
+| `⌘↩`                                    | Run secondary action (e.g. copy only, reveal in Finder, join meeting, complete reminder)                                 |
+| `⇥` / `⇧⇥`                              | Cycle inline dropdown filters, date ranges, or Quick Switch languages                                                    |
+| `⌘N`                                    | Create a new item (Calendar event, Note, Reminder, or Script form)                                                       |
+| `⌘R`                                    | Refresh results, regenerate values, or restart Dictation                                                                 |
+| `⌘S`                                    | Toggle Favorite on selected command (or Watchlist in **Stocks** / swap languages in **Translator**)                      |
+| `⌘Y`                                    | Toggle split-pane preview (Clipboard, Files, Calendar, Reminders, and Scripts with `preview`)                            |
+| `⌘⌫`                                    | Delete, remove, or uninstall selected item (Top Commands row, Clipboard entry, Reminder, active Timer, or App uninstall) |
+| `⌘,`                                    | Open **Settings**                                                                                                        |
+| `⎋`                                     | Navigate back one level, or dismiss CmdBar from root                                                                     |
 
 > **Note:** Pressing `⌫` only deletes text in the search field — it never
 > navigates back.
 
 ## Root Search Behavior
 
-- **Empty query**: Displays only enabled root commands in alphabetical order
-  (with **Settings** last), plus any active timers or available updates at the
-  top.
+- **Empty query**: Displays any available **Update**, active **Timers**, pinned
+  **Favorites**, and **Top Commands** (**Recent**, **Most Used**, or
+  **Suggested**) at the top, followed by all enabled root **Commands** in
+  alphabetical order (with **Settings** last). When no top sections are present,
+  only the alphabetical command list is shown without section headers.
 - **Typing a query**: Searches enabled root commands, subcommands, custom
   scripts, quicklinks (including `<alias> <arg>` inline triggers), apps, window
   layouts, and inline Calculator / Converter expressions.
@@ -50,6 +53,14 @@ Open **Settings → General** to configure:
   `⌘↩` always copies without pasting.
 - **Display**: Choose which screen CmdBar opens on — **Primary Display**,
   **Mouse Display**, or **Active Window Display**.
+- **Top Commands**: Choose how automatically ranked commands appear above the
+  alphabetical list (**Off**, **Recent**, **Most Used**, or **Suggested**
+  frecency), set how many items to show (`3`, `5`, `8`, or `10`), or **Clear**
+  local usage history. Usage history stays local and is excluded from settings
+  exports.
+- **Favorites**: Reorder or remove commands pinned with `⌘S` in the launcher.
+  Favorites appear above **Top Commands** (deduplicated from **Top Commands**)
+  and are included in settings exports.
 - **Backup (Export / Import)**: Export your CmdBar configuration (hotkeys,
   enabled commands, quicklinks, scripts folder, exclusions, window settings,
   etc.) to a JSON file and import it on another Mac. Keychain secrets (AI API

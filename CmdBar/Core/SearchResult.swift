@@ -213,6 +213,16 @@ enum RecentCommandID {
             return nil
         }
     }
+
+    /// Returns a canonical, stable identifier if `kind` can be starred as a Favorite,
+    /// or `nil` if it is not eligible. Unlike Top Commands, Favorites also allow
+    /// container root commands (every `RootCommand` except `.settings`).
+    static func favoriteIdentifier(for kind: SearchResultKind) -> String? {
+        if case .rootCommand(let command) = kind {
+            return command == .settings ? nil : "root:\(command.rawValue)"
+        }
+        return identifier(for: kind)
+    }
 }
 
 enum ResultCategory: String, CaseIterable {
@@ -301,6 +311,7 @@ struct SearchResult: Identifiable {
     let kind: SearchResultKind
     let score: Int
     let recentCommandID: String?
+    let favoriteCommandID: String?
 
     init(
         id: String,
@@ -314,7 +325,8 @@ struct SearchResult: Identifiable {
         appIcon: NSImage?,
         kind: SearchResultKind,
         score: Int,
-        recentCommandID: String? = nil
+        recentCommandID: String? = nil,
+        favoriteCommandID: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -328,6 +340,7 @@ struct SearchResult: Identifiable {
         self.kind = kind
         self.score = score
         self.recentCommandID = recentCommandID
+        self.favoriteCommandID = favoriteCommandID
     }
 
     var isDeletable: Bool {
