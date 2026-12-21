@@ -165,8 +165,34 @@ nonisolated enum DisplayPreference: String, CaseIterable, Identifiable, Codable,
     }
 }
 
-nonisolated enum RecentCommandsLimit: Int, CaseIterable, Identifiable, Codable, Sendable {
-    case off = 0
+nonisolated enum TopCommandsMode: String, CaseIterable, Identifiable, Codable, Sendable {
+    case off
+    case recent
+    case mostUsed
+    case suggested
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .off: return "Off"
+        case .recent: return "Recent"
+        case .mostUsed: return "Most Used"
+        case .suggested: return "Suggested"
+        }
+    }
+
+    var sectionHeader: String? {
+        switch self {
+        case .off: return nil
+        case .recent: return "Recent"
+        case .mostUsed: return "Most Used"
+        case .suggested: return "Suggested"
+        }
+    }
+}
+
+nonisolated enum TopCommandsLimit: Int, CaseIterable, Identifiable, Codable, Sendable {
     case three = 3
     case five = 5
     case eight = 8
@@ -176,7 +202,6 @@ nonisolated enum RecentCommandsLimit: Int, CaseIterable, Identifiable, Codable, 
 
     var title: String {
         switch self {
-        case .off: return "Off"
         case .three: return "3"
         case .five: return "5"
         case .eight: return "8"
@@ -188,6 +213,11 @@ nonisolated enum RecentCommandsLimit: Int, CaseIterable, Identifiable, Codable, 
 nonisolated struct RecentCommandUsage: Codable, Equatable, Sendable {
     var count: Int
     var lastUsed: TimeInterval
+
+    func frecencyScore(now: TimeInterval = Date().timeIntervalSince1970) -> Double {
+        let ageDays = max(0, (now - lastUsed) / 86_400)
+        return Double(count) / (1.0 + ageDays / 14.0)
+    }
 }
 
 nonisolated struct SettingsSnapshot: Codable, Equatable, Sendable {
@@ -238,7 +268,8 @@ nonisolated struct SettingsSnapshot: Codable, Equatable, Sendable {
     var emojiSkinTone: EmojiSkinTone?
     var autoPasteOnSelect: Bool?
     var displayPreference: DisplayPreference?
-    var recentCommandsLimit: RecentCommandsLimit?
+    var topCommandsMode: TopCommandsMode?
+    var topCommandsLimit: TopCommandsLimit?
     var quicklinks: [Quicklink]?
     var calendarRange: CalendarRange?
     var remindersFilter: ReminderFilter?
@@ -571,8 +602,12 @@ final class SettingsStore {
         didSet { defaults.set(displayPreference.rawValue, forKey: Keys.displayPreference) }
     }
 
-    var recentCommandsLimit: RecentCommandsLimit {
-        didSet { defaults.set(recentCommandsLimit.rawValue, forKey: Keys.recentCommandsLimit) }
+    var topCommandsMode: TopCommandsMode {
+        didSet { defaults.set(topCommandsMode.rawValue, forKey: Keys.topCommandsMode) }
+    }
+
+    var topCommandsLimit: TopCommandsLimit {
+        didSet { defaults.set(topCommandsLimit.rawValue, forKey: Keys.topCommandsLimit) }
     }
 
     /// Per-command usage statistics (`count` + `lastUsed`) used to populate the Recent section.
@@ -711,7 +746,8 @@ final class SettingsStore {
         static let clipboardRetentionDays = "cmdbar.clipboardRetentionDays"
         static let autoPasteOnSelect = "cmdbar.autoPasteOnSelect"
         static let displayPreference = "cmdbar.displayPreference"
-        static let recentCommandsLimit = "cmdbar.recentCommandsLimit"
+        static let topCommandsMode = "cmdbar.topCommandsMode"
+        static let topCommandsLimit = "cmdbar.topCommandsLimit"
         static let recentCommandUsage = "cmdbar.recentCommandUsage"
         static let aiNewChatHotkey = "cmdbar.aiNewChatHotkey"
         static let aiHistoryHotkey = "cmdbar.aiHistoryHotkey"
@@ -879,12 +915,15 @@ final class SettingsStore {
         self.displayPreference = defaults.string(forKey: Keys.displayPreference)
             .flatMap(DisplayPreference.init(rawValue:)) ?? .primary
 
-        if defaults.object(forKey: Keys.recentCommandsLimit) != nil {
-            self.recentCommandsLimit = RecentCommandsLimit(
-                rawValue: defaults.integer(forKey: Keys.recentCommandsLimit)
+        self.topCommandsMode = defaults.string(forKey: Keys.topCommandsMode)
+            .flatMap(TopCommandsMode.init(rawValue:)) ?? .recent
+
+        if defaults.object(forKey: Keys.topCommandsLimit) != nil {
+            self.topCommandsLimit = TopCommandsLimit(
+                rawValue: defaults.integer(forKey: Keys.topCommandsLimit)
             ) ?? .five
         } else {
-            self.recentCommandsLimit = .five
+            self.topCommandsLimit = .five
         }
 
         self.recentCommandUsage = Self.loadCodable(
@@ -895,6 +934,7 @@ final class SettingsStore {
     }
 
     func recordRecentCommand(_ id: String, now: TimeInterval = Date().timeIntervalSince1970) {
+        guard topCommandsMode != .off else { return }
         var updated = recentCommandUsage
         if var existing = updated[id] {
             existing.count += 1
@@ -903,9 +943,12 @@ final class SettingsStore {
         } else {
             updated[id] = RecentCommandUsage(count: 1, lastUsed: now)
         }
-        if updated.count > 64 {
+        if updated.count > 128 {
             let keep = updated
                 .sorted { lhs, rhs in
+                    let lScore = lhs.value.frecencyScore(now: now)
+                    let rScore = rhs.value.frecencyScore(now: now)
+                    if lScore != rScore { return lScore > rScore }
                     if lhs.value.lastUsed != rhs.value.lastUsed {
                         return lhs.value.lastUsed > rhs.value.lastUsed
                     }
@@ -914,7 +957,7 @@ final class SettingsStore {
                     }
                     return lhs.key < rhs.key
                 }
-                .prefix(64)
+                .prefix(128)
             updated = Dictionary(uniqueKeysWithValues: keep.map { ($0.key, $0.value) })
         }
         recentCommandUsage = updated
@@ -931,18 +974,54 @@ final class SettingsStore {
         recentCommandUsage = [:]
     }
 
-    func rankedRecentCommandIDs() -> [String] {
-        recentCommandUsage
-            .sorted { lhs, rhs in
-                if lhs.value.lastUsed != rhs.value.lastUsed {
-                    return lhs.value.lastUsed > rhs.value.lastUsed
+    func rankedRecentCommandIDs(
+        mode: TopCommandsMode? = nil,
+        now: TimeInterval = Date().timeIntervalSince1970
+    ) -> [String] {
+        let effectiveMode = mode ?? topCommandsMode
+        switch effectiveMode {
+        case .off:
+            return []
+        case .recent:
+            return recentCommandUsage
+                .sorted { lhs, rhs in
+                    if lhs.value.lastUsed != rhs.value.lastUsed {
+                        return lhs.value.lastUsed > rhs.value.lastUsed
+                    }
+                    if lhs.value.count != rhs.value.count {
+                        return lhs.value.count > rhs.value.count
+                    }
+                    return lhs.key < rhs.key
                 }
-                if lhs.value.count != rhs.value.count {
-                    return lhs.value.count > rhs.value.count
+                .map(\.key)
+        case .mostUsed:
+            return recentCommandUsage
+                .sorted { lhs, rhs in
+                    if lhs.value.count != rhs.value.count {
+                        return lhs.value.count > rhs.value.count
+                    }
+                    if lhs.value.lastUsed != rhs.value.lastUsed {
+                        return lhs.value.lastUsed > rhs.value.lastUsed
+                    }
+                    return lhs.key < rhs.key
                 }
-                return lhs.key < rhs.key
-            }
-            .map(\.key)
+                .map(\.key)
+        case .suggested:
+            return recentCommandUsage
+                .sorted { lhs, rhs in
+                    let lScore = lhs.value.frecencyScore(now: now)
+                    let rScore = rhs.value.frecencyScore(now: now)
+                    if lScore != rScore { return lScore > rScore }
+                    if lhs.value.lastUsed != rhs.value.lastUsed {
+                        return lhs.value.lastUsed > rhs.value.lastUsed
+                    }
+                    if lhs.value.count != rhs.value.count {
+                        return lhs.value.count > rhs.value.count
+                    }
+                    return lhs.key < rhs.key
+                }
+                .map(\.key)
+        }
     }
 
     func recordEmojiUsage(_ id: String, now: TimeInterval = Date().timeIntervalSince1970) {
@@ -1015,7 +1094,8 @@ final class SettingsStore {
             emojiSkinTone: emojiSkinTone,
             autoPasteOnSelect: autoPasteOnSelect,
             displayPreference: displayPreference,
-            recentCommandsLimit: recentCommandsLimit,
+            topCommandsMode: topCommandsMode,
+            topCommandsLimit: topCommandsLimit,
             quicklinks: quicklinks,
             calendarRange: calendarRange,
             remindersFilter: remindersFilter,
@@ -1108,7 +1188,8 @@ final class SettingsStore {
         if let v = snapshot.emojiSkinTone { emojiSkinTone = v }
         if let v = snapshot.autoPasteOnSelect { autoPasteOnSelect = v }
         if let v = snapshot.displayPreference { displayPreference = v }
-        if let v = snapshot.recentCommandsLimit { recentCommandsLimit = v }
+        if let v = snapshot.topCommandsMode { topCommandsMode = v }
+        if let v = snapshot.topCommandsLimit { topCommandsLimit = v }
         if let v = snapshot.quicklinks { quicklinks = v }
         if let v = snapshot.calendarRange { calendarRange = v }
         if let v = snapshot.remindersFilter { remindersFilter = v }

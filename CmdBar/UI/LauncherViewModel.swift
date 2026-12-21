@@ -2897,8 +2897,8 @@ final class LauncherViewModel {
             }
         }
 
-        let recentLimit = settings.recentCommandsLimit.rawValue
-        if recentLimit > 0 {
+        let recentLimit = settings.topCommandsLimit.rawValue
+        if settings.topCommandsMode != .off, recentLimit > 0 {
             var recentItems: [SearchResult] = []
             for recentID in settings.rankedRecentCommandIDs() {
                 if let resolved = resolveRecentResult(
