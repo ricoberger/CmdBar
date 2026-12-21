@@ -925,12 +925,15 @@ struct LauncherView: View {
     private func calendarDayHeader(at index: Int) -> String? {
         guard viewModel.activeRootCommand == .calendar,
               viewModel.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              viewModel.results.indices.contains(index),
               case .calendarEvent(let event) = viewModel.results[index].kind
         else {
             return nil
         }
         let currentDay = event.daySectionTitle()
-        if index > 0, case .calendarEvent(let previousEvent) = viewModel.results[index - 1].kind {
+        if index > 0,
+           viewModel.results.indices.contains(index - 1),
+           case .calendarEvent(let previousEvent) = viewModel.results[index - 1].kind {
             if previousEvent.daySectionTitle() == currentDay {
                 return nil
             }
@@ -940,7 +943,8 @@ struct LauncherView: View {
 
     private func stockSectionHeader(at index: Int) -> String? {
         guard viewModel.activeRootCommand == .stocks,
-              !viewModel.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+              !viewModel.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              viewModel.results.indices.contains(index)
         else {
             return nil
         }
@@ -955,6 +959,9 @@ struct LauncherView: View {
         }
         if index == 0 {
             return isSearchMatch ? "Search Results" : "Watchlist"
+        }
+        guard viewModel.results.indices.contains(index - 1) else {
+            return nil
         }
         let prevIsSearchMatch: Bool
         switch viewModel.results[index - 1].kind {
