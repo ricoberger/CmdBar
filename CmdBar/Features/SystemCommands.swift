@@ -5,6 +5,7 @@ import CoreAudio
 import CoreGraphics
 import Darwin
 import Foundation
+import UniformTypeIdentifiers
 
 nonisolated enum AudioDirection: Sendable {
     case output
@@ -18,6 +19,18 @@ nonisolated struct AudioDevice: Identifiable, Hashable, Sendable {
     let isDefault: Bool
 
     var id: String { uid }
+}
+
+nonisolated struct SystemSettingsPane: Identifiable, Hashable, Sendable {
+    let id: String
+    let title: String
+    let subtitle: String
+    let bundleID: String?
+    let bundleURL: URL
+    let keywords: [String]
+    let symbolName: String?
+    let iconContentTypeIdentifier: String?
+    let isThirdParty: Bool
 }
 
 nonisolated struct SystemConfirmationPrompt: Equatable, Sendable {
@@ -41,6 +54,7 @@ nonisolated enum SystemSubcommand: String, CaseIterable, Identifiable, Hashable,
     case previousTrack
     case quitAllApps
     case restart
+    case settings
     case setVolume
     case showDesktop
     case shutDown
@@ -79,6 +93,7 @@ nonisolated enum SystemSubcommand: String, CaseIterable, Identifiable, Hashable,
         case .previousTrack: return "Previous Track"
         case .quitAllApps: return "Quit All Apps"
         case .restart: return "Restart"
+        case .settings: return "Settings"
         case .setVolume: return "Set Volume"
         case .showDesktop: return "Show Desktop"
         case .shutDown: return "Shut Down"
@@ -113,6 +128,7 @@ nonisolated enum SystemSubcommand: String, CaseIterable, Identifiable, Hashable,
         case .previousTrack: return "Return to the previous media track"
         case .quitAllApps: return "Quit all running apps except Finder"
         case .restart: return "Restart your Mac"
+        case .settings: return "Search and open macOS System Settings panes"
         case .setVolume: return "Set output volume to a custom percentage"
         case .showDesktop: return "Reveal the desktop via Mission Control"
         case .shutDown: return "Shut down your Mac"
@@ -147,6 +163,7 @@ nonisolated enum SystemSubcommand: String, CaseIterable, Identifiable, Hashable,
         case .previousTrack: return "backward"
         case .quitAllApps: return "xmark.circle"
         case .restart: return "arrow.clockwise"
+        case .settings: return "gearshape"
         case .setVolume: return "slider.horizontal.3"
         case .showDesktop: return "menubar.dock.rectangle"
         case .shutDown: return "power"
@@ -181,6 +198,7 @@ nonisolated enum SystemSubcommand: String, CaseIterable, Identifiable, Hashable,
         case .previousTrack: return ["previous", "prev", "back", "track", "song", "media", "music"]
         case .quitAllApps: return ["quit", "close", "exit", "all", "apps", "applications"]
         case .restart: return ["restart", "reboot"]
+        case .settings: return ["settings", "preferences", "system settings", "system preferences", "pane"]
         case .setVolume: return ["set", "volume", "sound", "audio", "level", "percent"]
         case .showDesktop: return ["show", "desktop", "mission control", "wallpaper"]
         case .shutDown: return ["shutdown", "shut down", "power off"]
@@ -208,7 +226,7 @@ nonisolated enum SystemSubcommand: String, CaseIterable, Identifiable, Hashable,
     }
 
     var opensSubView: Bool {
-        audioDirection != nil || self == .setVolume
+        audioDirection != nil || self == .setVolume || self == .settings
     }
 
     var confirmationPrompt: SystemConfirmationPrompt? {
@@ -294,7 +312,7 @@ enum SystemCommands {
         }
 
         switch command {
-        case .audioInput, .audioOutput, .setVolume:
+        case .audioInput, .audioOutput, .settings, .setVolume:
             return .success(nil)
 
         case .lockScreen:
@@ -1016,5 +1034,308 @@ enum SystemCommands {
             return nil
         }
         return value
+    }
+
+    // MARK: - System Settings Panes
+
+    static func systemSettingsPanes() -> [SystemSettingsPane] {
+        SystemSettingsScanner.panes()
+    }
+
+    static func icon(for pane: SystemSettingsPane) -> NSImage? {
+        SystemSettingsScanner.icon(for: pane)
+    }
+
+    static func openSystemSettingsPane(_ pane: SystemSettingsPane) {
+        if !pane.isThirdParty,
+           let bundleID = pane.bundleID,
+           let url = URL(string: "x-apple.systempreferences:\(bundleID)") {
+            NSWorkspace.shared.open(url)
+            return
+        }
+        NSWorkspace.shared.open(pane.bundleURL)
+    }
+}
+
+enum SystemSettingsScanner {
+    private nonisolated static let defaultExtensionsDirectory = URL(
+        fileURLWithPath: "/System/Library/ExtensionKit/Extensions",
+        isDirectory: true
+    )
+    private nonisolated static let settingsExtensionPoint = "com.apple.Settings.extension.ui"
+
+    private nonisolated static let nameOverrides: [String: String] = [
+        "com.apple.Battery-Settings.extension": "Battery"
+    ]
+
+    private nonisolated static let iconContentTypeOverrides: [String: String] = [
+        "com.apple.Battery-Settings.extension": "com.apple.graphic-icon.battery"
+    ]
+
+    private nonisolated static let skippedBundleIDs: Set<String> = [
+        "com.apple.FollowUpSettings.FollowUpSettingsExtension",
+        "com.apple.HeadphoneSettings"
+    ]
+
+    private struct Cache {
+        let directoryDates: [Date?]
+        let languages: [String]
+        let panes: [SystemSettingsPane]
+    }
+
+    private static var cache: Cache?
+    private static var iconCache: [String: NSImage] = [:]
+
+    static func panes() -> [SystemSettingsPane] {
+        let prefPaneDirs = defaultPreferencePaneDirectories()
+        let allDirs = [defaultExtensionsDirectory] + prefPaneDirs
+        let dates = allDirs.map {
+            try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        }
+        let languages = Locale.preferredLanguages
+        if let cache, cache.directoryDates == dates, cache.languages == languages {
+            return cache.panes
+        }
+
+        let scanned = scan(
+            extensionsDirectory: defaultExtensionsDirectory,
+            preferencePaneDirectories: prefPaneDirs
+        )
+        cache = Cache(directoryDates: dates, languages: languages, panes: scanned)
+        return scanned
+    }
+
+    static func icon(for pane: SystemSettingsPane) -> NSImage? {
+        if pane.symbolName != nil {
+            return nil
+        }
+        if let cached = iconCache[pane.id] {
+            return cached
+        }
+        let image: NSImage
+        if let typeID = pane.iconContentTypeIdentifier, let utType = UTType(typeID) {
+            image = NSWorkspace.shared.icon(for: utType)
+        } else {
+            image = NSWorkspace.shared.icon(forFile: pane.bundleURL.path)
+        }
+        image.size = NSSize(width: 32, height: 32)
+        iconCache[pane.id] = image
+        return image
+    }
+
+    nonisolated static func defaultPreferencePaneDirectories() -> [URL] {
+        [
+            URL(fileURLWithPath: "/Library/PreferencePanes", isDirectory: true),
+            FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/PreferencePanes", isDirectory: true)
+        ]
+    }
+
+    nonisolated static func scan(
+        extensionsDirectory: URL?,
+        preferencePaneDirectories: [URL]
+    ) -> [SystemSettingsPane] {
+        let fm = FileManager.default
+        var panes: [SystemSettingsPane] = []
+        var seenIDs: Set<String> = []
+
+        if let extensionsDirectory,
+           let items = try? fm.contentsOfDirectory(
+               at: extensionsDirectory,
+               includingPropertiesForKeys: nil,
+               options: [.skipsHiddenFiles]
+           ) {
+            for url in items where url.pathExtension == "appex" {
+                guard let pane = parseSettingsExtension(at: url) else { continue }
+                if seenIDs.insert(pane.id).inserted {
+                    panes.append(pane)
+                }
+            }
+        }
+
+        for dir in preferencePaneDirectories {
+            guard let items = try? fm.contentsOfDirectory(
+                at: dir,
+                includingPropertiesForKeys: nil,
+                options: [.skipsHiddenFiles]
+            ) else { continue }
+
+            for url in items where url.pathExtension == "prefPane" {
+                guard let pane = parsePreferencePane(at: url) else { continue }
+                if seenIDs.insert(pane.id).inserted {
+                    panes.append(pane)
+                }
+            }
+        }
+
+        return panes.sorted {
+            $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
+        }
+    }
+
+    private nonisolated static func parseSettingsExtension(at url: URL) -> SystemSettingsPane? {
+        guard let bundle = Bundle(url: url),
+              let info = bundle.infoDictionary,
+              isSettingsExtension(info: info),
+              let bundleID = bundle.bundleIdentifier ?? (info["CFBundleIdentifier"] as? String),
+              !bundleID.isEmpty,
+              !skippedBundleIDs.contains(bundleID)
+        else {
+            return nil
+        }
+
+        let localized = bundle.localizedInfoDictionary
+        let baseName = (info["CFBundleDisplayName"] as? String)
+            ?? (info["CFBundleName"] as? String)
+            ?? url.deletingPathExtension().lastPathComponent
+        let localizedName = (localized?["CFBundleDisplayName"] as? String)
+            ?? (localized?["CFBundleName"] as? String)
+        let title = nameOverrides[bundleID]
+            ?? nonEmpty(localizedName)
+            ?? nonEmpty(baseName)
+            ?? url.deletingPathExtension().lastPathComponent
+
+        var keywordSet = Set<String>()
+        if let english = englishDisplayName(in: bundle) ?? nonEmpty(baseName),
+           english.caseInsensitiveCompare(title) != .orderedSame {
+            keywordSet.insert(english)
+        }
+        for normalized in normalizedHyphenVariants(of: title) {
+            keywordSet.insert(normalized)
+        }
+
+        let settingsAttrs = (info["EXAppExtensionAttributes"] as? [String: Any])?[
+            "SettingsExtensionAttributes"
+        ] as? [String: Any]
+        if let searchTermsName = settingsAttrs?["searchTermsFileName"] as? String {
+            for term in loadSearchTerms(named: searchTermsName, in: bundle) {
+                keywordSet.insert(term)
+            }
+        }
+
+        return SystemSettingsPane(
+            id: "settings-ext-\(bundleID)",
+            title: title,
+            subtitle: "System Settings",
+            bundleID: bundleID,
+            bundleURL: url,
+            keywords: Array(keywordSet),
+            symbolName: nil,
+            iconContentTypeIdentifier: iconContentTypeOverrides[bundleID],
+            isThirdParty: false
+        )
+    }
+
+    private nonisolated static func parsePreferencePane(at url: URL) -> SystemSettingsPane? {
+        let bundle = Bundle(url: url)
+        let info = bundle?.infoDictionary ?? [:]
+        let localized = bundle?.localizedInfoDictionary
+        let fallbackName = url.deletingPathExtension().lastPathComponent
+        let rawTitle = (localized?["NSPrefPaneIconLabel"] as? String)
+            ?? (localized?["CFBundleDisplayName"] as? String)
+            ?? (localized?["CFBundleName"] as? String)
+            ?? (info["NSPrefPaneIconLabel"] as? String)
+            ?? (info["CFBundleDisplayName"] as? String)
+            ?? (info["CFBundleName"] as? String)
+            ?? fallbackName
+        let title = rawTitle
+            .replacingOccurrences(of: "\n", with: " ")
+            .replacingOccurrences(of: "\r", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let finalTitle = title.isEmpty ? fallbackName : title
+        let bundleID = bundle?.bundleIdentifier ?? (info["CFBundleIdentifier"] as? String)
+
+        var keywords = Set<String>(normalizedHyphenVariants(of: finalTitle))
+        if fallbackName.caseInsensitiveCompare(finalTitle) != .orderedSame {
+            keywords.insert(fallbackName)
+        }
+        keywords.insert("preference pane")
+
+        return SystemSettingsPane(
+            id: "prefpane-\(url.path)",
+            title: finalTitle,
+            subtitle: "Third-Party Preference Pane",
+            bundleID: bundleID,
+            bundleURL: url,
+            keywords: Array(keywords),
+            symbolName: nil,
+            iconContentTypeIdentifier: nil,
+            isThirdParty: true
+        )
+    }
+
+    private nonisolated static func isSettingsExtension(info: [String: Any]) -> Bool {
+        let exAttrs = info["EXAppExtensionAttributes"] as? [String: Any]
+        let exPoint = exAttrs?["EXExtensionPointIdentifier"] as? String
+        let nsPoint = (info["NSExtension"] as? [String: Any])?["NSExtensionPointIdentifier"] as? String
+        guard exPoint == settingsExtensionPoint || nsPoint == settingsExtensionPoint else {
+            return false
+        }
+        if let settingsAttrs = exAttrs?["SettingsExtensionAttributes"] as? [String: Any],
+           let allowsURL = settingsAttrs["allowsXAppleSystemPreferencesURLScheme"] as? Bool {
+            return allowsURL
+        }
+        return false
+    }
+
+    private nonisolated static func englishDisplayName(in bundle: Bundle) -> String? {
+        guard let enURL = bundle.url(forResource: "InfoPlist", withExtension: "strings", subdirectory: nil, localization: "en"),
+              let dict = NSDictionary(contentsOf: enURL) as? [String: String]
+        else {
+            return nil
+        }
+        return nonEmpty(dict["CFBundleDisplayName"]) ?? nonEmpty(dict["CFBundleName"])
+    }
+
+    private nonisolated static func loadSearchTerms(named name: String, in bundle: Bundle) -> [String] {
+        let url = bundle.url(forResource: name, withExtension: "searchTerms")
+            ?? bundle.url(forResource: name, withExtension: "searchTerms", subdirectory: nil, localization: "en")
+        guard let url,
+              let data = try? Data(contentsOf: url),
+              let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+        else {
+            return []
+        }
+
+        var terms = Set<String>()
+        for (_, value) in plist {
+            guard let group = value as? [String: Any],
+                  let entries = group["localizableStrings"] as? [[String: Any]]
+            else { continue }
+            for entry in entries {
+                if let title = entry["title"] as? String {
+                    let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !trimmed.isEmpty {
+                        terms.insert(trimmed)
+                    }
+                }
+                if let index = entry["index"] as? String {
+                    for part in index.split(separator: ",") {
+                        let word = part.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if word.count >= 2 {
+                            terms.insert(word)
+                        }
+                    }
+                }
+            }
+        }
+        return Array(terms)
+    }
+
+    private nonisolated static func normalizedHyphenVariants(of string: String) -> [String] {
+        let nonBreakingHyphen = "\u{2011}"
+        guard string.contains(nonBreakingHyphen) else { return [] }
+        let asciiHyphen = string.replacingOccurrences(of: nonBreakingHyphen, with: "-")
+        let noHyphen = string.replacingOccurrences(of: nonBreakingHyphen, with: "")
+        return [asciiHyphen, noHyphen]
+    }
+
+    private nonisolated static func nonEmpty(_ value: String?) -> String? {
+        guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty
+        else {
+            return nil
+        }
+        return trimmed
     }
 }

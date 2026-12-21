@@ -223,6 +223,7 @@ enum SearchResultKind {
     case stockWatchlist(symbol: String, name: String?, quote: StockQuote?)
     case stockSearchMatch(StockSearchMatch)
     case systemSubcommand(SystemSubcommand)
+    case systemSettingsPane(SystemSettingsPane)
     case audioDevice(AudioDevice, AudioDirection)
     case setVolume(Int)
     case quicklink(Quicklink)

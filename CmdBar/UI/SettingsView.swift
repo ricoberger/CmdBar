@@ -757,6 +757,10 @@ struct SettingsView: View {
                 LabeledContent("Toggle System: Audio Input") {
                     OptionalHotkeyRecorderView(hotkey: $settings.audioInputHotkey)
                 }
+
+                LabeledContent("Toggle System: Settings") {
+                    OptionalHotkeyRecorderView(hotkey: systemActionHotkeyBinding(for: .settings))
+                }
             }
 
             systemActionShortcutsSection(
