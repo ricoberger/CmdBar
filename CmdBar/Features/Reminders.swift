@@ -197,19 +197,22 @@ enum RemindersError: LocalizedError {
 @Observable
 final class RemindersManager {
     @ObservationIgnored private lazy var eventStore = EKEventStore()
+    private static var grantedInSession: Bool = false
 
     var accessState: CalendarAccessState {
         Self.currentAccessState()
     }
 
-    nonisolated static func currentAccessState() -> CalendarAccessState {
+    static func currentAccessState() -> CalendarAccessState {
         switch EKEventStore.authorizationStatus(for: .reminder) {
         case .fullAccess, .authorized:
             return .authorized
-        case .notDetermined:
-            return .notDetermined
-        default:
+        case .denied, .restricted:
             return .denied
+        case .notDetermined:
+            return grantedInSession ? .authorized : .notDetermined
+        @unknown default:
+            return grantedInSession ? .authorized : .denied
         }
     }
 
@@ -218,7 +221,12 @@ final class RemindersManager {
             return true
         }
         do {
-            return try await eventStore.requestFullAccessToReminders()
+            let granted = try await eventStore.requestFullAccessToReminders()
+            if granted {
+                Self.grantedInSession = true
+                eventStore = EKEventStore()
+            }
+            return granted
         } catch {
             return false
         }
