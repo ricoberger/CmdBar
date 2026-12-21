@@ -2690,6 +2690,9 @@ final class LauncherViewModel {
             }
 
         case .openWindow(let window):
+            if let targetApp = NSRunningApplication(processIdentifier: window.pid) {
+                NSApp.yieldActivation(to: targetApp)
+            }
             onDismiss?()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
                 Windows.focusWindow(window)
