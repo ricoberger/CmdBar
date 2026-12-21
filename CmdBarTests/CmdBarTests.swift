@@ -2757,6 +2757,19 @@ struct CmdBarTests {
         #expect(!vm.isSettingSystemVolume)
         #expect(vm.activeRootCommand == .system)
 
+        // Entering System: Settings sub-view sets breadcrumb, placeholder, and navigates back cleanly
+        #expect(SystemSubcommand.settings.opensSubView)
+        vm.enterSystemSettings()
+        #expect(vm.isBrowsingSystemSettings)
+        #expect(vm.breadcrumbTitle == "System: Settings")
+        #expect(vm.searchPlaceholder == "Search System Settings…")
+        #expect(!vm.results.isEmpty)
+        vm.query = "bluetooth"
+        #expect(vm.results.contains { $0.title.localizedCaseInsensitiveContains("Bluetooth") })
+        vm.navigateBack()
+        #expect(!vm.isBrowsingSystemSettings)
+        #expect(vm.activeRootCommand == .system)
+
         // System hotkeys round-trip through Settings export/import
         settings.systemHotkey = HotkeyCombo(keyCode: 1, modifiers: 2048)
         settings.audioOutputHotkey = HotkeyCombo(keyCode: 31, modifiers: 2048)
@@ -2773,6 +2786,108 @@ struct CmdBarTests {
         #expect(destSettings.audioOutputHotkey == HotkeyCombo(keyCode: 31, modifiers: 2048))
         #expect(destSettings.audioInputHotkey == HotkeyCombo(keyCode: 34, modifiers: 2048))
         #expect(destSettings.systemActionHotkeys[SystemSubcommand.toggleBluetooth.rawValue] == HotkeyCombo(keyCode: 11, modifiers: 2048))
+    }
+
+    @Test func systemSettingsScannerDiscoversExtensionsSearchTermsAndThirdPartyPrefPanes() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("cmdbar-settings-scanner-\(UUID().uuidString)", isDirectory: true)
+        let extDir = root.appendingPathComponent("Extensions", isDirectory: true)
+        let prefDir = root.appendingPathComponent("PreferencePanes", isDirectory: true)
+        try fm.createDirectory(at: extDir, withIntermediateDirectories: true)
+        try fm.createDirectory(at: prefDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+
+        func writePlist(_ dict: [String: Any], to url: URL) throws {
+            try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let data = try PropertyListSerialization.data(fromPropertyList: dict, format: .xml, options: 0)
+            try data.write(to: url)
+        }
+
+        // 1. Valid Apple Settings extension with searchTerms
+        let btAppex = extDir.appendingPathComponent("Bluetooth.appex", isDirectory: true)
+        try writePlist([
+            "CFBundleIdentifier": "com.apple.BluetoothSettings",
+            "CFBundleDisplayName": "Bluetooth",
+            "EXAppExtensionAttributes": [
+                "EXExtensionPointIdentifier": "com.apple.Settings.extension.ui",
+                "SettingsExtensionAttributes": [
+                    "allowsXAppleSystemPreferencesURLScheme": true,
+                    "searchTermsFileName": "Bluetooth"
+                ]
+            ]
+        ], to: btAppex.appendingPathComponent("Contents/Info.plist"))
+        try writePlist([
+            "Main": [
+                "localizableStrings": [
+                    ["title": "Bluetooth audio", "index": "wireless, headphones, pair"]
+                ]
+            ]
+        ], to: btAppex.appendingPathComponent("Contents/Resources/en.lproj/Bluetooth.searchTerms"))
+
+        // 2. Battery extension verifying name + icon content-type override
+        let batteryAppex = extDir.appendingPathComponent("PowerPreferences.appex", isDirectory: true)
+        try writePlist([
+            "CFBundleIdentifier": "com.apple.Battery-Settings.extension",
+            "CFBundleDisplayName": "PowerPreferences",
+            "EXAppExtensionAttributes": [
+                "EXExtensionPointIdentifier": "com.apple.Settings.extension.ui",
+                "SettingsExtensionAttributes": [
+                    "allowsXAppleSystemPreferencesURLScheme": true
+                ]
+            ]
+        ], to: batteryAppex.appendingPathComponent("Contents/Info.plist"))
+
+        // 3. Extension without URL scheme support (should be skipped)
+        let internalAppex = extDir.appendingPathComponent("Internal.appex", isDirectory: true)
+        try writePlist([
+            "CFBundleIdentifier": "com.apple.Internal.extension",
+            "CFBundleDisplayName": "Internal",
+            "EXAppExtensionAttributes": [
+                "EXExtensionPointIdentifier": "com.apple.Settings.extension.ui",
+                "SettingsExtensionAttributes": [
+                    "allowsXAppleSystemPreferencesURLScheme": false
+                ]
+            ]
+        ], to: internalAppex.appendingPathComponent("Contents/Info.plist"))
+
+        // 4. Non-settings extension (should be skipped)
+        let widgetAppex = extDir.appendingPathComponent("Widget.appex", isDirectory: true)
+        try writePlist([
+            "CFBundleIdentifier": "com.apple.SomeWidget",
+            "CFBundleDisplayName": "Widget",
+            "EXAppExtensionAttributes": [
+                "EXExtensionPointIdentifier": "com.apple.widgetkit-extension"
+            ]
+        ], to: widgetAppex.appendingPathComponent("Contents/Info.plist"))
+
+        // 5. Third-party preference pane
+        let customPane = prefDir.appendingPathComponent("CustomTool.prefPane", isDirectory: true)
+        try writePlist([
+            "CFBundleIdentifier": "com.example.customtool",
+            "NSPrefPaneIconLabel": "Custom\nTool"
+        ], to: customPane.appendingPathComponent("Contents/Info.plist"))
+
+        let panes = SystemSettingsScanner.scan(
+            extensionsDirectory: extDir,
+            preferencePaneDirectories: [prefDir]
+        )
+
+        #expect(panes.map(\.title) == ["Battery", "Bluetooth", "Custom Tool"])
+
+        let battery = try #require(panes.first { $0.bundleID == "com.apple.Battery-Settings.extension" })
+        #expect(battery.title == "Battery")
+        #expect(battery.iconContentTypeIdentifier == "com.apple.graphic-icon.battery")
+        #expect(!battery.isThirdParty)
+
+        let bluetooth = try #require(panes.first { $0.bundleID == "com.apple.BluetoothSettings" })
+        #expect(bluetooth.keywords.contains("Bluetooth audio"))
+        #expect(bluetooth.keywords.contains("headphones"))
+        #expect(!bluetooth.isThirdParty)
+
+        let thirdParty = try #require(panes.first { $0.bundleID == "com.example.customtool" })
+        #expect(thirdParty.title == "Custom Tool")
+        #expect(thirdParty.subtitle == "Third-Party Preference Pane")
+        #expect(thirdParty.isThirdParty)
     }
 
     @Test @MainActor func quicklinksResolveTargetsSearchInRootFallBackInOrderAndRoundTripSettings() throws {

@@ -72,6 +72,7 @@ final class LauncherViewModel {
     private(set) var activeSafariSubcommand: SafariSubcommand?
     private(set) var activeSystemAudioDirection: AudioDirection?
     private(set) var isSettingSystemVolume: Bool = false
+    private(set) var isBrowsingSystemSettings: Bool = false
     private(set) var currentSystemVolumePercent: Int = 50
     private(set) var activeScriptSource: ScriptSource?
     private(set) var activeQuicklink: Quicklink?
@@ -85,6 +86,7 @@ final class LauncherViewModel {
     private var enteredTransformSubcommandFromRootSearch: Bool = false
     private var enteredSystemAudioFromRootSearch: Bool = false
     private var enteredSystemVolumeFromRootSearch: Bool = false
+    private var enteredSystemSettingsFromRootSearch: Bool = false
     private var enteredScriptSourceFromRootSearch: Bool = false
     private var enteredQuicklinkFromRootSearch: Bool = false
     private var enteredUninstallFromRootSearch: Bool = false
@@ -258,6 +260,7 @@ final class LauncherViewModel {
     private var safariBookmarks: [SafariBookmark] = []
     private var safariReadingList: [SafariReadingListItem] = []
     private var audioDevices: [AudioDevice] = []
+    private var systemSettingsPanes: [SystemSettingsPane] = []
     private var scriptItems: [ScriptItem] = []
     private(set) var scriptFilters: [ScriptFilter] = []
     private(set) var scriptFilterMode: ScriptFilterMode = .client
@@ -360,6 +363,7 @@ final class LauncherViewModel {
             || activeSafariSubcommand != nil
             || activeSystemAudioDirection != nil
             || isSettingSystemVolume
+            || isBrowsingSystemSettings
             || activeScriptSource != nil
             || activeQuicklink != nil
             || uninstallingApp != nil
@@ -441,6 +445,9 @@ final class LauncherViewModel {
         }
         if isSettingSystemVolume {
             return "System: Set Volume"
+        }
+        if isBrowsingSystemSettings {
+            return "System: Settings"
         }
         if let script = activeScriptSource {
             return script.displayTitle
@@ -612,6 +619,8 @@ final class LauncherViewModel {
                 hints.append(FooterShortcutHint(key: "⌘⌫", label: "Delete"))
             case .systemSubcommand(let sub):
                 hints.append(FooterShortcutHint(key: "↩", label: sub.opensSubView ? "Select" : "Run"))
+            case .systemSettingsPane:
+                hints.append(FooterShortcutHint(key: "↩", label: "Open"))
             case .audioDevice(let device, _):
                 hints.append(FooterShortcutHint(key: "↩", label: device.isDefault ? "Active" : "Switch"))
             case .setVolume:
@@ -800,6 +809,9 @@ final class LauncherViewModel {
         if isSettingSystemVolume {
             return "Volume (0–100)…"
         }
+        if isBrowsingSystemSettings {
+            return "Search System Settings…"
+        }
         if let script = activeScriptSource {
             return script.searchPlaceholder
         }
@@ -824,6 +836,7 @@ final class LauncherViewModel {
         initialSafariSubcommand: SafariSubcommand? = nil,
         initialSystemAudioDirection: AudioDirection? = nil,
         initialSettingSystemVolume: Bool = false,
+        initialBrowsingSystemSettings: Bool = false,
         initialScriptSourceID: String? = nil,
         initialQuicklinkID: UUID? = nil,
         initialAISubcommand: AISubcommand? = nil,
@@ -879,9 +892,16 @@ final class LauncherViewModel {
         self.enteredGeneratorSubcommandFromRootSearch = false
         self.enteredSystemAudioFromRootSearch = false
         self.enteredSystemVolumeFromRootSearch = false
+        self.enteredSystemSettingsFromRootSearch = false
         self.isSettingSystemVolume = (effectiveRoot == .system) && initialSettingSystemVolume
         if self.isSettingSystemVolume {
             self.currentSystemVolumePercent = SystemCommands.currentOutputVolumePercent() ?? 50
+        }
+        self.isBrowsingSystemSettings = (effectiveRoot == .system) && initialBrowsingSystemSettings
+        if self.isBrowsingSystemSettings {
+            self.systemSettingsPanes = SystemCommands.systemSettingsPanes()
+        } else {
+            self.systemSettingsPanes = []
         }
         self.enteredScriptSourceFromRootSearch = false
         self.enteredQuicklinkFromRootSearch = false
@@ -977,6 +997,9 @@ final class LauncherViewModel {
         activeSafariSubcommand = nil
         activeSystemAudioDirection = nil
         audioDevices = []
+        isSettingSystemVolume = false
+        isBrowsingSystemSettings = false
+        systemSettingsPanes = []
         activeScriptSource = nil
         activeQuicklink = nil
         scriptItems = []
@@ -1553,6 +1576,8 @@ final class LauncherViewModel {
         activeRootCommand = .system
         activeSystemAudioDirection = direction
         isSettingSystemVolume = false
+        isBrowsingSystemSettings = false
+        systemSettingsPanes = []
         audioDevices = SystemCommands.audioDevices(direction: direction)
         query = ""
         selectedIndex = 0
@@ -1568,7 +1593,25 @@ final class LauncherViewModel {
         activeSystemAudioDirection = nil
         audioDevices = []
         isSettingSystemVolume = true
+        isBrowsingSystemSettings = false
+        systemSettingsPanes = []
         currentSystemVolumePercent = SystemCommands.currentOutputVolumePercent() ?? 50
+        query = ""
+        selectedIndex = 0
+        statusMessage = nil
+        rebuildResults()
+    }
+
+    func enterSystemSettings(fromRootSearch: Bool = false) {
+        cancelActiveScriptRun()
+        clearUninstallState()
+        enteredSystemSettingsFromRootSearch = fromRootSearch
+        activeRootCommand = .system
+        activeSystemAudioDirection = nil
+        audioDevices = []
+        isSettingSystemVolume = false
+        isBrowsingSystemSettings = true
+        systemSettingsPanes = SystemCommands.systemSettingsPanes()
         query = ""
         selectedIndex = 0
         statusMessage = nil
@@ -1952,6 +1995,22 @@ final class LauncherViewModel {
             return
         }
 
+        if isBrowsingSystemSettings {
+            isBrowsingSystemSettings = false
+            let wasFromRoot = enteredSystemSettingsFromRootSearch
+            enteredSystemSettingsFromRootSearch = false
+            systemSettingsPanes = []
+            activeRootCommand = wasFromRoot ? nil : .system
+            if query.isEmpty {
+                selectedIndex = 0
+                rebuildResults()
+            } else {
+                query = ""
+                selectedIndex = 0
+            }
+            return
+        }
+
         if isShowingScriptForm {
             cancelScriptForm()
             return
@@ -2144,7 +2203,10 @@ final class LauncherViewModel {
         enteredSystemAudioFromRootSearch = false
         isSettingSystemVolume = false
         enteredSystemVolumeFromRootSearch = false
+        isBrowsingSystemSettings = false
+        enteredSystemSettingsFromRootSearch = false
         audioDevices = []
+        systemSettingsPanes = []
         isCreatingCalendarEvent = false
         newEventErrorMessage = nil
         isCreatingNote = false
@@ -2484,6 +2546,8 @@ final class LauncherViewModel {
                 enterSystemAudio(direction, fromRootSearch: activeRootCommand == nil)
             } else if subcommand == .setVolume {
                 enterSystemSetVolume(fromRootSearch: activeRootCommand == nil)
+            } else if subcommand == .settings {
+                enterSystemSettings(fromRootSearch: activeRootCommand == nil)
             } else {
                 let targetApp = previousApp
                 onDismiss?()
@@ -2491,6 +2555,10 @@ final class LauncherViewModel {
                     _ = SystemCommands.execute(subcommand, frontmostApp: targetApp)
                 }
             }
+
+        case .systemSettingsPane(let pane):
+            onDismiss?()
+            SystemCommands.openSystemSettingsPane(pane)
 
         case .audioDevice(let device, let direction):
             _ = SystemCommands.setDefaultAudioDevice(device.deviceID, direction: direction)
@@ -3615,6 +3683,47 @@ final class LauncherViewModel {
     }
 
     private func buildSystemResults(query trimmed: String) -> [SearchResult] {
+        if isBrowsingSystemSettings {
+            if systemSettingsPanes.isEmpty {
+                emptyStateMessage = "No System Settings panes found"
+                return []
+            }
+
+            if trimmed.isEmpty {
+                return systemSettingsPanes.enumerated().map { idx, pane in
+                    SearchResult(
+                        id: pane.id,
+                        title: pane.title,
+                        subtitle: pane.subtitle,
+                        category: .system,
+                        symbolName: pane.symbolName ?? "gearshape",
+                        appIcon: SystemCommands.icon(for: pane),
+                        kind: .systemSettingsPane(pane),
+                        score: 10_000 - idx
+                    )
+                }
+            }
+
+            var scored: [SearchResult] = []
+            for pane in systemSettingsPanes {
+                if let s = FuzzyMatcher.bestScore(query: trimmed, primary: pane.title, keywords: pane.keywords) {
+                    scored.append(
+                        SearchResult(
+                            id: pane.id,
+                            title: pane.title,
+                            subtitle: pane.subtitle,
+                            category: .system,
+                            symbolName: pane.symbolName ?? "gearshape",
+                            appIcon: SystemCommands.icon(for: pane),
+                            kind: .systemSettingsPane(pane),
+                            score: s
+                        )
+                    )
+                }
+            }
+            return scored.sorted { $0.score > $1.score }
+        }
+
         if isSettingSystemVolume {
             let targetPercent: Int
             if let parsed = Int(trimmed) {

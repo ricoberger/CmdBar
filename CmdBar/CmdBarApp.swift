@@ -347,6 +347,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                     guard let self else { return }
                     if subcommand == .setVolume {
                         self.toggleLauncher(rootCommand: .system, settingSystemVolume: true)
+                    } else if subcommand == .settings {
+                        self.toggleLauncher(rootCommand: .system, browsingSystemSettings: true)
                     } else {
                         let targetApp: NSRunningApplication?
                         if self.panel?.isVisible == true {
@@ -583,6 +585,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         safariSubcommand: SafariSubcommand? = nil,
         systemAudioDirection: AudioDirection? = nil,
         settingSystemVolume: Bool = false,
+        browsingSystemSettings: Bool = false,
         scriptSourceID: String? = nil,
         quicklinkID: UUID? = nil,
         aiSubcommand: AISubcommand? = nil,
@@ -595,6 +598,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                     && viewModel.activeSafariSubcommand == safariSubcommand
                     && viewModel.activeSystemAudioDirection == systemAudioDirection
                     && viewModel.isSettingSystemVolume == settingSystemVolume
+                    && viewModel.isBrowsingSystemSettings == browsingSystemSettings
                     && viewModel.activeScriptSource?.id == scriptSourceID
                     && viewModel.activeQuicklink?.id == quicklinkID
                     && viewModel.activeAISubcommand == aiSubcommand
@@ -609,6 +613,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             safariSubcommand: safariSubcommand,
             systemAudioDirection: systemAudioDirection,
             settingSystemVolume: settingSystemVolume,
+            browsingSystemSettings: browsingSystemSettings,
             scriptSourceID: scriptSourceID,
             quicklinkID: quicklinkID,
             aiSubcommand: aiSubcommand,
@@ -622,6 +627,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         safariSubcommand: SafariSubcommand? = nil,
         systemAudioDirection: AudioDirection? = nil,
         settingSystemVolume: Bool = false,
+        browsingSystemSettings: Bool = false,
         scriptSourceID: String? = nil,
         quicklinkID: UUID? = nil,
         aiSubcommand: AISubcommand? = nil,
@@ -644,6 +650,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             initialSafariSubcommand: safariSubcommand,
             initialSystemAudioDirection: systemAudioDirection,
             initialSettingSystemVolume: settingSystemVolume,
+            initialBrowsingSystemSettings: browsingSystemSettings,
             initialScriptSourceID: scriptSourceID,
             initialQuicklinkID: quicklinkID,
             initialAISubcommand: aiSubcommand,
