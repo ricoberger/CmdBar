@@ -1,5 +1,7 @@
 import AppKit
 import ApplicationServices
+import CoreGraphics
+import Darwin
 import Foundation
 
 enum WindowLayoutAction: String, CaseIterable, Identifiable, Sendable {
@@ -294,6 +296,30 @@ struct OpenWindowItem: Identifiable {
     let windowIndex: Int
     let appIcon: NSImage?
     let axWindow: AXUIElement?
+    let windowID: CGWindowID?
+    let isMinimized: Bool
+
+    init(
+        id: String,
+        title: String,
+        appName: String,
+        pid: pid_t,
+        windowIndex: Int,
+        appIcon: NSImage?,
+        axWindow: AXUIElement?,
+        windowID: CGWindowID? = nil,
+        isMinimized: Bool = false
+    ) {
+        self.id = id
+        self.title = title
+        self.appName = appName
+        self.pid = pid
+        self.windowIndex = windowIndex
+        self.appIcon = appIcon
+        self.axWindow = axWindow
+        self.windowID = windowID
+        self.isMinimized = isMinimized
+    }
 }
 
 struct Windows {
@@ -690,7 +716,49 @@ struct Windows {
         }
     }
 
-    /// Lists currently open standard windows across running apps (including windows on other Spaces).
+    /// Keep AX reads snappy during multi-app sweeps so one hung process cannot stall opening Window: Switch.
+    private static let axSweepMessagingTimeout: Float = 0.2
+    private static let axFocusMessagingTimeout: Float = 1.0
+
+    /// Returns whether an AXWindow should appear in Window: Switch.
+    /// Some apps (e.g. Finder) report minimized windows with `AXDialog` subrole instead of
+    /// `AXStandardWindow`; checking `kAXMinimizeButtonAttribute` keeps those while still
+    /// excluding non-minimizable sheets and popovers.
+    nonisolated static func isSwitchableAXWindow(
+        isStandardWindow: Bool,
+        isMinimized: Bool,
+        hasMinimizeButton: Bool
+    ) -> Bool {
+        if isStandardWindow { return true }
+        return isMinimized && hasMinimizeButton
+    }
+
+    /// Sorts open windows with non-minimized windows first, then front-to-back MRU z-order
+    /// (by exact `CGWindowID` rank when known, falling back to per-PID rank), then app name.
+    nonisolated static func sortOpenWindows(
+        _ items: [OpenWindowItem],
+        windowRanks: [CGWindowID: Int],
+        pidRanks: [pid_t: Int]
+    ) -> [OpenWindowItem] {
+        items.sorted { lhs, rhs in
+            if lhs.isMinimized != rhs.isMinimized {
+                return !lhs.isMinimized
+            }
+            let lhsRank = lhs.windowID.flatMap { windowRanks[$0] } ?? pidRanks[lhs.pid] ?? Int.max
+            let rhsRank = rhs.windowID.flatMap { windowRanks[$0] } ?? pidRanks[rhs.pid] ?? Int.max
+            if lhsRank != rhsRank {
+                return lhsRank < rhsRank
+            }
+            let appCompare = lhs.appName.localizedCaseInsensitiveCompare(rhs.appName)
+            if appCompare != .orderedSame {
+                return appCompare == .orderedAscending
+            }
+            return lhs.windowIndex < rhs.windowIndex
+        }
+    }
+
+    /// Lists currently open standard windows across running apps (including windows on other Spaces),
+    /// ordered front-to-back by on-screen MRU z-order with minimized windows at the end.
     static func listOpenWindows() -> [OpenWindowItem] {
         let myPID = ProcessInfo.processInfo.processIdentifier
         let runningApps = NSWorkspace.shared.runningApplications.filter {
@@ -700,11 +768,13 @@ struct Windows {
         var items: [OpenWindowItem] = []
         var seenPIDs: Set<pid_t> = []
         var seenKeys: Set<String> = []
+        var seenWindowIDs: Set<CGWindowID> = []
 
         // 1. Collect AX windows on the current Space (gives exact per-window AXUIElement handles)
         if isAccessibilityTrusted() {
             for app in runningApps {
                 let axApp = AXUIElementCreateApplication(app.processIdentifier)
+                AXUIElementSetMessagingTimeout(axApp, axSweepMessagingTimeout)
                 var value: CFTypeRef?
                 guard AXUIElementCopyAttributeValue(axApp, kAXWindowsAttribute as CFString, &value) == .success,
                       let windows = value as? [AXUIElement]
@@ -714,27 +784,52 @@ struct Windows {
                 let icon = app.icon
 
                 for (idx, win) in windows.enumerated() {
-                    // Require an actual AXWindow with standard window subrole
-                    // (skips Finder's AXScrollArea Desktop element and floating sheets/popovers)
+                    AXUIElementSetMessagingTimeout(win, axSweepMessagingTimeout)
+
+                    // Require an actual AXWindow (skips Finder's AXScrollArea Desktop element)
                     var roleRef: CFTypeRef?
                     guard AXUIElementCopyAttributeValue(win, kAXRoleAttribute as CFString, &roleRef) == .success,
                           (roleRef as? String) == (kAXWindowRole as String)
                     else { continue }
 
+                    var minimizedRef: CFTypeRef?
+                    let isMinimized = (AXUIElementCopyAttributeValue(win, kAXMinimizedAttribute as CFString, &minimizedRef) == .success)
+                        && ((minimizedRef as? Bool) == true)
+
                     var subroleRef: CFTypeRef?
-                    if AXUIElementCopyAttributeValue(win, kAXSubroleAttribute as CFString, &subroleRef) == .success,
-                       let subrole = subroleRef as? String,
-                       subrole != kAXStandardWindowSubrole as String {
-                        continue
+                    let subrole: String? = (AXUIElementCopyAttributeValue(win, kAXSubroleAttribute as CFString, &subroleRef) == .success)
+                        ? (subroleRef as? String)
+                        : nil
+                    let isStandardWindow = (subrole == nil) || (subrole == (kAXStandardWindowSubrole as String))
+
+                    var hasMinimizeButton = false
+                    if !isStandardWindow && isMinimized {
+                        var minButtonRef: CFTypeRef?
+                        hasMinimizeButton = (AXUIElementCopyAttributeValue(win, kAXMinimizeButtonAttribute as CFString, &minButtonRef) == .success)
+                            && (minButtonRef != nil)
                     }
+
+                    guard isSwitchableAXWindow(
+                        isStandardWindow: isStandardWindow,
+                        isMinimized: isMinimized,
+                        hasMinimizeButton: hasMinimizeButton
+                    ) else { continue }
 
                     var titleRef: CFTypeRef?
                     _ = AXUIElementCopyAttributeValue(win, kAXTitleAttribute as CFString, &titleRef)
                     let rawTitle = (titleRef as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                     let title = rawTitle.isEmpty ? appName : rawTitle
+                    let windowID = axWindowID(of: win)
+                    if !isMinimized, let windowID, let spaces = spaceIDs(for: windowID, mask: .all), spaces.isEmpty {
+                        // Skip hidden/offscreen AX windows that aren't assigned to any Space.
+                        continue
+                    }
 
                     seenPIDs.insert(app.processIdentifier)
                     seenKeys.insert("\(app.processIdentifier)|\(title)")
+                    if let windowID {
+                        seenWindowIDs.insert(windowID)
+                    }
                     items.append(
                         OpenWindowItem(
                             id: "win-\(app.processIdentifier)-\(idx)-\(title)",
@@ -743,7 +838,9 @@ struct Windows {
                             pid: app.processIdentifier,
                             windowIndex: idx,
                             appIcon: icon,
-                            axWindow: win
+                            axWindow: win,
+                            windowID: windowID,
+                            isMinimized: isMinimized
                         )
                     )
                 }
@@ -754,20 +851,258 @@ struct Windows {
         let cgItems = listWindowsViaCGWindowList(
             runningApps: runningApps,
             existingPIDs: seenPIDs,
-            existingKeys: seenKeys
+            existingKeys: seenKeys,
+            existingWindowIDs: seenWindowIDs
         )
         items.append(contentsOf: cgItems)
-        return items
+
+        let (windowRanks, pidRanks) = onScreenZOrderRanks()
+        return sortOpenWindows(items, windowRanks: windowRanks, pidRanks: pidRanks)
+    }
+
+    private static func onScreenZOrderRanks() -> (windowRanks: [CGWindowID: Int], pidRanks: [pid_t: Int]) {
+        let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+        guard let infoList = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
+            return ([:], [:])
+        }
+
+        var windowRanks: [CGWindowID: Int] = [:]
+        var pidRanks: [pid_t: Int] = [:]
+        var rank = 0
+
+        for info in infoList {
+            guard let layer = info[kCGWindowLayer as String] as? Int, layer == 0,
+                  let pid = info[kCGWindowOwnerPID as String] as? pid_t
+            else { continue }
+
+            if let wid = (info[kCGWindowNumber as String] as? NSNumber).map({ CGWindowID($0.uint32Value) }),
+               windowRanks[wid] == nil {
+                windowRanks[wid] = rank
+            }
+            if pidRanks[pid] == nil {
+                pidRanks[pid] = rank
+            }
+            rank += 1
+        }
+        return (windowRanks, pidRanks)
     }
 
     static func focusWindow(_ item: OpenWindowItem) {
+        let app = NSRunningApplication(processIdentifier: item.pid)
+        if app?.isHidden == true {
+            app?.unhide()
+        }
+
         if let axWindow = item.axWindow {
+            AXUIElementSetMessagingTimeout(axWindow, axFocusMessagingTimeout)
             AXUIElementSetAttributeValue(axWindow, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+        }
+
+        // Front the target window through the WindowServer (SkyLight) so macOS switches
+        // to the window's Space (including full-screen Spaces) and raises only that window.
+        var frontedViaWindowServer = false
+        let wasOnOtherSpace: Bool
+        if let windowID = item.windowID, windowID != 0 {
+            let currentSpaces = spaceIDs(for: windowID, mask: .current)
+            let otherSpaces = spaceIDs(for: windowID, mask: .other)
+            wasOnOtherSpace = (currentSpaces?.isEmpty == true) && (otherSpaces?.isEmpty == false)
+            frontedViaWindowServer = frontWindowViaWindowServer(pid: item.pid, windowID: windowID)
+        } else {
+            wasOnOtherSpace = false
+        }
+
+        if let axWindow = item.axWindow {
             AXUIElementSetAttributeValue(axWindow, kAXMainAttribute as CFString, kCFBooleanTrue)
             AXUIElementPerformAction(axWindow, kAXRaiseAction as CFString)
         }
-        if let app = NSRunningApplication(processIdentifier: item.pid) {
-            app.activate(options: [])
+
+        if !frontedViaWindowServer {
+            activateApplicationFallback(app, hasAXWindow: item.axWindow != nil)
+        } else if wasOnOtherSpace, let windowID = item.windowID, windowID != 0 {
+            // Some macOS apps may become frontmost via SkyLight without triggering a Space switch.
+            // If the target window is still not on a visible Space shortly after fronting, retry
+            // with all-windows user-generated fronting plus LaunchServices/AppKit activation.
+            let pid = item.pid
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                guard let currentSpaces = spaceIDs(for: windowID, mask: .current),
+                      currentSpaces.isEmpty,
+                      let runningApp = NSRunningApplication(processIdentifier: pid)
+                else { return }
+
+                let performFallback = {
+                    runningApp.activate(options: [.activateAllWindows])
+                    activateApplicationFallback(runningApp, hasAXWindow: false)
+                    _ = frontWindowViaWindowServer(pid: pid, windowID: windowID, mode: 0x300)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                        _ = frontWindowViaWindowServer(pid: pid, windowID: windowID)
+                    }
+                }
+
+                if runningApp.isActive {
+                    NSApp.activate(ignoringOtherApps: true)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) {
+                        performFallback()
+                    }
+                } else {
+                    performFallback()
+                }
+            }
+        }
+    }
+
+    // MARK: - WindowServer Focus Helpers
+
+    private typealias GetProcessForPIDFunc = @convention(c) (pid_t, UnsafeMutableRawPointer) -> OSStatus
+    private typealias SLPSSetFrontProcessWithOptionsFunc = @convention(c) (UnsafeMutableRawPointer, CGWindowID, UInt32) -> CGError
+    private typealias SLPSPostEventRecordToFunc = @convention(c) (UnsafeMutableRawPointer, UnsafeMutablePointer<UInt8>) -> CGError
+    private typealias AXUIElementGetWindowFunc = @convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError
+    private typealias CGSMainConnectionIDFunc = @convention(c) () -> UInt32
+    private typealias CGSCopySpacesForWindowsFunc = @convention(c) (UInt32, Int, CFArray) -> Unmanaged<CFArray>?
+
+    private enum CGSSpaceMask: Int {
+        case current = 5
+        case other = 6
+        case all = 7
+    }
+
+    private enum WindowServerSymbols {
+        static let skyLightHandle: UnsafeMutableRawPointer? = dlopen(
+            "/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight",
+            RTLD_LAZY
+        )
+        static let rtldDefault = UnsafeMutableRawPointer(bitPattern: -2)
+
+        static let getProcessForPID: GetProcessForPIDFunc? = {
+            guard let sym = dlsym(rtldDefault, "GetProcessForPID") else { return nil }
+            return unsafeBitCast(sym, to: GetProcessForPIDFunc.self)
+        }()
+
+        static let setFrontProcessWithOptions: SLPSSetFrontProcessWithOptionsFunc? = {
+            guard let handle = skyLightHandle,
+                  let sym = dlsym(handle, "_SLPSSetFrontProcessWithOptions")
+            else { return nil }
+            return unsafeBitCast(sym, to: SLPSSetFrontProcessWithOptionsFunc.self)
+        }()
+
+        static let postEventRecordTo: SLPSPostEventRecordToFunc? = {
+            guard let handle = skyLightHandle,
+                  let sym = dlsym(handle, "SLPSPostEventRecordTo")
+            else { return nil }
+            return unsafeBitCast(sym, to: SLPSPostEventRecordToFunc.self)
+        }()
+
+        static let axUIElementGetWindow: AXUIElementGetWindowFunc? = {
+            guard let sym = dlsym(rtldDefault, "_AXUIElementGetWindow") else { return nil }
+            return unsafeBitCast(sym, to: AXUIElementGetWindowFunc.self)
+        }()
+
+        static let mainConnectionID: CGSMainConnectionIDFunc? = {
+            guard let handle = skyLightHandle,
+                  let sym = dlsym(handle, "CGSMainConnectionID")
+            else { return nil }
+            return unsafeBitCast(sym, to: CGSMainConnectionIDFunc.self)
+        }()
+
+        static let copySpacesForWindows: CGSCopySpacesForWindowsFunc? = {
+            guard let handle = skyLightHandle,
+                  let sym = dlsym(handle, "CGSCopySpacesForWindows")
+            else { return nil }
+            return unsafeBitCast(sym, to: CGSCopySpacesForWindowsFunc.self)
+        }()
+    }
+
+    private static func spaceIDs(for windowID: CGWindowID, mask: CGSSpaceMask) -> [UInt64]? {
+        guard let mainConnectionID = WindowServerSymbols.mainConnectionID,
+              let copySpaces = WindowServerSymbols.copySpacesForWindows
+        else { return nil }
+        let cid = mainConnectionID()
+        let arr = [NSNumber(value: windowID)] as CFArray
+        guard let raw = copySpaces(cid, mask.rawValue, arr)?.takeRetainedValue() else {
+            return []
+        }
+        if let ids = raw as? [UInt64] {
+            return ids
+        }
+        if let numbers = raw as? [NSNumber] {
+            return numbers.map(\.uint64Value)
+        }
+        return []
+    }
+
+    /// Builds the 0x100-byte CGSEventRecord payload used with SLPSPostEventRecordTo
+    /// to make a specific CGWindowID key without clicking inside window content.
+    nonisolated static func makeWindowFocusEventPayload(
+        windowID: CGWindowID,
+        eventEdge: UInt8,
+        leftButtonDown: Bool
+    ) -> [UInt8] {
+        var wid = windowID
+        var point = CGPoint(x: 300_000, y: 300_000)
+        var bytes = [UInt8](repeating: 0, count: 0x100)
+        bytes[0x04] = 0xF8
+        bytes[0x08] = eventEdge
+        bytes[0x3A] = 0x10
+        bytes[0xC4] = leftButtonDown ? 1 : 0
+        memcpy(&bytes[0x10], &point, MemoryLayout<CGPoint>.size)
+        memcpy(&bytes[0x20], &point, MemoryLayout<CGPoint>.size)
+        memcpy(&bytes[0x3C], &wid, MemoryLayout<CGWindowID>.size)
+        return bytes
+    }
+
+    private static func axWindowID(of window: AXUIElement) -> CGWindowID? {
+        guard let fn = WindowServerSymbols.axUIElementGetWindow else { return nil }
+        var wid: CGWindowID = 0
+        guard fn(window, &wid) == .success, wid != 0 else { return nil }
+        return wid
+    }
+
+    private static func frontWindowViaWindowServer(
+        pid: pid_t,
+        windowID: CGWindowID,
+        mode: UInt32 = 0x200
+    ) -> Bool {
+        guard let getProcessForPID = WindowServerSymbols.getProcessForPID,
+              let setFrontProcess = WindowServerSymbols.setFrontProcessWithOptions
+        else { return false }
+
+        // ProcessSerialNumber is { UInt32 highLongOfPSN; UInt32 lowLongOfPSN; } (8 bytes).
+        var psn: (UInt32, UInt32) = (0, 0)
+        return withUnsafeMutableBytes(of: &psn) { rawPSN in
+            guard let psnPtr = rawPSN.baseAddress else { return false }
+            guard getProcessForPID(pid, psnPtr) == noErr else { return false }
+
+            // Default kCPSUserGenerated (0x200) marks the switch as user-initiated so macOS
+            // switches to the target window's Space and raises only that window.
+            guard setFrontProcess(psnPtr, windowID, mode) == .success else { return false }
+
+            if let postEventRecordTo = WindowServerSymbols.postEventRecordTo {
+                let leftButtonDown = CGEventSource.buttonState(.combinedSessionState, button: .left)
+                for edge: UInt8 in [0x01, 0x02] {
+                    var bytes = makeWindowFocusEventPayload(
+                        windowID: windowID,
+                        eventEdge: edge,
+                        leftButtonDown: leftButtonDown
+                    )
+                    bytes.withUnsafeMutableBufferPointer { buffer in
+                        guard let base = buffer.baseAddress else { return }
+                        _ = postEventRecordTo(psnPtr, base)
+                    }
+                }
+            }
+            return true
+        }
+    }
+
+    private static func activateApplicationFallback(_ app: NSRunningApplication?, hasAXWindow: Bool) {
+        guard let app else { return }
+        if !hasAXWindow, let bundleURL = app.bundleURL {
+            // Reopen via LaunchServices (like clicking the Dock icon) so macOS switches
+            // to the Space with open windows for the application.
+            let config = NSWorkspace.OpenConfiguration()
+            config.activates = true
+            NSWorkspace.shared.openApplication(at: bundleURL, configuration: config)
+        } else {
+            app.activate(options: hasAXWindow ? [] : [.activateAllWindows])
         }
     }
 
@@ -776,7 +1111,8 @@ struct Windows {
     private static func listWindowsViaCGWindowList(
         runningApps: [NSRunningApplication],
         existingPIDs: Set<pid_t>,
-        existingKeys: Set<String>
+        existingKeys: Set<String>,
+        existingWindowIDs: Set<CGWindowID>
     ) -> [OpenWindowItem] {
         let appByPID = Dictionary(uniqueKeysWithValues: runningApps.map { ($0.processIdentifier, $0) })
         let options: CGWindowListOption = [.optionAll, .excludeDesktopElements]
@@ -787,7 +1123,8 @@ struct Windows {
         var items: [OpenWindowItem] = []
         var seenPIDs = existingPIDs
         var seenKeys = existingKeys
-        var fallbackPIDs: [pid_t] = []
+        var seenWindowIDs = existingWindowIDs
+        var fallbackEntries: [(pid: pid_t, windowID: CGWindowID?)] = []
         var fallbackPIDSet: Set<pid_t> = []
 
         for (idx, info) in infoList.enumerated() {
@@ -798,9 +1135,24 @@ struct Windows {
                   let bounds = info[kCGWindowBounds as String] as? [String: CGFloat]
             else { continue }
 
+            if let alpha = info[kCGWindowAlpha as String] as? Double, alpha <= 0 {
+                continue
+            }
+
             let width = bounds["Width"] ?? 0
             let height = bounds["Height"] ?? 0
             guard width >= 100, height >= 100 else { continue }
+
+            let windowID = (info[kCGWindowNumber as String] as? NSNumber).map { CGWindowID($0.uint32Value) }
+            if let windowID {
+                if seenWindowIDs.contains(windowID) {
+                    continue
+                }
+                if let spaces = spaceIDs(for: windowID, mask: .all), spaces.isEmpty {
+                    // Skip hidden/offscreen windows not assigned to any Space (e.g. closed or cached Mail/Calendar/Xcode windows).
+                    continue
+                }
+            }
 
             let rawTitle = (info[kCGWindowName as String] as? String)?
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -811,6 +1163,9 @@ struct Windows {
                 guard !seenKeys.contains(key) else { continue }
                 seenKeys.insert(key)
                 seenPIDs.insert(pid)
+                if let windowID {
+                    seenWindowIDs.insert(windowID)
+                }
                 items.append(
                     OpenWindowItem(
                         id: "cgwin-\(pid)-\(idx)-\(rawTitle)",
@@ -819,29 +1174,31 @@ struct Windows {
                         pid: pid,
                         windowIndex: idx,
                         appIcon: app.icon,
-                        axWindow: nil
+                        axWindow: nil,
+                        windowID: windowID
                     )
                 )
             } else if width >= 200, height >= 200, !(width == 500 && height == 500), !fallbackPIDSet.contains(pid) {
                 // Without Screen Recording permission, macOS omits kCGWindowName for other apps;
                 // record the app so off-Space windows still appear once per app.
                 fallbackPIDSet.insert(pid)
-                fallbackPIDs.append(pid)
+                fallbackEntries.append((pid: pid, windowID: windowID))
             }
         }
 
-        for pid in fallbackPIDs where !seenPIDs.contains(pid) {
-            guard let app = appByPID[pid] else { continue }
+        for entry in fallbackEntries where !seenPIDs.contains(entry.pid) {
+            guard let app = appByPID[entry.pid] else { continue }
             let appName = app.localizedName ?? "App"
             items.append(
                 OpenWindowItem(
-                    id: "cgapp-\(pid)-\(appName)",
+                    id: "cgapp-\(entry.pid)-\(appName)",
                     title: appName,
                     appName: appName,
-                    pid: pid,
+                    pid: entry.pid,
                     windowIndex: 0,
                     appIcon: app.icon,
-                    axWindow: nil
+                    axWindow: nil,
+                    windowID: entry.windowID
                 )
             )
         }

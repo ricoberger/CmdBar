@@ -518,6 +518,63 @@ struct CmdBarTests {
         #expect(placed.maxX == visible.maxX)
     }
 
+    @Test func windowFocusEventPayloadEncodesWindowIDAndEdges() {
+        let wid: CGWindowID = 0x1234_5678
+        let down = Windows.makeWindowFocusEventPayload(windowID: wid, eventEdge: 0x01, leftButtonDown: false)
+        let up = Windows.makeWindowFocusEventPayload(windowID: wid, eventEdge: 0x02, leftButtonDown: true)
+
+        #expect(down.count == 0x100)
+        #expect(down[0x04] == 0xF8)
+        #expect(down[0x08] == 0x01)
+        #expect(down[0x3A] == 0x10)
+        #expect(down[0xC4] == 0)
+
+        let decodedWID = down.withUnsafeBytes { raw in
+            raw.load(fromByteOffset: 0x3C, as: CGWindowID.self)
+        }
+        #expect(decodedWID == wid)
+
+        let point1 = down.withUnsafeBytes { raw in
+            raw.load(fromByteOffset: 0x10, as: CGPoint.self)
+        }
+        let point2 = down.withUnsafeBytes { raw in
+            raw.load(fromByteOffset: 0x20, as: CGPoint.self)
+        }
+        #expect(point1 == CGPoint(x: 300_000, y: 300_000))
+        #expect(point2 == CGPoint(x: 300_000, y: 300_000))
+
+        #expect(up[0x08] == 0x02)
+        #expect(up[0xC4] == 1)
+    }
+
+    @Test func windowSwitchablePolicyIncludesMinimizedDialogWithMinimizeButton() {
+        #expect(Windows.isSwitchableAXWindow(isStandardWindow: true, isMinimized: false, hasMinimizeButton: false))
+        #expect(Windows.isSwitchableAXWindow(isStandardWindow: true, isMinimized: true, hasMinimizeButton: false))
+        // Minimized Finder/dialog windows with a minimize button remain switchable
+        #expect(Windows.isSwitchableAXWindow(isStandardWindow: false, isMinimized: true, hasMinimizeButton: true))
+        // Non-minimized dialogs/sheets and non-minimizable popovers stay excluded
+        #expect(!Windows.isSwitchableAXWindow(isStandardWindow: false, isMinimized: false, hasMinimizeButton: true))
+        #expect(!Windows.isSwitchableAXWindow(isStandardWindow: false, isMinimized: true, hasMinimizeButton: false))
+    }
+
+    @Test func openWindowsSortByMRUZOrderWithMinimizedLast() {
+        let items = [
+            OpenWindowItem(id: "min", title: "Minimized", appName: "Finder", pid: 10, windowIndex: 0, appIcon: nil, axWindow: nil, windowID: 100, isMinimized: true),
+            OpenWindowItem(id: "off-b", title: "Mail", appName: "Mail", pid: 20, windowIndex: 0, appIcon: nil, axWindow: nil, windowID: 200),
+            OpenWindowItem(id: "off-a", title: "Calendar", appName: "Calendar", pid: 30, windowIndex: 0, appIcon: nil, axWindow: nil, windowID: 300),
+            OpenWindowItem(id: "back", title: "Back Window", appName: "Safari", pid: 40, windowIndex: 1, appIcon: nil, axWindow: nil, windowID: 401),
+            OpenWindowItem(id: "front", title: "Front Window", appName: "Xcode", pid: 50, windowIndex: 0, appIcon: nil, axWindow: nil, windowID: 501),
+        ]
+
+        let sorted = Windows.sortOpenWindows(
+            items,
+            windowRanks: [501: 0, 401: 2],
+            pidRanks: [50: 0, 40: 2]
+        )
+
+        #expect(sorted.map(\.id) == ["front", "back", "off-a", "off-b", "min"])
+    }
+
     @Test @MainActor func settingsPersistsWindowCycleHalves() throws {
         let suiteName = "cmdbar.test.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
