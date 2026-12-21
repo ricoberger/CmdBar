@@ -1574,15 +1574,24 @@ struct SettingsView: View {
                     }
                 }
 
-                LabeledContent("Recent Commands") {
+                LabeledContent("Top Commands") {
                     HStack(spacing: 8) {
-                        Picker("Recent Commands", selection: $settings.recentCommandsLimit) {
+                        Picker("Mode", selection: $settings.topCommandsMode) {
+                            ForEach(TopCommandsMode.allCases) { mode in
+                                Text(mode.title).tag(mode)
+                            }
+                        }
+                        .labelsHidden()
+                        .fixedSize()
+
+                        Picker("Count", selection: $settings.recentCommandsLimit) {
                             ForEach(RecentCommandsLimit.allCases) { limit in
                                 Text(limit.title).tag(limit)
                             }
                         }
                         .labelsHidden()
                         .fixedSize()
+                        .disabled(settings.topCommandsMode == .off)
 
                         Button("Clear") {
                             settings.clearRecentCommands()

@@ -976,27 +976,42 @@ struct LauncherView: View {
         return nil
     }
 
+    private func rootOverviewSectionTitle(for result: SearchResult) -> String? {
+        if case .updateAvailable = result.kind {
+            return "Update"
+        }
+        if case .activeTimer = result.kind {
+            return "Timers"
+        }
+        if result.recentCommandID != nil {
+            return viewModel.settings.topCommandsMode.sectionHeader
+        }
+        if case .rootCommand = result.kind {
+            return "Commands"
+        }
+        return nil
+    }
+
     private func rootOverviewSectionHeader(at index: Int) -> String? {
         guard !viewModel.isInSubView,
               viewModel.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              viewModel.results.indices.contains(index),
-              viewModel.results.contains(where: { $0.recentCommandID != nil })
+              viewModel.results.indices.contains(index)
         else {
             return nil
         }
 
-        let current = viewModel.results[index]
-        if current.recentCommandID != nil {
-            if index == 0 || viewModel.results[index - 1].recentCommandID == nil {
-                return "Recent"
-            }
+        let hasTopSection = viewModel.results.contains { result in
+            guard let title = rootOverviewSectionTitle(for: result) else { return false }
+            return title != "Commands"
+        }
+        guard hasTopSection,
+              let currentTitle = rootOverviewSectionTitle(for: viewModel.results[index])
+        else {
             return nil
         }
 
-        if case .rootCommand = current.kind {
-            if index == 0 || viewModel.results[index - 1].recentCommandID != nil {
-                return "Commands"
-            }
+        if index == 0 || rootOverviewSectionTitle(for: viewModel.results[index - 1]) != currentTitle {
+            return currentTitle
         }
         return nil
     }

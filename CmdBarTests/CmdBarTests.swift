@@ -5024,30 +5024,43 @@ struct CmdBarTests {
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
         let settings = SettingsStore(defaults: defaults)
+        #expect(settings.topCommandsMode == .recent)
         #expect(settings.recentCommandsLimit == .five)
         #expect(settings.recentCommandUsage.isEmpty)
 
-        // MRU ordering & count tracking
-        settings.recordRecentCommand("root:clipboard", now: 100)
-        settings.recordRecentCommand("generator:uuid", now: 200)
-        settings.recordRecentCommand("root:clipboard", now: 300)
+        // MRU, Most Used, and Suggested ordering
+        let day: TimeInterval = 86_400
+        settings.recordRecentCommand("root:clipboard", now: 10 * day)
+        settings.recordRecentCommand("root:clipboard", now: 10 * day + 10)
+        settings.recordRecentCommand("root:clipboard", now: 10 * day + 20) // count=3, old
+        settings.recordRecentCommand("generator:uuid", now: 50 * day)       // count=1, very recent
+        settings.recordRecentCommand("root:timer", now: 49 * day)
+        settings.recordRecentCommand("root:timer", now: 49 * day + 10)      // count=2, recent
 
-        #expect(settings.rankedRecentCommandIDs() == ["root:clipboard", "generator:uuid"])
-        #expect(settings.recentCommandUsage["root:clipboard"]?.count == 2)
-        #expect(settings.recentCommandUsage["generator:uuid"]?.count == 1)
+        #expect(settings.rankedRecentCommandIDs(mode: .recent, now: 50 * day) == ["generator:uuid", "root:timer", "root:clipboard"])
+        #expect(settings.rankedRecentCommandIDs(mode: .mostUsed, now: 50 * day) == ["root:clipboard", "root:timer", "generator:uuid"])
+        #expect(settings.rankedRecentCommandIDs(mode: .suggested, now: 50 * day) == ["root:timer", "generator:uuid", "root:clipboard"])
+        #expect(settings.rankedRecentCommandIDs(mode: .off, now: 50 * day).isEmpty)
+
+        // Off mode skips recording
+        settings.topCommandsMode = .off
+        settings.recordRecentCommand("safari:tabs", now: 51 * day)
+        #expect(settings.recentCommandUsage["safari:tabs"] == nil)
+        settings.topCommandsMode = .recent
 
         // Per-item removal
         settings.removeRecentCommand("root:clipboard")
-        #expect(settings.rankedRecentCommandIDs() == ["generator:uuid"])
+        #expect(settings.recentCommandUsage["root:clipboard"] == nil)
 
-        // 64-item cap keeps most recent
-        for i in 1...70 {
-            settings.recordRecentCommand("item:\(i)", now: TimeInterval(1_000 + i))
+        // 128-item cap keeps highest frecency entries
+        for i in 1...135 {
+            settings.recordRecentCommand("item:\(i)", now: TimeInterval(100 * day) + TimeInterval(i))
         }
-        #expect(settings.recentCommandUsage.count == 64)
-        #expect(settings.rankedRecentCommandIDs().first == "item:70")
+        #expect(settings.recentCommandUsage.count == 128)
+        #expect(settings.rankedRecentCommandIDs(mode: .recent).first == "item:135")
 
-        // SettingsSnapshot exports recentCommandsLimit but NOT recentCommandUsage
+        // SettingsSnapshot exports topCommandsMode and recentCommandsLimit but NOT recentCommandUsage
+        settings.topCommandsMode = .mostUsed
         settings.recentCommandsLimit = .eight
         let exported = try settings.exportSettingsData()
 
@@ -5057,8 +5070,18 @@ struct CmdBarTests {
 
         let destSettings = SettingsStore(defaults: destDefaults)
         try destSettings.importSettingsData(exported)
+        #expect(destSettings.topCommandsMode == .mostUsed)
         #expect(destSettings.recentCommandsLimit == .eight)
         #expect(destSettings.recentCommandUsage.isEmpty)
+
+        // Legacy `recentCommandsLimit = 0` migrates to `topCommandsMode = .off` + `.five`
+        let legacySuite = "cmdbar.tests.recent.legacy.\(UUID().uuidString)"
+        let legacyDefaults = try #require(UserDefaults(suiteName: legacySuite))
+        defer { legacyDefaults.removePersistentDomain(forName: legacySuite) }
+        legacyDefaults.set(0, forKey: "cmdbar.recentCommandsLimit")
+        let legacySettings = SettingsStore(defaults: legacyDefaults)
+        #expect(legacySettings.topCommandsMode == .off)
+        #expect(legacySettings.recentCommandsLimit == .five)
 
         // Clear wipes local history
         settings.clearRecentCommands()
@@ -5129,9 +5152,16 @@ struct CmdBarTests {
         let afterRemoveTitles = vm.results.filter { $0.recentCommandID != nil }.map(\.title)
         #expect(afterRemoveTitles == ["Transform: Base64", "Safari: Tabs", "Timer"])
 
-        // Setting limit to .off hides the Recent section
-        settings.recentCommandsLimit = .off
+        // Setting mode to .off hides the top commands section
+        settings.topCommandsMode = .off
         vm.rebuildResults()
         #expect(vm.results.allSatisfy { $0.recentCommandID == nil })
+
+        // Switching to .mostUsed orders by count
+        settings.topCommandsMode = .mostUsed
+        settings.recordRecentCommand("root:timer", now: 50)
+        settings.recordRecentCommand("root:timer", now: 51)
+        vm.rebuildResults()
+        #expect(vm.results.first?.recentCommandID == "root:timer")
     }
 }
