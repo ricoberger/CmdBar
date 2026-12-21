@@ -191,19 +191,22 @@ enum CalendarError: LocalizedError {
 @Observable
 final class CalendarManager {
     @ObservationIgnored private lazy var eventStore = EKEventStore()
+    private static var grantedInSession: Bool = false
 
     var accessState: CalendarAccessState {
         Self.currentAccessState()
     }
 
-    nonisolated static func currentAccessState() -> CalendarAccessState {
+    static func currentAccessState() -> CalendarAccessState {
         switch EKEventStore.authorizationStatus(for: .event) {
         case .fullAccess, .authorized:
             return .authorized
-        case .notDetermined:
-            return .notDetermined
-        default:
+        case .denied, .restricted:
             return .denied
+        case .notDetermined:
+            return grantedInSession ? .authorized : .notDetermined
+        @unknown default:
+            return grantedInSession ? .authorized : .denied
         }
     }
 
@@ -212,7 +215,12 @@ final class CalendarManager {
             return true
         }
         do {
-            return try await eventStore.requestFullAccessToEvents()
+            let granted = try await eventStore.requestFullAccessToEvents()
+            if granted {
+                Self.grantedInSession = true
+                eventStore = EKEventStore()
+            }
+            return granted
         } catch {
             return false
         }

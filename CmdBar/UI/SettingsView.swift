@@ -122,6 +122,8 @@ struct SettingsView: View {
     let scripts: Scripts
     let clipboardStore: ClipboardStore
     let updateCheckService: UpdateCheckService
+    let calendarManager: CalendarManager
+    let remindersManager: RemindersManager
     let translatorManager: TranslatorManager
     let dictationManager: DictationManager
     let stocksService: StocksService
@@ -176,11 +178,23 @@ struct SettingsView: View {
         .onAppear {
             refreshSample()
             launchAtLogin = SMAppService.mainApp.status == .enabled
-            accessibilityGranted = Windows.isAccessibilityTrusted()
-            fullDiskAccessGranted = Safari.hasFullDiskAccessForBookmarks()
-            microphoneAccessState = DictationManager.microphonePermissionStatus()
-            speechAccessState = DictationManager.speechRecognitionPermissionStatus()
+            refreshPermissions()
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            refreshPermissions()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+            refreshPermissions()
+        }
+    }
+
+    private func refreshPermissions() {
+        accessibilityGranted = Windows.isAccessibilityTrusted()
+        fullDiskAccessGranted = Safari.hasFullDiskAccessForBookmarks()
+        calendarAccessState = CalendarManager.currentAccessState()
+        remindersAccessState = RemindersManager.currentAccessState()
+        microphoneAccessState = DictationManager.microphonePermissionStatus()
+        speechAccessState = DictationManager.speechRecognitionPermissionStatus()
     }
 
     // MARK: - Sidebar
@@ -1659,8 +1673,8 @@ struct SettingsView: View {
                         if calendarAccessState == .notDetermined {
                             Button("Request Access") {
                                 Task {
-                                    _ = await CalendarManager().requestAccess()
-                                    calendarAccessState = CalendarManager.currentAccessState()
+                                    let granted = await calendarManager.requestAccess()
+                                    calendarAccessState = granted ? .authorized : CalendarManager.currentAccessState()
                                 }
                             }
                         } else {
@@ -1684,8 +1698,8 @@ struct SettingsView: View {
                         if remindersAccessState == .notDetermined {
                             Button("Request Access") {
                                 Task {
-                                    _ = await RemindersManager().requestAccess()
-                                    remindersAccessState = RemindersManager.currentAccessState()
+                                    let granted = await remindersManager.requestAccess()
+                                    remindersAccessState = granted ? .authorized : RemindersManager.currentAccessState()
                                 }
                             }
                         } else {

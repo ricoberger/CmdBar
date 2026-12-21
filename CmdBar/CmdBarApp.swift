@@ -1166,6 +1166,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 scripts: scripts,
                 clipboardStore: clipboardStore,
                 updateCheckService: updateCheckService,
+                calendarManager: calendarManager,
+                remindersManager: remindersManager,
                 translatorManager: translatorManager,
                 dictationManager: dictationManager,
                 stocksService: stocksService,
