@@ -4981,4 +4981,157 @@ struct CmdBarTests {
         store.deleteConversation(id: convID)
         #expect(store.attachmentRowCount() == 0)
     }
+
+    @Test @MainActor func recentCommandIdentifierMappingAndExclusions() {
+        // Direct leaf workspaces are recorded
+        #expect(RecentCommandID.identifier(for: .rootCommand(.clipboard)) == "root:clipboard")
+        #expect(RecentCommandID.identifier(for: .rootCommand(.timer)) == "root:timer")
+        #expect(RecentCommandID.identifier(for: .rootCommand(.files)) == "root:files")
+
+        // Container root commands and Settings are excluded
+        #expect(RecentCommandID.identifier(for: .rootCommand(.apps)) == nil)
+        #expect(RecentCommandID.identifier(for: .rootCommand(.generator)) == nil)
+        #expect(RecentCommandID.identifier(for: .rootCommand(.system)) == nil)
+        #expect(RecentCommandID.identifier(for: .rootCommand(.settings)) == nil)
+
+        // Subcommands & launchables are recorded
+        #expect(RecentCommandID.identifier(for: .generatorSubcommand(.uuid)) == "generator:uuid")
+        #expect(RecentCommandID.identifier(for: .transformSubcommand(.base64)) == "transform:base64")
+        #expect(RecentCommandID.identifier(for: .safariSubcommand(.tabs)) == "safari:tabs")
+        #expect(RecentCommandID.identifier(for: .aiSubcommand(.newChat)) == "ai:newChat")
+        #expect(RecentCommandID.identifier(for: .windowSwitcher) == "window:switch")
+        #expect(RecentCommandID.identifier(for: .windowAction(.leftHalf)) == "window-layout:leftHalf")
+        #expect(RecentCommandID.identifier(for: .systemSubcommand(.toggleDarkMode)) == "system:toggleDarkMode")
+
+        // Confirmed destructive system commands are excluded
+        #expect(RecentCommandID.identifier(for: .systemSubcommand(.restart)) == nil)
+        #expect(RecentCommandID.identifier(for: .systemSubcommand(.shutDown)) == nil)
+        #expect(RecentCommandID.identifier(for: .systemSubcommand(.logOut)) == nil)
+        #expect(RecentCommandID.identifier(for: .systemSubcommand(.emptyTrash)) == nil)
+        #expect(RecentCommandID.identifier(for: .systemSubcommand(.quitAllApps)) == nil)
+
+        // Quicklinks (both direct entry and resolution) map to the same canonical ID
+        let link = Quicklink(id: UUID(), title: "Docs", target: "https://example.com", alias: "docs")
+        #expect(RecentCommandID.identifier(for: .quicklink(link)) == "quicklink:\(link.id.uuidString)")
+        if let resolution = Quicklinks.resolve(link) {
+            #expect(RecentCommandID.identifier(for: .quicklinkResolution(resolution)) == "quicklink:\(link.id.uuidString)")
+        }
+    }
+
+    @Test @MainActor func recentCommandStoreOrderingPruningAndSettingsRoundTrip() throws {
+        let suiteName = "cmdbar.tests.recent.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        #expect(settings.recentCommandsLimit == .five)
+        #expect(settings.recentCommandUsage.isEmpty)
+
+        // MRU ordering & count tracking
+        settings.recordRecentCommand("root:clipboard", now: 100)
+        settings.recordRecentCommand("generator:uuid", now: 200)
+        settings.recordRecentCommand("root:clipboard", now: 300)
+
+        #expect(settings.rankedRecentCommandIDs() == ["root:clipboard", "generator:uuid"])
+        #expect(settings.recentCommandUsage["root:clipboard"]?.count == 2)
+        #expect(settings.recentCommandUsage["generator:uuid"]?.count == 1)
+
+        // Per-item removal
+        settings.removeRecentCommand("root:clipboard")
+        #expect(settings.rankedRecentCommandIDs() == ["generator:uuid"])
+
+        // 64-item cap keeps most recent
+        for i in 1...70 {
+            settings.recordRecentCommand("item:\(i)", now: TimeInterval(1_000 + i))
+        }
+        #expect(settings.recentCommandUsage.count == 64)
+        #expect(settings.rankedRecentCommandIDs().first == "item:70")
+
+        // SettingsSnapshot exports recentCommandsLimit but NOT recentCommandUsage
+        settings.recentCommandsLimit = .eight
+        let exported = try settings.exportSettingsData()
+
+        let destSuite = "cmdbar.tests.recent.import.\(UUID().uuidString)"
+        let destDefaults = try #require(UserDefaults(suiteName: destSuite))
+        defer { destDefaults.removePersistentDomain(forName: destSuite) }
+
+        let destSettings = SettingsStore(defaults: destDefaults)
+        try destSettings.importSettingsData(exported)
+        #expect(destSettings.recentCommandsLimit == .eight)
+        #expect(destSettings.recentCommandUsage.isEmpty)
+
+        // Clear wipes local history
+        settings.clearRecentCommands()
+        #expect(settings.recentCommandUsage.isEmpty)
+    }
+
+    @Test @MainActor func recentCommandsAppearInRootOverviewRespectLimitDisableAndRemove() throws {
+        let suiteName = "cmdbar.tests.recent.vm.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        settings.recentCommandsLimit = .three
+        let clipboardStore = ClipboardStore(databasePath: ":memory:")
+        let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
+        let vm = LauncherViewModel(
+            settings: settings,
+            apps: Apps(searchPaths: []),
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor
+        )
+
+        // Initially no recent items: root overview has only the 21 commands
+        #expect(vm.results.count == RootCommand.allCases.count)
+        #expect(vm.results.allSatisfy { $0.recentCommandID == nil })
+
+        // Execute a container root command (.generator) -> must NOT record
+        if let genRoot = vm.results.first(where: { $0.id == "root-generator" }) {
+            vm.execute(genRoot)
+        }
+        #expect(settings.recentCommandUsage.isEmpty)
+
+        // Execute leaf subcommand Generator: UUID -> records
+        if let uuidSub = vm.results.first(where: { $0.id == "gen-sub-uuid" }) {
+            vm.execute(uuidSub)
+        }
+        #expect(settings.rankedRecentCommandIDs() == ["generator:uuid"])
+
+        // Return to root overview: Generator: UUID appears at top, Commands remain complete
+        vm.prepareForShow(previousApp: nil)
+        #expect(vm.results.first?.recentCommandID == "generator:uuid")
+        #expect(vm.results.first?.title == "Generator: UUID")
+        #expect(vm.results.count == 1 + RootCommand.allCases.count)
+
+        // Footer shows Remove for highlighted recent row
+        #expect(vm.footerHints.contains(FooterShortcutHint(key: "⌘⌫", label: "Remove")))
+
+        // Add more recent entries to verify limit + disabling backfill
+        settings.recordRecentCommand("root:timer", now: 10)
+        settings.recordRecentCommand("safari:tabs", now: 20)
+        settings.recordRecentCommand("transform:base64", now: 30)
+        settings.recordRecentCommand("window:switch", now: 40)
+        vm.rebuildResults()
+
+        let recentTitles = vm.results.filter { $0.recentCommandID != nil }.map(\.title)
+        #expect(recentTitles.count == 3)
+        #expect(recentTitles == ["Generator: UUID", "Window: Switch", "Transform: Base64"])
+
+        // Disabling Generator skips Generator: UUID and backfills with Safari: Tabs
+        settings.setCommandEnabled(.generator, false)
+        vm.rebuildResults()
+        let afterDisableTitles = vm.results.filter { $0.recentCommandID != nil }.map(\.title)
+        #expect(afterDisableTitles == ["Window: Switch", "Transform: Base64", "Safari: Tabs"])
+
+        // ⌘⌫ removes the highlighted recent item (Window: Switch)
+        vm.selectedIndex = 0
+        vm.deleteSelectedClipboardEntry()
+        let afterRemoveTitles = vm.results.filter { $0.recentCommandID != nil }.map(\.title)
+        #expect(afterRemoveTitles == ["Transform: Base64", "Safari: Tabs", "Timer"])
+
+        // Setting limit to .off hides the Recent section
+        settings.recentCommandsLimit = .off
+        vm.rebuildResults()
+        #expect(vm.results.allSatisfy { $0.recentCommandID == nil })
+    }
 }

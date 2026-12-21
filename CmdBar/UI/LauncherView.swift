@@ -976,13 +976,40 @@ struct LauncherView: View {
         return nil
     }
 
+    private func rootOverviewSectionHeader(at index: Int) -> String? {
+        guard !viewModel.isInSubView,
+              viewModel.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              viewModel.results.indices.contains(index),
+              viewModel.results.contains(where: { $0.recentCommandID != nil })
+        else {
+            return nil
+        }
+
+        let current = viewModel.results[index]
+        if current.recentCommandID != nil {
+            if index == 0 || viewModel.results[index - 1].recentCommandID == nil {
+                return "Recent"
+            }
+            return nil
+        }
+
+        if case .rootCommand = current.kind {
+            if index == 0 || viewModel.results[index - 1].recentCommandID != nil {
+                return "Commands"
+            }
+        }
+        return nil
+    }
+
     private var resultsList: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 2) {
                     ForEach(Array(viewModel.results.enumerated()), id: \.element.id) { index, result in
                         VStack(alignment: .leading, spacing: 2) {
-                            if let header = calendarDayHeader(at: index) ?? stockSectionHeader(at: index) {
+                            if let header = calendarDayHeader(at: index)
+                                ?? stockSectionHeader(at: index)
+                                ?? rootOverviewSectionHeader(at: index) {
                                 HStack(spacing: 8) {
                                     Text(header)
                                         .font(.system(size: 11, weight: .semibold))

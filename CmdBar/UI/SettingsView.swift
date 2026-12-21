@@ -1573,6 +1573,23 @@ struct SettingsView: View {
                         Text(pref.title).tag(pref)
                     }
                 }
+
+                LabeledContent("Recent Commands") {
+                    HStack(spacing: 8) {
+                        Picker("Recent Commands", selection: $settings.recentCommandsLimit) {
+                            ForEach(RecentCommandsLimit.allCases) { limit in
+                                Text(limit.title).tag(limit)
+                            }
+                        }
+                        .labelsHidden()
+                        .fixedSize()
+
+                        Button("Clear") {
+                            settings.clearRecentCommands()
+                        }
+                        .disabled(settings.recentCommandUsage.isEmpty)
+                    }
+                }
             }
 
             Section("Backup") {
