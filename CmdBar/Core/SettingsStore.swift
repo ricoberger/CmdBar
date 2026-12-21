@@ -165,6 +165,31 @@ nonisolated enum DisplayPreference: String, CaseIterable, Identifiable, Codable,
     }
 }
 
+nonisolated enum RecentCommandsLimit: Int, CaseIterable, Identifiable, Codable, Sendable {
+    case off = 0
+    case three = 3
+    case five = 5
+    case eight = 8
+    case ten = 10
+
+    var id: Int { rawValue }
+
+    var title: String {
+        switch self {
+        case .off: return "Off"
+        case .three: return "3"
+        case .five: return "5"
+        case .eight: return "8"
+        case .ten: return "10"
+        }
+    }
+}
+
+nonisolated struct RecentCommandUsage: Codable, Equatable, Sendable {
+    var count: Int
+    var lastUsed: TimeInterval
+}
+
 nonisolated struct SettingsSnapshot: Codable, Equatable, Sendable {
     var hotkey: HotkeyCombo?
     var aiNewChatHotkey: HotkeyCombo?
@@ -213,6 +238,7 @@ nonisolated struct SettingsSnapshot: Codable, Equatable, Sendable {
     var emojiSkinTone: EmojiSkinTone?
     var autoPasteOnSelect: Bool?
     var displayPreference: DisplayPreference?
+    var recentCommandsLimit: RecentCommandsLimit?
     var quicklinks: [Quicklink]?
     var calendarRange: CalendarRange?
     var remindersFilter: ReminderFilter?
@@ -545,6 +571,16 @@ final class SettingsStore {
         didSet { defaults.set(displayPreference.rawValue, forKey: Keys.displayPreference) }
     }
 
+    var recentCommandsLimit: RecentCommandsLimit {
+        didSet { defaults.set(recentCommandsLimit.rawValue, forKey: Keys.recentCommandsLimit) }
+    }
+
+    /// Per-command usage statistics (`count` + `lastUsed`) used to populate the Recent section.
+    /// Excluded from `SettingsSnapshot` so exported configs stay machine-independent.
+    var recentCommandUsage: [String: RecentCommandUsage] {
+        didSet { saveCodable(recentCommandUsage, forKey: Keys.recentCommandUsage) }
+    }
+
     var onHotkeysChanged: (() -> Void)?
     var onDisabledCommandsChanged: (() -> Void)?
     var onAppSearchPathsChanged: (([String]) -> Void)?
@@ -675,6 +711,8 @@ final class SettingsStore {
         static let clipboardRetentionDays = "cmdbar.clipboardRetentionDays"
         static let autoPasteOnSelect = "cmdbar.autoPasteOnSelect"
         static let displayPreference = "cmdbar.displayPreference"
+        static let recentCommandsLimit = "cmdbar.recentCommandsLimit"
+        static let recentCommandUsage = "cmdbar.recentCommandUsage"
         static let aiNewChatHotkey = "cmdbar.aiNewChatHotkey"
         static let aiHistoryHotkey = "cmdbar.aiHistoryHotkey"
         static let aiConnections = "cmdbar.aiConnections"
@@ -840,6 +878,71 @@ final class SettingsStore {
 
         self.displayPreference = defaults.string(forKey: Keys.displayPreference)
             .flatMap(DisplayPreference.init(rawValue:)) ?? .primary
+
+        if defaults.object(forKey: Keys.recentCommandsLimit) != nil {
+            self.recentCommandsLimit = RecentCommandsLimit(
+                rawValue: defaults.integer(forKey: Keys.recentCommandsLimit)
+            ) ?? .five
+        } else {
+            self.recentCommandsLimit = .five
+        }
+
+        self.recentCommandUsage = Self.loadCodable(
+            [String: RecentCommandUsage].self,
+            from: defaults,
+            forKey: Keys.recentCommandUsage
+        ) ?? [:]
+    }
+
+    func recordRecentCommand(_ id: String, now: TimeInterval = Date().timeIntervalSince1970) {
+        var updated = recentCommandUsage
+        if var existing = updated[id] {
+            existing.count += 1
+            existing.lastUsed = now
+            updated[id] = existing
+        } else {
+            updated[id] = RecentCommandUsage(count: 1, lastUsed: now)
+        }
+        if updated.count > 64 {
+            let keep = updated
+                .sorted { lhs, rhs in
+                    if lhs.value.lastUsed != rhs.value.lastUsed {
+                        return lhs.value.lastUsed > rhs.value.lastUsed
+                    }
+                    if lhs.value.count != rhs.value.count {
+                        return lhs.value.count > rhs.value.count
+                    }
+                    return lhs.key < rhs.key
+                }
+                .prefix(64)
+            updated = Dictionary(uniqueKeysWithValues: keep.map { ($0.key, $0.value) })
+        }
+        recentCommandUsage = updated
+    }
+
+    func removeRecentCommand(_ id: String) {
+        guard recentCommandUsage[id] != nil else { return }
+        var updated = recentCommandUsage
+        updated.removeValue(forKey: id)
+        recentCommandUsage = updated
+    }
+
+    func clearRecentCommands() {
+        recentCommandUsage = [:]
+    }
+
+    func rankedRecentCommandIDs() -> [String] {
+        recentCommandUsage
+            .sorted { lhs, rhs in
+                if lhs.value.lastUsed != rhs.value.lastUsed {
+                    return lhs.value.lastUsed > rhs.value.lastUsed
+                }
+                if lhs.value.count != rhs.value.count {
+                    return lhs.value.count > rhs.value.count
+                }
+                return lhs.key < rhs.key
+            }
+            .map(\.key)
     }
 
     func recordEmojiUsage(_ id: String, now: TimeInterval = Date().timeIntervalSince1970) {
@@ -912,6 +1015,7 @@ final class SettingsStore {
             emojiSkinTone: emojiSkinTone,
             autoPasteOnSelect: autoPasteOnSelect,
             displayPreference: displayPreference,
+            recentCommandsLimit: recentCommandsLimit,
             quicklinks: quicklinks,
             calendarRange: calendarRange,
             remindersFilter: remindersFilter,
@@ -1004,6 +1108,7 @@ final class SettingsStore {
         if let v = snapshot.emojiSkinTone { emojiSkinTone = v }
         if let v = snapshot.autoPasteOnSelect { autoPasteOnSelect = v }
         if let v = snapshot.displayPreference { displayPreference = v }
+        if let v = snapshot.recentCommandsLimit { recentCommandsLimit = v }
         if let v = snapshot.quicklinks { quicklinks = v }
         if let v = snapshot.calendarRange { calendarRange = v }
         if let v = snapshot.remindersFilter { remindersFilter = v }

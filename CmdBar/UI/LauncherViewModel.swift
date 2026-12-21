@@ -645,7 +645,7 @@ final class LauncherViewModel {
                 }
             case .app(let app):
                 hints.append(FooterShortcutHint(key: "↩", label: "Open"))
-                if app.isUninstallable {
+                if app.isUninstallable && selected.recentCommandID == nil {
                     hints.append(FooterShortcutHint(key: "⌘⌫", label: "Uninstall"))
                 }
             case .calendarEvent(let event):
@@ -709,6 +709,10 @@ final class LauncherViewModel {
             case .stockSearchMatch:
                 hints.append(FooterShortcutHint(key: "↩", label: "Details"))
                 hints.append(FooterShortcutHint(key: "⌘S", label: "Watch"))
+            }
+
+            if selected.recentCommandID != nil {
+                hints.append(FooterShortcutHint(key: "⌘⌫", label: "Remove"))
             }
         }
 
@@ -2427,6 +2431,15 @@ final class LauncherViewModel {
 
     func deleteSelectedClipboardEntry() {
         guard let selected = selectedResult else { return }
+        if let recentID = selected.recentCommandID {
+            let prevIndex = selectedIndex
+            settings.removeRecentCommand(recentID)
+            rebuildResults()
+            if !results.isEmpty {
+                selectedIndex = min(prevIndex, results.count - 1)
+            }
+            return
+        }
         switch selected.kind {
         case .clipboard(let entry):
             deleteClipboardEntry(entry)
@@ -2513,6 +2526,9 @@ final class LauncherViewModel {
     }
 
     func execute(_ result: SearchResult, copyOnly: Bool = false) {
+        if let recentID = RecentCommandID.identifier(for: result.kind) {
+            settings.recordRecentCommand(recentID)
+        }
         switch result.kind {
         case .rootCommand(let command):
             enterRootCommand(command)
@@ -2881,6 +2897,23 @@ final class LauncherViewModel {
             }
         }
 
+        let recentLimit = settings.recentCommandsLimit.rawValue
+        if recentLimit > 0 {
+            var recentItems: [SearchResult] = []
+            for recentID in settings.rankedRecentCommandIDs() {
+                if let resolved = resolveRecentResult(
+                    id: recentID,
+                    score: 12_000 - recentItems.count
+                ) {
+                    recentItems.append(resolved)
+                    if recentItems.count >= recentLimit {
+                        break
+                    }
+                }
+            }
+            items.append(contentsOf: recentItems)
+        }
+
         let enabledCommands = RootCommand.allCases.filter { settings.isCommandEnabled($0) }
         items.append(contentsOf: enabledCommands.enumerated().map { idx, command in
             SearchResult(
@@ -2895,6 +2928,228 @@ final class LauncherViewModel {
             )
         })
         return items
+    }
+
+    private func resolveRecentResult(id: String, score: Int) -> SearchResult? {
+        guard let separatorIndex = id.firstIndex(of: ":") else { return nil }
+        let prefix = id[..<separatorIndex]
+        let value = String(id[id.index(after: separatorIndex)...])
+
+        let base: SearchResult?
+        switch prefix {
+        case "root":
+            guard let command = RootCommand(rawValue: value),
+                  command.isLeafCommand,
+                  settings.isCommandEnabled(command)
+            else { return nil }
+            base = SearchResult(
+                id: "root-\(command.id)",
+                title: command.title,
+                subtitle: command.subtitle,
+                category: .command,
+                symbolName: command.symbolName,
+                appIcon: nil,
+                kind: .rootCommand(command),
+                score: score
+            )
+
+        case "ai":
+            guard settings.isCommandEnabled(.ai),
+                  let sub = AISubcommand(rawValue: value)
+            else { return nil }
+            base = SearchResult(
+                id: "ai-sub-\(sub.id)",
+                title: sub.rootTitle,
+                subtitle: sub.subtitle,
+                category: .ai,
+                symbolName: sub.symbolName,
+                appIcon: nil,
+                kind: .aiSubcommand(sub),
+                score: score
+            )
+
+        case "ai-action":
+            guard settings.isCommandEnabled(.ai),
+                  let uuid = UUID(uuidString: value),
+                  let action = settings.aiQuickActions.first(where: { $0.id == uuid })
+            else { return nil }
+            base = SearchResult(
+                id: "ai-qa-\(action.id.uuidString)",
+                title: "AI: \(action.name)",
+                subtitle: "AI Quick Action",
+                category: .ai,
+                symbolName: action.symbolName,
+                appIcon: nil,
+                kind: .aiQuickAction(action),
+                score: score
+            )
+
+        case "generator":
+            guard settings.isCommandEnabled(.generator),
+                  let sub = GeneratorSubcommand(rawValue: value)
+            else { return nil }
+            base = SearchResult(
+                id: "gen-sub-\(sub.id)",
+                title: sub.title,
+                subtitle: sub.subtitle,
+                category: .generator,
+                symbolName: sub.symbolName,
+                appIcon: nil,
+                kind: .generatorSubcommand(sub),
+                score: score
+            )
+
+        case "transform":
+            guard settings.isCommandEnabled(.transform),
+                  let sub = TransformSubcommand(rawValue: value)
+            else { return nil }
+            base = SearchResult(
+                id: "transform-sub-\(sub.id)",
+                title: sub.title,
+                subtitle: sub.subtitle,
+                category: .transform,
+                symbolName: sub.symbolName,
+                appIcon: nil,
+                kind: .transformSubcommand(sub),
+                score: score
+            )
+
+        case "safari":
+            guard settings.isCommandEnabled(.safari),
+                  let sub = SafariSubcommand(rawValue: value)
+            else { return nil }
+            base = SearchResult(
+                id: "safari-sub-\(sub.id)",
+                title: sub.title,
+                subtitle: sub.subtitle,
+                category: .safari,
+                symbolName: sub.symbolName,
+                appIcon: nil,
+                kind: .safariSubcommand(sub),
+                score: score
+            )
+
+        case "window":
+            guard settings.isCommandEnabled(.windows), value == "switch" else { return nil }
+            base = SearchResult(
+                id: "window-switch",
+                title: "Window: Switch",
+                subtitle: "Search and focus an open window",
+                category: .openWindow,
+                symbolName: "macwindow",
+                appIcon: nil,
+                kind: .windowSwitcher,
+                score: score
+            )
+
+        case "window-layout":
+            guard settings.isCommandEnabled(.windows),
+                  let action = WindowLayoutAction(rawValue: value)
+            else { return nil }
+            base = SearchResult(
+                id: "layout-\(action.id)",
+                title: action.title,
+                subtitle: action.subtitle,
+                category: .windowAction,
+                symbolName: action.symbolName,
+                appIcon: nil,
+                kind: .windowAction(action),
+                score: score
+            )
+
+        case "app":
+            guard settings.isCommandEnabled(.apps),
+                  let app = apps.apps.first(where: { $0.id == value })
+            else { return nil }
+            base = SearchResult(
+                id: "app-\(app.id)",
+                title: app.name,
+                subtitle: app.url.path,
+                category: .app,
+                symbolName: nil,
+                appIcon: apps.icon(for: app),
+                kind: .app(app),
+                score: score
+            )
+
+        case "script":
+            guard settings.isCommandEnabled(.scripts),
+                  let source = scripts.sources.first(where: { $0.id == value })
+            else { return nil }
+            base = SearchResult(
+                id: "script-source-\(source.id)",
+                title: source.displayTitle,
+                subtitle: source.subtitle,
+                category: .script,
+                symbolName: source.symbolName,
+                appIcon: nil,
+                kind: .scriptSource(source),
+                score: score
+            )
+
+        case "quicklink":
+            guard settings.isCommandEnabled(.quicklinks),
+                  let uuid = UUID(uuidString: value),
+                  let link = settings.quicklinks.first(where: { $0.id == uuid })
+            else { return nil }
+            if link.isParameterized {
+                base = makeQuicklinkEntryResult(for: link, score: score)
+            } else if let resolution = Quicklinks.resolve(link) {
+                base = makeQuicklinkResolutionResult(for: resolution, score: score)
+            } else {
+                base = nil
+            }
+
+        case "system":
+            guard settings.isCommandEnabled(.system),
+                  let sub = SystemSubcommand(rawValue: value),
+                  sub.confirmationPrompt == nil
+            else { return nil }
+            base = SearchResult(
+                id: "system-sub-\(sub.id)",
+                title: sub.title,
+                subtitle: sub.subtitle,
+                category: .system,
+                symbolName: sub.systemImage,
+                appIcon: nil,
+                kind: .systemSubcommand(sub),
+                score: score
+            )
+
+        case "system-pane":
+            guard settings.isCommandEnabled(.system),
+                  let pane = SystemCommands.systemSettingsPanes().first(where: { $0.id == value })
+            else { return nil }
+            base = SearchResult(
+                id: pane.id,
+                title: pane.title,
+                subtitle: pane.subtitle,
+                category: .system,
+                symbolName: pane.symbolName ?? "gearshape",
+                appIcon: SystemCommands.icon(for: pane),
+                kind: .systemSettingsPane(pane),
+                score: score
+            )
+
+        default:
+            base = nil
+        }
+
+        guard let base else { return nil }
+        return SearchResult(
+            id: "recent-\(base.id)",
+            title: base.title,
+            subtitle: base.subtitle,
+            category: base.category,
+            symbolName: base.symbolName,
+            symbolColor: base.symbolColor,
+            emojiGlyph: base.emojiGlyph,
+            badge: base.badge,
+            appIcon: base.appIcon,
+            kind: base.kind,
+            score: score,
+            recentCommandID: id
+        )
     }
 
     /// Searches across root commands, random string subcommands, apps, window layouts, and built-in commands.

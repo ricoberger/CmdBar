@@ -155,6 +155,64 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .settings: return ["settings", "preferences", "config", "hotkey", "options"]
         }
     }
+
+    /// Direct workspace commands that act as leaf commands themselves (rather than
+    /// containers of individually recordable subcommands/launchables).
+    var isLeafCommand: Bool {
+        switch self {
+        case .calendar, .clipboard, .dictation, .emoji, .files, .menuBar, .notes,
+             .reminders, .stocks, .timer, .translator:
+            return true
+        case .ai, .apps, .generator, .quicklinks, .safari, .scripts, .settings,
+             .system, .transform, .windows:
+            return false
+        }
+    }
+}
+
+enum RecentCommandID {
+    /// Returns a canonical, stable identifier if `kind` is an eligible leaf command
+    /// for the Recent section, or `nil` if it should not be recorded.
+    static func identifier(for kind: SearchResultKind) -> String? {
+        switch kind {
+        case .rootCommand(let command):
+            return command.isLeafCommand ? "root:\(command.rawValue)" : nil
+        case .aiSubcommand(let sub):
+            return "ai:\(sub.rawValue)"
+        case .aiQuickAction(let action):
+            return "ai-action:\(action.id.uuidString)"
+        case .generatorSubcommand(let sub):
+            return "generator:\(sub.rawValue)"
+        case .transformSubcommand(let sub):
+            return "transform:\(sub.rawValue)"
+        case .safariSubcommand(let sub):
+            return "safari:\(sub.rawValue)"
+        case .windowSwitcher:
+            return "window:switch"
+        case .windowAction(let action):
+            return "window-layout:\(action.rawValue)"
+        case .app(let app):
+            return "app:\(app.id)"
+        case .scriptSource(let source):
+            return "script:\(source.id)"
+        case .quicklink(let link):
+            return "quicklink:\(link.id.uuidString)"
+        case .quicklinkResolution(let resolution):
+            return "quicklink:\(resolution.quicklink.id.uuidString)"
+        case .systemSubcommand(let sub):
+            guard sub.confirmationPrompt == nil else { return nil }
+            return "system:\(sub.rawValue)"
+        case .systemSettingsPane(let pane):
+            return "system-pane:\(pane.id)"
+        case .updateAvailable, .aiAskFallback, .aiHistoryItem, .safariTab,
+             .safariBookmark, .safariReadingListItem, .calculator,
+             .unitConversion, .calendarEvent, .menuBarItem, .note, .reminder,
+             .file, .openWindow, .clipboard, .generatorValue, .startTimer,
+             .activeTimer, .emoji, .scriptItem, .stockWatchlist,
+             .stockSearchMatch, .audioDevice, .setVolume:
+            return nil
+        }
+    }
 }
 
 enum ResultCategory: String, CaseIterable {
@@ -242,6 +300,7 @@ struct SearchResult: Identifiable {
     let appIcon: NSImage?
     let kind: SearchResultKind
     let score: Int
+    let recentCommandID: String?
 
     init(
         id: String,
@@ -254,7 +313,8 @@ struct SearchResult: Identifiable {
         badge: String? = nil,
         appIcon: NSImage?,
         kind: SearchResultKind,
-        score: Int
+        score: Int,
+        recentCommandID: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -267,9 +327,13 @@ struct SearchResult: Identifiable {
         self.appIcon = appIcon
         self.kind = kind
         self.score = score
+        self.recentCommandID = recentCommandID
     }
 
     var isDeletable: Bool {
+        if recentCommandID != nil {
+            return true
+        }
         switch kind {
         case .clipboard, .activeTimer, .reminder, .aiHistoryItem:
             return true
