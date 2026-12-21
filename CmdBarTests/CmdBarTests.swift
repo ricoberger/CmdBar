@@ -5025,7 +5025,7 @@ struct CmdBarTests {
 
         let settings = SettingsStore(defaults: defaults)
         #expect(settings.topCommandsMode == .recent)
-        #expect(settings.recentCommandsLimit == .five)
+        #expect(settings.topCommandsLimit == .five)
         #expect(settings.recentCommandUsage.isEmpty)
 
         // MRU, Most Used, and Suggested ordering
@@ -5059,9 +5059,9 @@ struct CmdBarTests {
         #expect(settings.recentCommandUsage.count == 128)
         #expect(settings.rankedRecentCommandIDs(mode: .recent).first == "item:135")
 
-        // SettingsSnapshot exports topCommandsMode and recentCommandsLimit but NOT recentCommandUsage
+        // SettingsSnapshot exports topCommandsMode and topCommandsLimit but NOT recentCommandUsage
         settings.topCommandsMode = .mostUsed
-        settings.recentCommandsLimit = .eight
+        settings.topCommandsLimit = .eight
         let exported = try settings.exportSettingsData()
 
         let destSuite = "cmdbar.tests.recent.import.\(UUID().uuidString)"
@@ -5071,17 +5071,8 @@ struct CmdBarTests {
         let destSettings = SettingsStore(defaults: destDefaults)
         try destSettings.importSettingsData(exported)
         #expect(destSettings.topCommandsMode == .mostUsed)
-        #expect(destSettings.recentCommandsLimit == .eight)
+        #expect(destSettings.topCommandsLimit == .eight)
         #expect(destSettings.recentCommandUsage.isEmpty)
-
-        // Legacy `recentCommandsLimit = 0` migrates to `topCommandsMode = .off` + `.five`
-        let legacySuite = "cmdbar.tests.recent.legacy.\(UUID().uuidString)"
-        let legacyDefaults = try #require(UserDefaults(suiteName: legacySuite))
-        defer { legacyDefaults.removePersistentDomain(forName: legacySuite) }
-        legacyDefaults.set(0, forKey: "cmdbar.recentCommandsLimit")
-        let legacySettings = SettingsStore(defaults: legacyDefaults)
-        #expect(legacySettings.topCommandsMode == .off)
-        #expect(legacySettings.recentCommandsLimit == .five)
 
         // Clear wipes local history
         settings.clearRecentCommands()
@@ -5094,7 +5085,7 @@ struct CmdBarTests {
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
         let settings = SettingsStore(defaults: defaults)
-        settings.recentCommandsLimit = .three
+        settings.topCommandsLimit = .three
         let clipboardStore = ClipboardStore(databasePath: ":memory:")
         let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
         let vm = LauncherViewModel(

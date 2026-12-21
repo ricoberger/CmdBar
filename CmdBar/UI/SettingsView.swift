@@ -1584,8 +1584,8 @@ struct SettingsView: View {
                         .labelsHidden()
                         .fixedSize()
 
-                        Picker("Count", selection: $settings.recentCommandsLimit) {
-                            ForEach(RecentCommandsLimit.allCases) { limit in
+                        Picker("Count", selection: $settings.topCommandsLimit) {
+                            ForEach(TopCommandsLimit.allCases) { limit in
                                 Text(limit.title).tag(limit)
                             }
                         }

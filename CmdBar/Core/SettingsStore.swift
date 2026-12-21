@@ -192,7 +192,7 @@ nonisolated enum TopCommandsMode: String, CaseIterable, Identifiable, Codable, S
     }
 }
 
-nonisolated enum RecentCommandsLimit: Int, CaseIterable, Identifiable, Codable, Sendable {
+nonisolated enum TopCommandsLimit: Int, CaseIterable, Identifiable, Codable, Sendable {
     case three = 3
     case five = 5
     case eight = 8
@@ -269,7 +269,7 @@ nonisolated struct SettingsSnapshot: Codable, Equatable, Sendable {
     var autoPasteOnSelect: Bool?
     var displayPreference: DisplayPreference?
     var topCommandsMode: TopCommandsMode?
-    var recentCommandsLimit: RecentCommandsLimit?
+    var topCommandsLimit: TopCommandsLimit?
     var quicklinks: [Quicklink]?
     var calendarRange: CalendarRange?
     var remindersFilter: ReminderFilter?
@@ -606,8 +606,8 @@ final class SettingsStore {
         didSet { defaults.set(topCommandsMode.rawValue, forKey: Keys.topCommandsMode) }
     }
 
-    var recentCommandsLimit: RecentCommandsLimit {
-        didSet { defaults.set(recentCommandsLimit.rawValue, forKey: Keys.recentCommandsLimit) }
+    var topCommandsLimit: TopCommandsLimit {
+        didSet { defaults.set(topCommandsLimit.rawValue, forKey: Keys.topCommandsLimit) }
     }
 
     /// Per-command usage statistics (`count` + `lastUsed`) used to populate the Recent section.
@@ -747,7 +747,7 @@ final class SettingsStore {
         static let autoPasteOnSelect = "cmdbar.autoPasteOnSelect"
         static let displayPreference = "cmdbar.displayPreference"
         static let topCommandsMode = "cmdbar.topCommandsMode"
-        static let recentCommandsLimit = "cmdbar.recentCommandsLimit"
+        static let topCommandsLimit = "cmdbar.topCommandsLimit"
         static let recentCommandUsage = "cmdbar.recentCommandUsage"
         static let aiNewChatHotkey = "cmdbar.aiNewChatHotkey"
         static let aiHistoryHotkey = "cmdbar.aiHistoryHotkey"
@@ -915,29 +915,15 @@ final class SettingsStore {
         self.displayPreference = defaults.string(forKey: Keys.displayPreference)
             .flatMap(DisplayPreference.init(rawValue:)) ?? .primary
 
-        if let storedMode = defaults.string(forKey: Keys.topCommandsMode)
-            .flatMap(TopCommandsMode.init(rawValue:)) {
-            self.topCommandsMode = storedMode
-            if defaults.object(forKey: Keys.recentCommandsLimit) != nil {
-                self.recentCommandsLimit = RecentCommandsLimit(
-                    rawValue: defaults.integer(forKey: Keys.recentCommandsLimit)
-                ) ?? .five
-            } else {
-                self.recentCommandsLimit = .five
-            }
-        } else if defaults.object(forKey: Keys.recentCommandsLimit) != nil {
-            let rawLimit = defaults.integer(forKey: Keys.recentCommandsLimit)
-            if rawLimit == 0 {
-                // Migrate legacy `RecentCommandsLimit.off` (0) to `topCommandsMode = .off`.
-                self.topCommandsMode = .off
-                self.recentCommandsLimit = .five
-            } else {
-                self.topCommandsMode = .recent
-                self.recentCommandsLimit = RecentCommandsLimit(rawValue: rawLimit) ?? .five
-            }
+        self.topCommandsMode = defaults.string(forKey: Keys.topCommandsMode)
+            .flatMap(TopCommandsMode.init(rawValue:)) ?? .recent
+
+        if defaults.object(forKey: Keys.topCommandsLimit) != nil {
+            self.topCommandsLimit = TopCommandsLimit(
+                rawValue: defaults.integer(forKey: Keys.topCommandsLimit)
+            ) ?? .five
         } else {
-            self.topCommandsMode = .recent
-            self.recentCommandsLimit = .five
+            self.topCommandsLimit = .five
         }
 
         self.recentCommandUsage = Self.loadCodable(
@@ -1109,7 +1095,7 @@ final class SettingsStore {
             autoPasteOnSelect: autoPasteOnSelect,
             displayPreference: displayPreference,
             topCommandsMode: topCommandsMode,
-            recentCommandsLimit: recentCommandsLimit,
+            topCommandsLimit: topCommandsLimit,
             quicklinks: quicklinks,
             calendarRange: calendarRange,
             remindersFilter: remindersFilter,
@@ -1203,7 +1189,7 @@ final class SettingsStore {
         if let v = snapshot.autoPasteOnSelect { autoPasteOnSelect = v }
         if let v = snapshot.displayPreference { displayPreference = v }
         if let v = snapshot.topCommandsMode { topCommandsMode = v }
-        if let v = snapshot.recentCommandsLimit { recentCommandsLimit = v }
+        if let v = snapshot.topCommandsLimit { topCommandsLimit = v }
         if let v = snapshot.quicklinks { quicklinks = v }
         if let v = snapshot.calendarRange { calendarRange = v }
         if let v = snapshot.remindersFilter { remindersFilter = v }
