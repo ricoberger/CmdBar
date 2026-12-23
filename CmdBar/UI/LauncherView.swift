@@ -3667,8 +3667,15 @@ private struct ResultPreviewPane: View {
         dateFormatter.timeStyle = .none
 
         if event.isAllDay {
-            let startDay = dateFormatter.string(from: event.startDate)
-            return "\(startDay) · All-day"
+            let (firstDay, lastDay) = event.occupiedDayBounds(calendar: cal)
+            if firstDay == lastDay {
+                let startDay = dateFormatter.string(from: firstDay)
+                return "\(startDay) · All-day"
+            }
+            let mediumFormatter = DateFormatter()
+            mediumFormatter.dateStyle = .medium
+            mediumFormatter.timeStyle = .none
+            return "\(mediumFormatter.string(from: firstDay)) – \(mediumFormatter.string(from: lastDay)) · All-day"
         }
 
         let timeFormatter = DateFormatter()
