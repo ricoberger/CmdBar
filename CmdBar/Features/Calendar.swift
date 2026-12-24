@@ -58,6 +58,7 @@ nonisolated struct CalendarEventItem: Identifiable, Hashable, Sendable {
     let title: String
     let startDate: Date
     let endDate: Date
+    let displayDate: Date
     let isAllDay: Bool
     let calendarTitle: String
     let calendarColor: CalendarRGBColor?
@@ -73,6 +74,7 @@ nonisolated struct CalendarEventItem: Identifiable, Hashable, Sendable {
         title: String,
         startDate: Date,
         endDate: Date,
+        displayDate: Date? = nil,
         isAllDay: Bool,
         calendarTitle: String,
         calendarColor: CalendarRGBColor? = nil,
@@ -87,6 +89,7 @@ nonisolated struct CalendarEventItem: Identifiable, Hashable, Sendable {
         self.title = title
         self.startDate = startDate
         self.endDate = endDate
+        self.displayDate = displayDate ?? startDate
         self.isAllDay = isAllDay
         self.calendarTitle = calendarTitle
         self.calendarColor = calendarColor
@@ -96,17 +99,41 @@ nonisolated struct CalendarEventItem: Identifiable, Hashable, Sendable {
         self.attendees = attendees
     }
 
+    func occupiedDayBounds(calendar: Calendar = .current) -> (firstDay: Date, lastDay: Date) {
+        let firstDay = calendar.startOfDay(for: startDate)
+        guard endDate > startDate else {
+            return (firstDay, firstDay)
+        }
+        let endDayStart = calendar.startOfDay(for: endDate)
+        let lastDay: Date
+        if endDate == endDayStart {
+            let previousDay = calendar.date(byAdding: .day, value: -1, to: endDayStart) ?? firstDay
+            lastDay = max(firstDay, previousDay)
+        } else {
+            lastDay = max(firstDay, endDayStart)
+        }
+        return (firstDay, lastDay)
+    }
+
+    func isAllDayOnDisplayDate(calendar: Calendar = .current) -> Bool {
+        if isAllDay { return true }
+        let (firstDay, lastDay) = occupiedDayBounds(calendar: calendar)
+        guard firstDay < lastDay else { return false }
+        let displayDay = calendar.startOfDay(for: displayDate)
+        return displayDay > firstDay && displayDay < lastDay
+    }
+
     func daySectionTitle(relativeTo now: Date = Date(), calendar: Calendar = .current) -> String {
-        if calendar.isDate(startDate, inSameDayAs: now) {
+        if calendar.isDate(displayDate, inSameDayAs: now) {
             return "Today"
         } else if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now),
-                  calendar.isDate(startDate, inSameDayAs: tomorrow) {
+                  calendar.isDate(displayDate, inSameDayAs: tomorrow) {
             return "Tomorrow"
         } else {
             let df = DateFormatter()
             df.calendar = calendar
             df.setLocalizedDateFormatFromTemplate("EEE, MMM d")
-            return df.string(from: startDate)
+            return df.string(from: displayDate)
         }
     }
 
@@ -123,7 +150,17 @@ nonisolated struct CalendarEventItem: Identifiable, Hashable, Sendable {
             tf.calendar = calendar
             tf.timeStyle = .short
             tf.dateStyle = .none
-            timeLabel = "\(tf.string(from: startDate)) – \(tf.string(from: endDate))"
+            let (firstDay, lastDay) = occupiedDayBounds(calendar: calendar)
+            let displayDay = calendar.startOfDay(for: displayDate)
+            if firstDay == lastDay {
+                timeLabel = "\(tf.string(from: startDate)) – \(tf.string(from: endDate))"
+            } else if displayDay == firstDay {
+                timeLabel = "Starts \(tf.string(from: startDate))"
+            } else if displayDay == lastDay {
+                timeLabel = "Ends \(tf.string(from: endDate))"
+            } else {
+                timeLabel = "All-day"
+            }
         }
 
         var parts: [String] = []
@@ -142,16 +179,16 @@ nonisolated struct CalendarEventItem: Identifiable, Hashable, Sendable {
         if let location, !location.isEmpty {
             terms.append(location)
         }
-        if calendar.isDate(startDate, inSameDayAs: now) {
+        if calendar.isDate(displayDate, inSameDayAs: now) {
             terms.append("today")
         } else if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now),
-                  calendar.isDate(startDate, inSameDayAs: tomorrow) {
+                  calendar.isDate(displayDate, inSameDayAs: tomorrow) {
             terms.append("tomorrow")
         }
         let weekdayFormatter = DateFormatter()
         weekdayFormatter.calendar = calendar
         weekdayFormatter.dateFormat = "EEEE"
-        terms.append(weekdayFormatter.string(from: startDate))
+        terms.append(weekdayFormatter.string(from: displayDate))
         if meetingURL != nil {
             terms.append("meeting")
         }
@@ -237,7 +274,7 @@ final class CalendarManager {
         let rawEvents = eventStore.events(matching: predicate)
 
         var seenIDs: Set<String> = []
-        return rawEvents
+        let mappedEvents: [CalendarEventItem] = rawEvents
             .filter { event in
                 // Hide events the current user declined, matching Apple Calendar's default
                 if let attendees = event.attendees,
@@ -245,16 +282,6 @@ final class CalendarManager {
                     return false
                 }
                 return true
-            }
-            .sorted { lhs, rhs in
-                if lhs.isAllDay != rhs.isAllDay,
-                   Calendar.current.isDate(lhs.startDate, inSameDayAs: rhs.startDate) {
-                    return lhs.isAllDay
-                }
-                if lhs.startDate != rhs.startDate {
-                    return lhs.startDate < rhs.startDate
-                }
-                return (lhs.title ?? "").localizedCaseInsensitiveCompare(rhs.title ?? "") == .orderedAscending
             }
             .compactMap { event in
                 let calendarID = event.calendar?.calendarIdentifier ?? ""
@@ -298,6 +325,88 @@ final class CalendarManager {
                     attendees: attendeeNames
                 )
             }
+
+        return Self.expandEventsByDay(mappedEvents, within: interval, calendar: .current)
+    }
+
+    nonisolated static func expandEventsByDay(
+        _ events: [CalendarEventItem],
+        within interval: DateInterval,
+        calendar: Calendar = .current
+    ) -> [CalendarEventItem] {
+        let rangeFirstDay = calendar.startOfDay(for: interval.start)
+        let rangeEndStart = calendar.startOfDay(for: interval.end)
+        let rangeLastDay: Date
+        if interval.end <= interval.start {
+            rangeLastDay = rangeFirstDay
+        } else if interval.end == rangeEndStart {
+            let previousDay = calendar.date(byAdding: .day, value: -1, to: rangeEndStart) ?? rangeFirstDay
+            rangeLastDay = max(rangeFirstDay, previousDay)
+        } else {
+            rangeLastDay = max(rangeFirstDay, rangeEndStart)
+        }
+
+        var expanded: [CalendarEventItem] = []
+        expanded.reserveCapacity(events.count)
+
+        for event in events {
+            let (eventFirstDay, eventLastDay) = event.occupiedDayBounds(calendar: calendar)
+            let startDay = max(eventFirstDay, rangeFirstDay)
+            let endDay = min(eventLastDay, rangeLastDay)
+            guard startDay <= endDay else { continue }
+
+            let isMultiDay = eventFirstDay < eventLastDay
+            var day = startDay
+            while day <= endDay {
+                let itemID = isMultiDay ? "\(event.id)-\(Int(day.timeIntervalSince1970))" : event.id
+                expanded.append(
+                    CalendarEventItem(
+                        id: itemID,
+                        eventIdentifier: event.eventIdentifier,
+                        calendarItemIdentifier: event.calendarItemIdentifier,
+                        title: event.title,
+                        startDate: event.startDate,
+                        endDate: event.endDate,
+                        displayDate: day,
+                        isAllDay: event.isAllDay,
+                        calendarTitle: event.calendarTitle,
+                        calendarColor: event.calendarColor,
+                        location: event.location,
+                        meetingURL: event.meetingURL,
+                        notes: event.notes,
+                        attendees: event.attendees
+                    )
+                )
+                guard let nextDay = calendar.date(byAdding: .day, value: 1, to: day), nextDay > day else {
+                    break
+                }
+                day = nextDay
+            }
+        }
+
+        return expanded.sorted { lhs, rhs in
+            let lhsDay = calendar.startOfDay(for: lhs.displayDate)
+            let rhsDay = calendar.startOfDay(for: rhs.displayDate)
+            if lhsDay != rhsDay {
+                return lhsDay < rhsDay
+            }
+            let lhsAllDay = lhs.isAllDayOnDisplayDate(calendar: calendar)
+            let rhsAllDay = rhs.isAllDayOnDisplayDate(calendar: calendar)
+            if lhsAllDay != rhsAllDay {
+                return lhsAllDay
+            }
+            if !lhsAllDay && lhs.startDate != rhs.startDate {
+                return lhs.startDate < rhs.startDate
+            }
+            let titleOrder = lhs.title.localizedCaseInsensitiveCompare(rhs.title)
+            if titleOrder != .orderedSame {
+                return titleOrder == .orderedAscending
+            }
+            if lhs.startDate != rhs.startDate {
+                return lhs.startDate < rhs.startDate
+            }
+            return lhs.id < rhs.id
+        }
     }
 
     func writableCalendars() -> [CalendarOption] {

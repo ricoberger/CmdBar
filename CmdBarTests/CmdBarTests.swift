@@ -3346,6 +3346,138 @@ struct CmdBarTests {
         #expect(destSettings.calendarHotkey == HotkeyCombo(keyCode: 8, modifiers: 2048))
     }
 
+    @Test func calendarMultiDayEventExpansionAndFormatting() throws {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 0)!
+
+        func makeDate(_ day: Int, _ hour: Int = 0, _ minute: Int = 0, _ second: Int = 0) throws -> Date {
+            try #require(cal.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour, minute: minute, second: second)))
+        }
+
+        // Now is Dec 22, 10:00 UTC; range is Next 7 Days (Dec 22 ..< Dec 29)
+        let now = try makeDate(22, 10, 0)
+        let weekInterval = CalendarRange.next7Days.dateInterval(relativeTo: now, calendar: cal)
+
+        // Multi-day all-day event starting before the range (Dec 14 – Dec 24 inclusive 23:59:59)
+        let vacationInclusive = CalendarEventItem(
+            id: "vac-1",
+            eventIdentifier: "vac-1",
+            calendarItemIdentifier: "VAC-1",
+            title: "Vacation - Rico",
+            startDate: try makeDate(14, 0, 0),
+            endDate: try makeDate(24, 23, 59, 59),
+            isAllDay: true,
+            calendarTitle: "Team",
+            location: nil,
+            meetingURL: nil
+        )
+
+        // Multi-day all-day event with exclusive midnight end (Dec 22 00:00 – Dec 24 00:00 -> Dec 22 & Dec 23 only)
+        let conferenceExclusive = CalendarEventItem(
+            id: "conf-1",
+            eventIdentifier: "conf-1",
+            calendarItemIdentifier: "CONF-1",
+            title: "Conference",
+            startDate: try makeDate(22, 0, 0),
+            endDate: try makeDate(24, 0, 0),
+            isAllDay: true,
+            calendarTitle: "Work",
+            location: nil,
+            meetingURL: nil
+        )
+
+        // Event that ended at midnight today (Dec 21 00:00 – Dec 22 00:00) should not leak into Today
+        let yesterdayAllDay = CalendarEventItem(
+            id: "yest-1",
+            eventIdentifier: "yest-1",
+            calendarItemIdentifier: "YEST-1",
+            title: "Yesterday Event",
+            startDate: try makeDate(21, 0, 0),
+            endDate: try makeDate(22, 0, 0),
+            isAllDay: true,
+            calendarTitle: "Work",
+            location: nil,
+            meetingURL: nil
+        )
+
+        // Multi-day timed event spanning Dec 22 14:00 – Dec 24 11:00
+        let timedMultiDay = CalendarEventItem(
+            id: "timed-multi",
+            eventIdentifier: "timed-multi",
+            calendarItemIdentifier: "TIMED-MULTI",
+            title: "On-Call Shift",
+            startDate: try makeDate(22, 14, 0),
+            endDate: try makeDate(24, 11, 0),
+            isAllDay: false,
+            calendarTitle: "Ops",
+            location: nil,
+            meetingURL: nil
+        )
+
+        // Single-day timed event on Dec 22 07:15 – 08:15
+        let morningSport = CalendarEventItem(
+            id: "sport-1",
+            eventIdentifier: "sport-1",
+            calendarItemIdentifier: "SPORT-1",
+            title: "Sport",
+            startDate: try makeDate(22, 7, 15),
+            endDate: try makeDate(22, 8, 15),
+            isAllDay: false,
+            calendarTitle: "Privat",
+            location: nil,
+            meetingURL: nil
+        )
+
+        let expanded = CalendarManager.expandEventsByDay(
+            [vacationInclusive, conferenceExclusive, yesterdayAllDay, timedMultiDay, morningSport],
+            within: weekInterval,
+            calendar: cal
+        )
+
+        // Yesterday's event is excluded
+        #expect(!expanded.contains(where: { $0.eventIdentifier == "yest-1" }))
+
+        // Vacation started Dec 14 but is clamped to Dec 22, 23, 24 within the range
+        let vacationDays = expanded
+            .filter { $0.eventIdentifier == "vac-1" }
+            .map { cal.component(.day, from: $0.displayDate) }
+        #expect(vacationDays == [22, 23, 24])
+        #expect(Set(expanded.filter { $0.eventIdentifier == "vac-1" }.map(\.id)).count == 3)
+        // Original startDate is preserved for ical:// deep links
+        for item in expanded where item.eventIdentifier == "vac-1" {
+            #expect(
+                CalendarManager.calendarEventURL(event: item)?.absoluteString
+                    == "ical://ekevent/20261214T000000Z/VAC-1?method=show&options=more"
+            )
+        }
+
+        // Exclusive-midnight all-day event only appears on Dec 22 and Dec 23
+        let conferenceDays = expanded
+            .filter { $0.eventIdentifier == "conf-1" }
+            .map { cal.component(.day, from: $0.displayDate) }
+        #expect(conferenceDays == [22, 23])
+
+        // Day section titles reflect displayDate, not the past startDate
+        let dec22Events = expanded.filter { cal.component(.day, from: $0.displayDate) == 22 }
+        #expect(dec22Events.allSatisfy { $0.daySectionTitle(relativeTo: now, calendar: cal) == "Today" })
+        // Sorting on Dec 22: all-day events alphabetically first, then timed events by start time
+        #expect(dec22Events.map(\.title) == ["Conference", "Vacation - Rico", "Sport", "On-Call Shift"])
+
+        // Multi-day timed event formatting & sorting across Dec 22, 23, 24
+        let onCallOccurrences = expanded.filter { $0.eventIdentifier == "timed-multi" }
+        #expect(onCallOccurrences.map { cal.component(.day, from: $0.displayDate) } == [22, 23, 24])
+        #expect(onCallOccurrences[0].formattedSubtitle(relativeTo: now, calendar: cal, includeDay: false).hasPrefix("Starts "))
+        #expect(onCallOccurrences[1].formattedSubtitle(relativeTo: now, calendar: cal, includeDay: false) == "All-day")
+        #expect(onCallOccurrences[2].formattedSubtitle(relativeTo: now, calendar: cal, includeDay: false).hasPrefix("Ends "))
+        #expect(onCallOccurrences[1].isAllDayOnDisplayDate(calendar: cal))
+        #expect(!onCallOccurrences[0].isAllDayOnDisplayDate(calendar: cal))
+        #expect(!onCallOccurrences[2].isAllDayOnDisplayDate(calendar: cal))
+
+        // Search keywords use displayDate so ongoing multi-day events match "today" and "tomorrow"
+        #expect(onCallOccurrences[0].searchKeywords(relativeTo: now, calendar: cal).contains("today"))
+        #expect(onCallOccurrences[1].searchKeywords(relativeTo: now, calendar: cal).contains("tomorrow"))
+    }
+
     @Test @MainActor func remindersSortingFormattingURLAndSettingsRoundTrip() throws {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(secondsFromGMT: 0)!
