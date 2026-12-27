@@ -121,6 +121,9 @@ struct LauncherView: View {
                 }
             }
         }
+        .onChange(of: viewModel.dictationManager.combinedTranscript) { _, _ in
+            viewModel.syncAIChatDictationTranscript()
+        }
     }
 
     private var searchBar: some View {
@@ -163,6 +166,7 @@ struct LauncherView: View {
                 .textFieldStyle(.plain)
                 .font(.system(size: 16, weight: .regular))
                 .lineLimit(1...3)
+                .disabled(viewModel.isAIChatDictating)
                 .focused($isSearchFocused)
             } else if viewModel.isShowingAIQuickAction {
                 Spacer(minLength: 8)
@@ -200,29 +204,33 @@ struct LauncherView: View {
             }
 
             if viewModel.isShowingAIChat {
-                let options = viewModel.aiManager.availableModelOptions()
-                Menu {
-                    ForEach(options) { option in
-                        Button {
-                            viewModel.aiManager.selectChatModel(option.selection)
-                        } label: {
-                            if viewModel.aiManager.selectedModel == option.selection {
-                                Label(option.fullDisplayName, systemImage: "checkmark")
-                            } else {
-                                Text(option.fullDisplayName)
+                if viewModel.isAIChatDictating {
+                    dictationHeaderControls
+                } else {
+                    let options = viewModel.aiManager.availableModelOptions()
+                    Menu {
+                        ForEach(options) { option in
+                            Button {
+                                viewModel.aiManager.selectChatModel(option.selection)
+                            } label: {
+                                if viewModel.aiManager.selectedModel == option.selection {
+                                    Label(option.fullDisplayName, systemImage: "checkmark")
+                                } else {
+                                    Text(option.fullDisplayName)
+                                }
                             }
                         }
+                    } label: {
+                        Text(viewModel.aiManager.shortLabel(for: viewModel.aiManager.selectedModel))
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.primary)
                     }
-                } label: {
-                    Text(viewModel.aiManager.shortLabel(for: viewModel.aiManager.selectedModel))
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.primary)
+                    .menuStyle(.borderlessButton)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.primary.opacity(0.08), in: Capsule())
+                    .fixedSize()
                 }
-                .menuStyle(.borderlessButton)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(Color.primary.opacity(0.08), in: Capsule())
-                .fixedSize()
             } else if viewModel.activeRootCommand == .calendar && !viewModel.isCreatingCalendarEvent {
                 Menu {
                     ForEach(CalendarRange.allCases) { range in
@@ -1264,53 +1272,7 @@ struct LauncherView: View {
 
             case .idle, .preparing, .recording, .finalizing:
                 VStack(spacing: 0) {
-                    // Live waveform bar
-                    HStack(spacing: 12) {
-                        Image(systemName: manager.state == .recording ? "microphone.fill" : "microphone")
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(manager.state == .recording ? Color.red : Color.secondary)
-                            .frame(width: 20)
-
-                        HStack(alignment: .center, spacing: 0) {
-                            ForEach(Array(manager.audioLevels.enumerated()), id: \.offset) { _, level in
-                                let barHeight = max(4, CGFloat(level) * 26)
-                                Capsule()
-                                    .fill(manager.state == .recording ? Color.accentColor : Color.secondary.opacity(0.35))
-                                    .frame(width: 3, height: barHeight)
-                                    .frame(maxWidth: .infinity)
-                                    .animation(.easeOut(duration: 0.08), value: level)
-                            }
-                        }
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 28)
-
-                        if manager.state == .preparing {
-                            HStack(spacing: 6) {
-                                ProgressView()
-                                    .controlSize(.small)
-                                Text("Starting…")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .fixedSize()
-                        } else if manager.state == .finalizing {
-                            HStack(spacing: 6) {
-                                ProgressView()
-                                    .controlSize(.small)
-                                Text("Finalizing…")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .fixedSize()
-                        } else {
-                            Text(Self.formatElapsed(manager.elapsedSeconds))
-                                .font(.system(size: 12, weight: .medium).monospacedDigit())
-                                .foregroundStyle(.secondary)
-                                .fixedSize()
-                        }
-                    }
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 12)
+                    dictationWaveformBar
 
                     Divider()
                         .opacity(0.3)
@@ -1348,6 +1310,57 @@ struct LauncherView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var dictationWaveformBar: some View {
+        let manager = viewModel.dictationManager
+
+        return HStack(spacing: 12) {
+            Image(systemName: manager.state == .recording ? "microphone.fill" : "microphone")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(manager.state == .recording ? Color.red : Color.secondary)
+                .frame(width: 20)
+
+            HStack(alignment: .center, spacing: 0) {
+                ForEach(Array(manager.audioLevels.enumerated()), id: \.offset) { _, level in
+                    let barHeight = max(4, CGFloat(level) * 26)
+                    Capsule()
+                        .fill(manager.state == .recording ? Color.accentColor : Color.secondary.opacity(0.35))
+                        .frame(width: 3, height: barHeight)
+                        .frame(maxWidth: .infinity)
+                        .animation(.easeOut(duration: 0.08), value: level)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 28)
+
+            if manager.state == .preparing {
+                HStack(spacing: 6) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("Starting…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .fixedSize()
+            } else if manager.state == .finalizing {
+                HStack(spacing: 6) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("Finalizing…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .fixedSize()
+            } else {
+                Text(Self.formatElapsed(manager.elapsedSeconds))
+                    .font(.system(size: 12, weight: .medium).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 12)
     }
 
     private static func formatElapsed(_ seconds: Int) -> String {
@@ -2310,6 +2323,12 @@ private struct StockChartView: View {
 private extension LauncherView {
     var aiChatView: some View {
         VStack(spacing: 0) {
+            if viewModel.isAIChatDictating {
+                aiDictationBar
+                Divider()
+                    .opacity(0.35)
+            }
+
             if !viewModel.aiManager.stagedAttachments.isEmpty || viewModel.aiManager.effectiveAttachmentNotice != nil {
                 aiStagedAttachmentsBar
                 Divider()
@@ -2386,6 +2405,64 @@ private extension LauncherView {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private var aiDictationBar: some View {
+        let manager = viewModel.dictationManager
+
+        return Group {
+            switch manager.state {
+            case .downloadingModel(let language, let progress):
+                HStack(spacing: 10) {
+                    Image(systemName: "arrow.down.circle")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 20)
+                    Text("Downloading \(language.displayName) speech model…")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    ProgressView(value: progress)
+                        .progressViewStyle(.linear)
+                        .frame(maxWidth: .infinity)
+                    Text("\(Int((progress * 100).rounded()))%")
+                        .font(.system(size: 12, weight: .medium).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .fixedSize()
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 12)
+
+            case .error(let message):
+                HStack(spacing: 10) {
+                    Image(systemName: "microphone.slash")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(.orange)
+                        .frame(width: 20)
+                    Text(message)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                    Spacer(minLength: 4)
+                    Button("Try Again") {
+                        viewModel.restartDictation()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    Button("Open Dictation Settings") {
+                        viewModel.onDismiss?()
+                        viewModel.onOpenDictationSettings?()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 12)
+
+            case .idle, .preparing, .recording, .finalizing:
+                dictationWaveformBar
+            }
         }
     }
 

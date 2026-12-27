@@ -5356,4 +5356,43 @@ struct CmdBarTests {
         vm.rebuildResults()
         #expect(vm.results.filter { $0.favoriteCommandID != nil }.isEmpty)
     }
+
+    @Test func aiChatInlineDictationMergePromptFormatting() {
+        #expect(LauncherViewModel.mergeDictatedPrompt(base: "", transcript: "Hello world") == "Hello world")
+        #expect(LauncherViewModel.mergeDictatedPrompt(base: "Explain:", transcript: "this error") == "Explain: this error")
+        #expect(LauncherViewModel.mergeDictatedPrompt(base: "Explain: ", transcript: "this error") == "Explain: this error")
+        #expect(LauncherViewModel.mergeDictatedPrompt(base: "Line 1\n", transcript: "Line 2") == "Line 1\nLine 2")
+        #expect(LauncherViewModel.mergeDictatedPrompt(base: "Existing", transcript: "   ") == "Existing")
+        #expect(LauncherViewModel.mergeDictatedPrompt(base: "", transcript: "") == "")
+    }
+
+    @Test @MainActor func aiChatInlineDictationGatingAndFooterHints() throws {
+        let suiteName = "cmdbar.tests.aichat.dictation.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        let clipboardStore = ClipboardStore(databasePath: ":memory:")
+        let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
+        let aiManager = AIManager(
+            settings: settings,
+            historyStore: AIChatHistoryStore(databasePath: ":memory:", retentionDays: nil)
+        )
+        let vm = LauncherViewModel(
+            settings: settings,
+            apps: Apps(searchPaths: []),
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor,
+            aiManager: aiManager
+        )
+
+        vm.enterAISubcommand(.newChat)
+        #expect(vm.isShowingAIChat)
+        #expect(vm.canUseAIChatDictation)
+        #expect(vm.footerHints.contains { $0.key == "⌘D" && $0.label == "Dictate" })
+
+        settings.setCommandEnabled(.dictation, false)
+        #expect(!vm.canUseAIChatDictation)
+        #expect(!vm.footerHints.contains { $0.key == "⌘D" })
+    }
 }
