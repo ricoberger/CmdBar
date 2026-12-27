@@ -103,6 +103,18 @@ struct AISettingsView: View {
                 }
             }
 
+            Section("Built-in Tools") {
+                Toggle("Allow write actions", isOn: $settings.aiAllowBuiltInToolWrites)
+                    .help("Allow Calendar, Reminders, Notes, and Timer tools to create or modify items.")
+
+                ForEach(AIBuiltInToolFeature.allCases) { feature in
+                    let featureEnabled = settings.isCommandEnabled(feature.rootCommand)
+                    Toggle(feature.title, isOn: builtInToolBinding(for: feature))
+                        .disabled(!featureEnabled)
+                        .help(featureEnabled ? "" : "Enable \(feature.title) in Settings to use its built-in AI tools.")
+                }
+            }
+
             Section("MCP Servers") {
                 if settings.mcpServers.isEmpty {
                     Text("No MCP servers configured")
@@ -330,6 +342,17 @@ struct AISettingsView: View {
     private func deleteConnection(_ connection: AIConnection) {
         AIKeychain.deleteAPIKey(for: connection.id)
         settings.aiConnections = settings.aiConnections.filter { $0.id != connection.id }
+    }
+
+    private func builtInToolBinding(for feature: AIBuiltInToolFeature) -> Binding<Bool> {
+        Binding(
+            get: {
+                settings.isCommandEnabled(feature.rootCommand) && settings.isBuiltInAIToolEnabled(feature)
+            },
+            set: { newValue in
+                settings.setBuiltInAITool(feature, enabled: newValue)
+            }
+        )
     }
 
     private func mcpServerEnabledBinding(for server: MCPServerConfig) -> Binding<Bool> {

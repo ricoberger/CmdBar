@@ -289,6 +289,8 @@ nonisolated struct SettingsSnapshot: Codable, Equatable, Sendable {
     var aiAutoSpeak: AIAutoSpeakMode?
     var aiSpeechVoiceIdentifier: String?
     var aiSpeechRate: AISpeechRate?
+    var aiEnabledBuiltInTools: [String]?
+    var aiAllowBuiltInToolWrites: Bool?
     var disabledRootCommands: [String]?
 }
 
@@ -314,6 +316,14 @@ final class SettingsStore {
 
     var mcpServers: [MCPServerConfig] {
         didSet { saveCodable(mcpServers, forKey: Keys.mcpServers) }
+    }
+
+    var aiEnabledBuiltInTools: Set<String> {
+        didSet { defaults.set(aiEnabledBuiltInTools.sorted(), forKey: Keys.aiEnabledBuiltInTools) }
+    }
+
+    var aiAllowBuiltInToolWrites: Bool {
+        didSet { defaults.set(aiAllowBuiltInToolWrites, forKey: Keys.aiAllowBuiltInToolWrites) }
     }
 
     var aiDefaultModel: AIModelSelection {
@@ -774,6 +784,8 @@ final class SettingsStore {
         static let aiHistoryHotkey = "cmdbar.aiHistoryHotkey"
         static let aiConnections = "cmdbar.aiConnections"
         static let mcpServers = "cmdbar.mcpServers"
+        static let aiEnabledBuiltInTools = "cmdbar.aiEnabledBuiltInTools"
+        static let aiAllowBuiltInToolWrites = "cmdbar.aiAllowBuiltInToolWrites"
         static let aiDefaultModel = "cmdbar.aiDefaultModel"
         static let aiQuickActionsModel = "cmdbar.aiQuickActionsModel"
         static let aiQuickActions = "cmdbar.aiQuickActions"
@@ -792,6 +804,9 @@ final class SettingsStore {
         self.aiHistoryHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.aiHistoryHotkey)
         self.aiConnections = Self.loadCodable([AIConnection].self, from: defaults, forKey: Keys.aiConnections) ?? []
         self.mcpServers = Self.loadCodable([MCPServerConfig].self, from: defaults, forKey: Keys.mcpServers) ?? []
+        let savedBuiltInTools = defaults.stringArray(forKey: Keys.aiEnabledBuiltInTools) ?? []
+        self.aiEnabledBuiltInTools = Set(savedBuiltInTools)
+        self.aiAllowBuiltInToolWrites = defaults.bool(forKey: Keys.aiAllowBuiltInToolWrites)
         self.aiDefaultModel = Self.loadCodable(AIModelSelection.self, from: defaults, forKey: Keys.aiDefaultModel) ?? .appleIntelligence
         self.aiQuickActionsModel = Self.loadCodable(AIModelSelection.self, from: defaults, forKey: Keys.aiQuickActionsModel) ?? .appleIntelligence
         self.aiQuickActions = Self.loadCodable([AIQuickAction].self, from: defaults, forKey: Keys.aiQuickActions) ?? AIQuickAction.defaultActions
@@ -1097,6 +1112,18 @@ final class SettingsStore {
         emojiUsage = updated
     }
 
+    func isBuiltInAIToolEnabled(_ feature: AIBuiltInToolFeature) -> Bool {
+        aiEnabledBuiltInTools.contains(feature.rawValue)
+    }
+
+    func setBuiltInAITool(_ feature: AIBuiltInToolFeature, enabled: Bool) {
+        if enabled {
+            aiEnabledBuiltInTools.insert(feature.rawValue)
+        } else {
+            aiEnabledBuiltInTools.remove(feature.rawValue)
+        }
+    }
+
     func clearEmojiUsage() {
         emojiUsage = [:]
         defaults.removeObject(forKey: Keys.legacyRecentEmojis)
@@ -1170,6 +1197,8 @@ final class SettingsStore {
             aiAutoSpeak: aiAutoSpeak,
             aiSpeechVoiceIdentifier: aiSpeechVoiceIdentifier,
             aiSpeechRate: aiSpeechRate,
+            aiEnabledBuiltInTools: aiEnabledBuiltInTools.sorted(),
+            aiAllowBuiltInToolWrites: aiAllowBuiltInToolWrites,
             disabledRootCommands: disabledRootCommands.sorted()
         )
     }
@@ -1300,6 +1329,13 @@ final class SettingsStore {
         }
         if let v = snapshot.aiSpeechRate {
             aiSpeechRate = v
+        }
+        if let v = snapshot.aiEnabledBuiltInTools {
+            let validIDs = Set(AIBuiltInToolFeature.allCases.map(\.rawValue))
+            aiEnabledBuiltInTools = Set(v.filter { validIDs.contains($0) })
+        }
+        if let v = snapshot.aiAllowBuiltInToolWrites {
+            aiAllowBuiltInToolWrites = v
         }
     }
 

@@ -264,8 +264,13 @@ final class CalendarManager {
     }
 
     func fetchEvents(range: CalendarRange, now: Date = Date()) -> [CalendarEventItem] {
-        guard accessState == .authorized else { return [] }
         let interval = range.dateInterval(relativeTo: now)
+        return fetchEvents(from: interval.start, to: interval.end, now: now)
+    }
+
+    func fetchEvents(from startDate: Date, to endDate: Date, now: Date = Date()) -> [CalendarEventItem] {
+        guard accessState == .authorized, endDate > startDate else { return [] }
+        let interval = DateInterval(start: startDate, end: endDate)
         let predicate = eventStore.predicateForEvents(
             withStart: interval.start,
             end: interval.end,

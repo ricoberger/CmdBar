@@ -67,12 +67,18 @@ nonisolated enum NotesLoadResult: Sendable {
 
 enum NotesError: LocalizedError {
     case emptyTitle
+    case noteNotFound
+    case noteLocked
     case scriptFailed(String)
 
     var errorDescription: String? {
         switch self {
         case .emptyTitle:
             return "Please enter a note title."
+        case .noteNotFound:
+            return "No matching note was found in Apple Notes."
+        case .noteLocked:
+            return "Locked notes cannot be read."
         case .scriptFailed(let message):
             return message
         }
@@ -312,6 +318,66 @@ final class NotesManager {
             options: .regularExpression
         )
         return result
+    }
+
+    func fetchPlainTextBody(title: String, folderName: String? = nil) throws -> String {
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedTitle.isEmpty else {
+            throw NotesError.emptyTitle
+        }
+
+        let escapedTitle = Self.escapeForAppleScript(trimmedTitle)
+        let lookupBlock: String
+        if let folder = folderName?.trimmingCharacters(in: .whitespacesAndNewlines), !folder.isEmpty {
+            let escapedFolder = Self.escapeForAppleScript(folder)
+            lookupBlock = """
+                set matchingNotes to {}
+                if exists folder "\(escapedFolder)" then
+                    set matchingNotes to (notes of folder "\(escapedFolder)" whose name is "\(escapedTitle)")
+                end if
+                if (count of matchingNotes) is 0 then
+                    set matchingNotes to (notes whose name is "\(escapedTitle)")
+                end if
+            """
+        } else {
+            lookupBlock = """
+                set matchingNotes to (notes whose name is "\(escapedTitle)")
+            """
+        }
+
+        let source = """
+        tell application "Notes"
+            \(lookupBlock)
+            if (count of matchingNotes) is 0 then
+                return "__CMDBAR_NOT_FOUND__"
+            end if
+            set targetNote to item 1 of matchingNotes
+            if password protected of targetNote is true then
+                return "__CMDBAR_LOCKED__"
+            end if
+            return plaintext of targetNote as text
+        end tell
+        """
+
+        guard let script = NSAppleScript(source: source) else {
+            throw NotesError.scriptFailed("Could not compile AppleScript for Notes.")
+        }
+        var errorDict: NSDictionary?
+        let descriptor = script.executeAndReturnError(&errorDict)
+        if let errorDict {
+            let message = (errorDict[NSAppleScript.errorMessage] as? String)
+                ?? "Could not read note from Apple Notes. Check Automation permissions in System Settings."
+            throw NotesError.scriptFailed(message)
+        }
+
+        let value = descriptor.stringValue ?? ""
+        if value == "__CMDBAR_NOT_FOUND__" {
+            throw NotesError.noteNotFound
+        }
+        if value == "__CMDBAR_LOCKED__" {
+            throw NotesError.noteLocked
+        }
+        return value
     }
 
     func createNote(title: String, body: String, folderName: String?) throws {

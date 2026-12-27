@@ -7,6 +7,7 @@ final class AIManager {
     private let settings: SettingsStore
     private var historyStore: AIChatHistoryStore?
     let mcpManager: MCPManager
+    let builtInTools: AIBuiltInToolRegistry?
 
     // MARK: - Chat State
     private(set) var activeConversationID: UUID = UUID()
@@ -28,10 +29,16 @@ final class AIManager {
     private(set) var quickActionNeedsInput: Bool = false
     private var activeQuickActionTask: Task<Void, Never>?
 
-    init(settings: SettingsStore, historyStore: AIChatHistoryStore? = nil, mcpManager: MCPManager? = nil) {
+    init(
+        settings: SettingsStore,
+        historyStore: AIChatHistoryStore? = nil,
+        mcpManager: MCPManager? = nil,
+        builtInTools: AIBuiltInToolRegistry? = nil
+    ) {
         self.settings = settings
         self.historyStore = historyStore
         self.mcpManager = mcpManager ?? MCPManager(settings: settings)
+        self.builtInTools = builtInTools
         self.selectedModel = settings.aiDefaultModel
     }
 
@@ -317,7 +324,7 @@ final class AIManager {
         // Snapshot local messages array for background persistence even if user switches conversations
         var backgroundMessages = messages
 
-        let systemPrompt: String? = {
+        let baseSystemPrompt: String? = {
             if case .appleIntelligence = selection {
                 return nil
             }
@@ -340,19 +347,36 @@ final class AIManager {
             do {
                 let tools: [MCPToolDefinition]
                 let toolInvoker: AIToolInvoker?
+                let systemPrompt: String?
                 if case .api = selection {
-                    tools = await self.mcpManager.prepareToolsForChat()
+                    let mcpTools = await self.mcpManager.prepareToolsForChat()
+                    let mcpWireNames = Set(mcpTools.map(\.wireName))
+                    let builtInPrepared = self.builtInTools?.prepareToolsForChat(existingWireNames: mcpWireNames)
+                        ?? (tools: [], dispatchMap: [:])
+                    let builtInDefs = builtInPrepared.tools
+                    let builtInDispatch = builtInPrepared.dispatchMap
+
+                    tools = builtInDefs + mcpTools
                     if !tools.isEmpty {
-                        let manager = self.mcpManager
+                        let mcpManager = self.mcpManager
+                        let builtInRegistry = self.builtInTools
                         toolInvoker = { wireName, argsJSON in
-                            await manager.callTool(wireName: wireName, argumentsJSON: argsJSON)
+                            if let spec = builtInDispatch[wireName], let builtInRegistry {
+                                return await builtInRegistry.execute(spec: spec, argumentsJSON: argsJSON)
+                            }
+                            return await mcpManager.callTool(wireName: wireName, argumentsJSON: argsJSON)
                         }
                     } else {
                         toolInvoker = nil
                     }
+                    systemPrompt = AIBuiltInToolHelpers.composeSystemPrompt(
+                        base: baseSystemPrompt,
+                        includeRuntimeContext: !builtInDefs.isEmpty
+                    )
                 } else {
                     tools = []
                     toolInvoker = nil
+                    systemPrompt = baseSystemPrompt
                 }
 
                 try Task.checkCancellation()
