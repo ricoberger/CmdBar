@@ -72,20 +72,39 @@ chat turn:
   activity rows persisted in chat history and automatic idle shutdown for
   `stdio` servers after 10 minutes.
 
+## Voice Dictation
+
+When [Dictation](dictation.md) is enabled in **Settings → Dictation**, you can
+dictate prompts and follow-up turns directly inside **AI Chat**:
+
+- Press **`⌘D`** (or your global **Toggle Dictation** shortcut while AI Chat is
+  open) to start dictating; live transcript appends to any existing text in the
+  prompt bar.
+- Press **`↩`** while dictating to finalize and send immediately, **`⌘D`** to
+  stop and edit the prompt first, **`⇥` / `⇧⇥`** to cycle Dictation Quick Switch
+  languages, **`⌘R`** to restart, or **`⎋`** to cancel and restore the
+  pre-dictation prompt.
+
 ## Shortcuts
 
-| Context           | Shortcut   | Action                                       |
-| ----------------- | ---------- | -------------------------------------------- |
-| **AI Chat**       | `↩`        | Send message (works with attachments alone)  |
-| **AI Chat**       | `⇧↩`       | Insert newline                               |
-| **AI Chat**       | `⌘O`       | Attach files                                 |
-| **AI Chat**       | `⌘V`       | Paste text, copied Finder files, or an image |
-| **AI Chat**       | `⌘↩`       | Copy last assistant reply                    |
-| **AI Chat**       | `⇥` / `⇧⇥` | Cycle available models                       |
-| **Quick Actions** | `↩`        | Run action, or replace/auto-paste result     |
-| **Quick Actions** | `⌘↩`       | Copy result only                             |
-| **AI History**    | `↩`        | Open saved conversation                      |
-| **AI History**    | `⌘⌫`       | Delete saved conversation                    |
+| Context                 | Shortcut   | Action                                                     |
+| ----------------------- | ---------- | ---------------------------------------------------------- |
+| **AI Chat**             | `↩`        | Send message (works with attachments alone)                |
+| **AI Chat**             | `⇧↩`       | Insert newline                                             |
+| **AI Chat**             | `⌘O`       | Attach files                                               |
+| **AI Chat**             | `⌘V`       | Paste text, copied Finder files, or an image               |
+| **AI Chat**             | `⌘D`       | Start or stop inline dictation (when Dictation is enabled) |
+| **AI Chat**             | `⌘↩`       | Copy last assistant reply                                  |
+| **AI Chat**             | `⇥` / `⇧⇥` | Cycle available models                                     |
+| **AI Chat (Dictating)** | `↩`        | Finalize dictation and send message                        |
+| **AI Chat (Dictating)** | `⌘D`       | Stop dictation and keep text for editing                   |
+| **AI Chat (Dictating)** | `⇥` / `⇧⇥` | Cycle Dictation Quick Switch languages                     |
+| **AI Chat (Dictating)** | `⌘R`       | Restart dictation session                                  |
+| **AI Chat (Dictating)** | `⎋`        | Cancel dictation and restore previous prompt               |
+| **Quick Actions**       | `↩`        | Run action, or replace/auto-paste result                   |
+| **Quick Actions**       | `⌘↩`       | Copy result only                                           |
+| **AI History**          | `↩`        | Open saved conversation                                    |
+| **AI History**          | `⌘⌫`       | Delete saved conversation                                  |
 
 ## Settings (`Settings → AI`)
 
