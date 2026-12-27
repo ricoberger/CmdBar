@@ -57,6 +57,30 @@ AI Chat supports attaching up to **5 files or images** per message:
   History** retains full context, and are automatically deleted when
   conversations are deleted or pruned.
 
+## Built-in Tools
+
+HTTP chat models can optionally call CmdBar's native integrations directly
+during a chat turn (alongside any configured MCP servers). All built-in tools
+are **disabled by default** and configured under **Settings → AI → Built-in
+Tools** (per-feature toggles respect whether the corresponding command is
+enabled in Settings, and write tools require enabling **Allow write actions**):
+
+| Feature       | Read Tools                                                 | Write Tools (requires **Allow write actions**) |
+| ------------- | ---------------------------------------------------------- | ---------------------------------------------- |
+| **Calendar**  | List upcoming events, list writable calendars              | Create calendar event                          |
+| **Clipboard** | Search or list recent clipboard history                    | —                                              |
+| **Files**     | Fuzzy-search indexed file/folder paths and metadata        | —                                              |
+| **Notes**     | Search Apple Notes and read note bodies (excluding locked) | Create Apple Note                              |
+| **Reminders** | List reminders and writable reminder lists                 | Create reminder, complete reminder             |
+| **Safari**    | List open tabs, search bookmarks and Reading List          | —                                              |
+| **Scripts**   | List custom scripts and run scripts (`@cmdbar.ai` aware)   | —                                              |
+| **Stocks**    | Fetch watchlist quotes and search stock tickers            | —                                              |
+| **Timer**     | List active and paused countdown timers                    | Start timer, pause/resume timer, cancel timer  |
+
+When any built-in tool is active, CmdBar appends the current local date, time,
+and timezone to the system prompt and reuses the same macOS permissions as each
+underlying feature.
+
 ## MCP Servers
 
 CmdBar ships with a zero-dependency **Model Context Protocol (MCP)** client so
@@ -128,5 +152,6 @@ AI Chat can read assistant replies aloud using on-device Apple
 - Global shortcuts for **AI: New Chat**, **AI: History**, and individual Quick
   Actions
 - Separate default models for **Chat** and **Quick Actions**
-- API connections, custom System Prompt (for HTTP connections), MCP Servers, and
-  conversation history retention
+- API connections, custom System Prompt (for HTTP connections), **Built-in
+  Tools** (per-feature toggles and **Allow write actions**), MCP Servers,
+  Speech, and conversation history retention

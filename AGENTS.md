@@ -36,8 +36,13 @@ Core features:
   `⌘O` file picker, `⌘V` paste of Finder files/screenshots, and drag & drop:
   local text/code/RTF/PDF extraction via `PDFKit` and auto-downscaled base64
   images for HTTP models, persisted in `message_attachments` in
-  `ai-chats.sqlite`, with Apple Intelligence image guard), and a zero-dependency
-  **Model Context Protocol (MCP)** client (`MCPModels.swift`,
+  `ai-chats.sqlite`, with Apple Intelligence image guard), opt-in **Built-in
+  Tools** (`AIBuiltInTools.swift`) exposing Calendar, Clipboard, Files, Notes,
+  Reminders, Safari, Scripts (`@cmdbar.ai`-aware), Stocks, and Timer to HTTP
+  chat models (gated off by default via per-feature toggles,
+  `disabledRootCommands`, and a global **Allow write actions** toggle in
+  **Settings → AI → Built-in Tools**, round-tripped in `SettingsSnapshot`), and
+  a zero-dependency **Model Context Protocol (MCP)** client (`MCPModels.swift`,
   `MCPTransport.swift`, `MCPClient.swift`) offering enabled local `stdio` and
   remote Streamable HTTP MCP servers to HTTP chat turns (bounded 10-round
   in-turn tool-calling loop, Gemini `extra_content` thought signature
@@ -160,13 +165,14 @@ Core features:
   (`trackInHistory: false`), and optional direct global shortcut.
 - **Scripts**: Generic script source runner discovering executable files in a
   configurable folder (default `~/.config/cmdbar/scripts/`) with
-  `# @cmdbar.{title,subtitle,icon,keywords,menubar}` metadata headers. Resolves
-  the user's login+interactive shell environment once lazily, runs scripts on
-  open (and on `⌘R` with `CMDBAR_REFRESH=1`), filters JSON output locally via
-  `FuzzyMatcher`, supports `open`/`copy`/`run` primary (`↩`) and secondary
-  (`⌘↩`) actions, optional native menu bar items (`@cmdbar.menubar true`,
-  running on click with dropdown items and `⌘`-alternate secondary actions), and
-  per-script global shortcuts in **Settings → Scripts**.
+  `# @cmdbar.{title,subtitle,icon,keywords,menubar,ai}` metadata headers.
+  Resolves the user's login+interactive shell environment once lazily, runs
+  scripts on open (and on `⌘R` with `CMDBAR_REFRESH=1`), filters JSON output
+  locally via `FuzzyMatcher`, supports `open`/`copy`/`run` primary (`↩`) and
+  secondary (`⌘↩`) actions, optional native menu bar items
+  (`@cmdbar.menubar true`, running on click with dropdown items and
+  `⌘`-alternate secondary actions), and per-script global shortcuts in
+  **Settings → Scripts**.
 - **Stocks**: Watchlist quotes and live ticker search (`Stocks.swift`) with
   configurable chart ranges (`1D`–`ALL`), disk-cached Yahoo Finance chart/search
   responses, `⌘S` in-panel watchlist toggle (in both list and detail views),
@@ -211,11 +217,13 @@ CmdBar/
 ├── Features/
 │   ├── AI/
 │   │   ├── AIAttachmentProcessor.swift # Local text/RTF/PDFKit extraction, image downscaling & pasteboard loading
+│   │   ├── AIBuiltInTools.swift        # Opt-in native CmdBar read/write tools for HTTP AI Chat
 │   │   ├── AIChatHistoryStore.swift    # SQLite chat, message_tools & message_attachments persistence (ai-chats.sqlite)
 │   │   ├── AIKeychain.swift            # macOS Keychain storage for HTTP API keys
 │   │   ├── AIManager.swift             # Chat, Quick Actions, model selection & MCP orchestration
 │   │   ├── AIModels.swift              # Provider, connection, message, quick action & URL policy models
 │   │   ├── AIProviders.swift           # Apple Intelligence & HTTP streaming/tool-calling providers
+│   │   ├── AISpeechService.swift       # On-device AVSpeechSynthesizer TTS for AI Chat replies
 │   │   ├── MCPClient.swift             # MCPClient JSON-RPC methods & MCPManager lifecycle/idle shutdown
 │   │   ├── MCPModels.swift             # MCP server config, JSONValue, tool naming, Keychain secrets & truncation
 │   │   └── MCPTransport.swift          # Local stdio Process & remote Streamable HTTP MCP transports
@@ -389,3 +397,9 @@ prettier --write AGENTS.md README.md "docs/**/*.md"
     Settings panes). Omit trailing periods on short single-line empty states,
     use `…` only on sheet-opening buttons and search prompts (not menus or
     subcommands), and pluralize all Settings counts (`1 item` / `2 items`).
+- **Documentation**: When adding or changing user-facing features, shortcuts,
+  settings, permissions, script headers, or source files, update the relevant
+  `docs/` pages (`docs/commands/<feature>.md`, `docs/permissions.md`,
+  `docs/keyboard-shortcuts.md`, `docs/README.md`), `README.md`, and `AGENTS.md`
+  in the same change, then run
+  `prettier --write AGENTS.md README.md "docs/**/*.md"`.

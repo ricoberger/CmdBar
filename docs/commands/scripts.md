@@ -25,6 +25,7 @@ within the first 40 lines):
 | `@cmdbar.icon`     | `terminal`  | SF Symbol name                                                                                                                  |
 | `@cmdbar.keywords` | _(none)_    | Comma-separated hidden search terms matched in root search                                                                      |
 | `@cmdbar.menubar`  | `false`     | Set to `true` to show the script's icon in the menu bar (runs on click with dropdown items and `⌘`-alternate secondary actions) |
+| `@cmdbar.ai`       | _(none)_    | Optional usage instructions for AI Chat built-in `Scripts` tools (repeat across multiple lines to add more context)             |
 
 ## JSON Output Format
 

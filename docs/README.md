@@ -14,7 +14,7 @@ Welcome to the **CmdBar** documentation.
 
 | Command                                                    | Description                                                                                 |
 | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| [AI & MCP](commands/ai.md)                                 | Native AI chat, Quick Actions, chat history, and Model Context Protocol (MCP) tools         |
+| [AI & MCP](commands/ai.md)                                 | Native AI chat, Quick Actions, chat history, built-in CmdBar tools, and MCP tools           |
 | [Apps](commands/apps.md)                                   | Launch applications and AppCleaner-style uninstall                                          |
 | [Calculator & Converter](commands/calculator-converter.md) | Inline math, units, currencies, world clock, date durations, and Unix timestamps            |
 | [Calendar](commands/calendar.md)                           | Upcoming Apple Calendar events, meeting links, and quick event creation                     |
