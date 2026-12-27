@@ -17,6 +17,7 @@ final class AIManager {
     var selectedModel: AIModelSelection
     private(set) var isStreaming: Bool = false
     private var activeChatTask: Task<Void, Never>?
+    var onAssistantReplyCompleted: ((UUID, String) -> Void)?
 
     // MARK: - Quick Action State
     private(set) var activeQuickAction: AIQuickAction?
@@ -259,8 +260,12 @@ final class AIManager {
         selectChatModel(options[nextIndex].selection)
     }
 
+    var lastAssistantMessage: AIChatMessage? {
+        messages.last(where: { $0.role == .assistant && !$0.isError && !$0.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+    }
+
     var lastAssistantReply: String? {
-        messages.last(where: { $0.role == .assistant && !$0.isError && !$0.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })?.content
+        lastAssistantMessage?.content
     }
 
     func stopChatStreaming() {
@@ -421,6 +426,10 @@ final class AIManager {
                     messages: backgroundMessages,
                     retentionDays: retentionDays
                 )
+                if self.activeConversationID == conversationID,
+                   !accumulated.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    self.onAssistantReplyCompleted?(assistantMessageID, accumulated)
+                }
             } catch is CancellationError {
                 markRunningToolsFailed(in: &backgroundMessages)
                 if self.activeConversationID == conversationID {

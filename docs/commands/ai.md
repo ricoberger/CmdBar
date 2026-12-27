@@ -85,6 +85,21 @@ dictate prompts and follow-up turns directly inside **AI Chat**:
   languages, **`⌘R`** to restart, or **`⎋`** to cancel and restore the
   pre-dictation prompt.
 
+## Text-to-Speech
+
+AI Chat can read assistant replies aloud using on-device Apple
+`AVSpeechSynthesizer` (no cloud TTS API required):
+
+- Press **`⌘S`** in **AI Chat** to speak or stop speaking the latest assistant
+  reply.
+- Markdown formatting and URLs are stripped and fenced code blocks are omitted
+  automatically so replies sound natural when spoken.
+- Configure **Auto-Speak Replies** (**Off**, **After Dictation**, or
+  **Always**), **Voice** (**Automatic (Match Language)** or a specific macOS
+  system voice), and **Speech Rate** under **Settings → AI → Speech**.
+- Press **`⎋`**, **`⌘S`**, start dictation (**`⌘D`**), send a new message, or
+  close CmdBar to stop playback immediately.
+
 ## Shortcuts
 
 | Context                 | Shortcut   | Action                                                     |
@@ -94,6 +109,7 @@ dictate prompts and follow-up turns directly inside **AI Chat**:
 | **AI Chat**             | `⌘O`       | Attach files                                               |
 | **AI Chat**             | `⌘V`       | Paste text, copied Finder files, or an image               |
 | **AI Chat**             | `⌘D`       | Start or stop inline dictation (when Dictation is enabled) |
+| **AI Chat**             | `⌘S`       | Speak or stop speaking the last assistant reply            |
 | **AI Chat**             | `⌘↩`       | Copy last assistant reply                                  |
 | **AI Chat**             | `⇥` / `⇧⇥` | Cycle available models                                     |
 | **AI Chat (Dictating)** | `↩`        | Finalize dictation and send message                        |

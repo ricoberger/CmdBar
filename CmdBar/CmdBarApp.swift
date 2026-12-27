@@ -215,6 +215,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     func applicationWillTerminate(_ notification: Notification) {
         aiManager?.mcpManager.terminateAllSync()
         dictationManager.cancel(restoreAudioImmediately: true)
+        viewModel?.stopAISpeech()
         timerManager.stop()
         timerMenuBar?.removeStatusItem()
         calendarMenuBar?.removeStatusItem()
@@ -700,6 +701,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         viewModel.cancelActiveScriptRun()
         viewModel.clearUninstallState()
         viewModel.cancelDictation()
+        viewModel.stopAISpeech()
         panel?.orderOut(nil)
         if restorePreviousApp {
             viewModel.previousApp?.activate(options: [])
@@ -805,6 +807,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 case kVK_ANSI_D where mods == .command:
                     if self.viewModel.canUseAIChatDictation {
                         self.viewModel.toggleAIChatDictation()
+                        return nil
+                    }
+                    return event
+                case kVK_ANSI_S where mods == .command:
+                    if !self.viewModel.aiManager.isStreaming && self.viewModel.aiManager.lastAssistantReply != nil {
+                        self.viewModel.toggleAISpeech()
                         return nil
                     }
                     return event
