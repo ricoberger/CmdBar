@@ -346,7 +346,20 @@ final class LauncherViewModel {
         self.translatorManager = translatorManager
         self.dictationManager = dictationManager
         self.stocksService = stocksService
-        self.aiManager = aiManager ?? AIManager(settings: settings)
+        self.aiManager = aiManager ?? AIManager(
+            settings: settings,
+            builtInTools: AIBuiltInToolRegistry(
+                settings: settings,
+                calendarManager: calendarManager,
+                remindersManager: remindersManager,
+                notesManager: notesManager,
+                timerManager: timerManager,
+                clipboardStore: clipboardStore,
+                files: files,
+                scripts: scripts,
+                stocksService: stocksService
+            )
+        )
         self.aiSpeechService = aiSpeechService
         self.aiManager.onAssistantReplyCompleted = { [weak self] messageID, content in
             self?.handleCompletedAssistantReply(messageID: messageID, content: content)

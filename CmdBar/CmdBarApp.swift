@@ -91,7 +91,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         if settings.isCommandEnabled(.clipboard) {
             clipboardMonitor.start()
         }
-        aiManager = AIManager(settings: settings)
+        let builtInAITools = AIBuiltInToolRegistry(
+            settings: settings,
+            calendarManager: calendarManager,
+            remindersManager: remindersManager,
+            notesManager: notesManager,
+            timerManager: timerManager,
+            clipboardStore: clipboardStore,
+            files: files,
+            scripts: scripts,
+            stocksService: stocksService
+        )
+        aiManager = AIManager(settings: settings, builtInTools: builtInAITools)
 
         viewModel = LauncherViewModel(
             settings: settings,

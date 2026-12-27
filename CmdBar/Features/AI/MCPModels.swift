@@ -353,8 +353,9 @@ nonisolated struct AIChatToolUse: Identifiable, Codable, Equatable, Sendable {
     }
 
     private static let priorityKeys = [
-        "query", "q", "url", "uri", "path", "file", "file_path", "filename",
-        "command", "cmd", "name", "title", "topic", "search", "id", "text", "prompt", "message",
+        "script", "query", "q", "url", "uri", "path", "file", "file_path", "filename",
+        "command", "cmd", "name", "title", "duration", "start_date", "filter",
+        "topic", "search", "id", "text", "prompt", "message",
     ]
 
     static func makeSummary(fromArgumentsJSON rawJSON: String, maxLength: Int = 60) -> String {
@@ -368,10 +369,54 @@ nonisolated struct AIChatToolUse: Identifiable, Codable, Equatable, Sendable {
         var rawCandidate: String?
         var matchedKey: String?
 
-        for key in priorityKeys {
-            if let str = dict[key] as? String {
-                let trimmed = str.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmed.isEmpty {
+        func nonEmptyString(_ key: String) -> String? {
+            guard let str = (dict[key] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !str.isEmpty
+            else {
+                return nil
+            }
+            return str
+        }
+
+        func cleanDateSummary(_ value: String) -> String {
+            if value.count >= 19,
+               value.dropFirst(10).hasPrefix("T00:00:00") || value.dropFirst(10).hasPrefix("T23:59:59") {
+                return String(value.prefix(10))
+            }
+            return value
+        }
+
+        if let script = nonEmptyString("script") {
+            var parts = [script]
+            if let filter = nonEmptyString("filter") {
+                parts.append(filter)
+            }
+            if let query = nonEmptyString("query") {
+                parts.append(query)
+            }
+            rawCandidate = parts.joined(separator: " · ")
+            matchedKey = "script"
+        } else if let duration = nonEmptyString("duration") {
+            if let label = nonEmptyString("label") {
+                rawCandidate = "\(duration) · \(label)"
+            } else {
+                rawCandidate = duration
+            }
+            matchedKey = "duration"
+        } else if let startDate = nonEmptyString("start_date"), nonEmptyString("title") == nil {
+            let cleanStart = cleanDateSummary(startDate)
+            if let endDate = nonEmptyString("end_date") {
+                let cleanEnd = cleanDateSummary(endDate)
+                rawCandidate = (cleanEnd != cleanStart) ? "\(cleanStart) → \(cleanEnd)" : cleanStart
+            } else {
+                rawCandidate = cleanStart
+            }
+            matchedKey = "start_date"
+        }
+
+        if rawCandidate == nil {
+            for key in priorityKeys {
+                if let trimmed = nonEmptyString(key) {
                     rawCandidate = trimmed
                     matchedKey = key
                     break

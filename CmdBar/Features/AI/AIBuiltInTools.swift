@@ -1,0 +1,1605 @@
+import Foundation
+
+// MARK: - Built-in Tool Feature Catalog
+
+nonisolated enum AIBuiltInToolFeature: String, CaseIterable, Identifiable, Codable, Equatable, Hashable, Sendable {
+    case calendar
+    case clipboard
+    case files
+    case notes
+    case reminders
+    case safari
+    case scripts
+    case stocks
+    case timer
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .calendar: return "Calendar"
+        case .clipboard: return "Clipboard"
+        case .files: return "Files"
+        case .notes: return "Notes"
+        case .reminders: return "Reminders"
+        case .safari: return "Safari"
+        case .scripts: return "Scripts"
+        case .stocks: return "Stocks"
+        case .timer: return "Timer"
+        }
+    }
+
+    var rootCommand: RootCommand {
+        switch self {
+        case .calendar: return .calendar
+        case .clipboard: return .clipboard
+        case .files: return .files
+        case .notes: return .notes
+        case .reminders: return .reminders
+        case .safari: return .safari
+        case .scripts: return .scripts
+        case .stocks: return .stocks
+        case .timer: return .timer
+        }
+    }
+
+    var hasWriteTools: Bool {
+        switch self {
+        case .calendar, .notes, .reminders, .timer:
+            return true
+        case .clipboard, .files, .safari, .scripts, .stocks:
+            return false
+        }
+    }
+
+    var wireSlug: String {
+        "cmdbar_\(rawValue)"
+    }
+
+    var serverID: UUID {
+        switch self {
+        case .calendar: return UUID(uuidString: "A1B2C3D4-0001-4000-8000-000000000001")!
+        case .clipboard: return UUID(uuidString: "A1B2C3D4-0001-4000-8000-000000000002")!
+        case .files: return UUID(uuidString: "A1B2C3D4-0001-4000-8000-000000000003")!
+        case .notes: return UUID(uuidString: "A1B2C3D4-0001-4000-8000-000000000004")!
+        case .reminders: return UUID(uuidString: "A1B2C3D4-0001-4000-8000-000000000005")!
+        case .safari: return UUID(uuidString: "A1B2C3D4-0001-4000-8000-000000000006")!
+        case .stocks: return UUID(uuidString: "A1B2C3D4-0001-4000-8000-000000000007")!
+        case .timer: return UUID(uuidString: "A1B2C3D4-0001-4000-8000-000000000008")!
+        case .scripts: return UUID(uuidString: "A1B2C3D4-0001-4000-8000-000000000009")!
+        }
+    }
+}
+
+// MARK: - Tool Specification
+
+nonisolated struct AIBuiltInToolSpec: Equatable, Sendable {
+    let feature: AIBuiltInToolFeature
+    let name: String
+    let isWrite: Bool
+    let description: String
+    let inputSchema: [String: JSONValue]
+
+    var wireName: String {
+        MCPToolName.makeWireName(serverSlug: feature.wireSlug, toolName: name)
+    }
+
+    func toToolDefinition(wireName overrideWireName: String? = nil) -> MCPToolDefinition {
+        MCPToolDefinition(
+            serverID: feature.serverID,
+            serverName: feature.title,
+            wireName: overrideWireName ?? wireName,
+            originalName: name,
+            description: description,
+            inputSchema: inputSchema
+        )
+    }
+}
+
+// MARK: - System Prompt & Date Parsing Helpers
+
+nonisolated enum AIBuiltInToolHelpers {
+    static func runtimeContextPrompt(now: Date = Date(), timeZone: TimeZone = .current) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "EEEE, yyyy-MM-dd HH:mm:ssXXX"
+        let formatted = formatter.string(from: now)
+        return "Current local date and time: \(formatted) (\(timeZone.identifier))."
+    }
+
+    static func composeSystemPrompt(
+        base: String?,
+        includeRuntimeContext: Bool,
+        now: Date = Date(),
+        timeZone: TimeZone = .current
+    ) -> String? {
+        let trimmedBase = base?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard includeRuntimeContext else {
+            return trimmedBase.isEmpty ? nil : trimmedBase
+        }
+        let context = runtimeContextPrompt(now: now, timeZone: timeZone)
+        if trimmedBase.isEmpty {
+            return context
+        }
+        return "\(trimmedBase)\n\n\(context)"
+    }
+
+    /// Parses flexible ISO 8601 date/datetime inputs from tool arguments.
+    /// Returns `(date, hasTime)`. For date-only strings (`YYYY-MM-DD`), returns
+    /// start of day by default, or the start of the next day when `defaultEndOfDay` is `true`.
+    static func parseFlexibleDate(
+        _ raw: String,
+        defaultEndOfDay: Bool = false,
+        timeZone: TimeZone = .current
+    ) -> (date: Date, hasTime: Bool)? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        // 1. Date-only: YYYY-MM-DD
+        if trimmed.count == 10, trimmed.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil {
+            let df = DateFormatter()
+            df.locale = Locale(identifier: "en_US_POSIX")
+            df.timeZone = timeZone
+            df.dateFormat = "yyyy-MM-dd"
+            guard let startOfDay = df.date(from: trimmed) else { return nil }
+            if defaultEndOfDay {
+                var cal = Calendar(identifier: .gregorian)
+                cal.timeZone = timeZone
+                let end = cal.date(byAdding: .day, value: 1, to: startOfDay) ?? startOfDay.addingTimeInterval(86_400)
+                return (end, false)
+            }
+            return (startOfDay, false)
+        }
+
+        // 2. Full ISO 8601 with timezone (with or without fractional seconds)
+        let isoWithFractional = ISO8601DateFormatter()
+        isoWithFractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = isoWithFractional.date(from: trimmed) {
+            return (date, true)
+        }
+
+        let isoStandard = ISO8601DateFormatter()
+        isoStandard.formatOptions = [.withInternetDateTime]
+        if let date = isoStandard.date(from: trimmed) {
+            return (date, true)
+        }
+
+        // 3. Local ISO-like datetimes without explicit timezone
+        let localFormats = [
+            "yyyy-MM-dd'T'HH:mm:ss",
+            "yyyy-MM-dd'T'HH:mm",
+            "yyyy-MM-dd HH:mm:ss",
+            "yyyy-MM-dd HH:mm",
+        ]
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.timeZone = timeZone
+        for format in localFormats {
+            df.dateFormat = format
+            if let date = df.date(from: trimmed) {
+                return (date, true)
+            }
+        }
+
+        return nil
+    }
+
+    static func formatISO(_ date: Date, timeZone: TimeZone = .current) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.timeZone = timeZone
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter.string(from: date)
+    }
+
+    static func formatDateOnly(_ date: Date, timeZone: TimeZone = .current) -> String {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.timeZone = timeZone
+        df.dateFormat = "yyyy-MM-dd"
+        return df.string(from: date)
+    }
+
+    static func encodeJSON(_ object: Any) -> String {
+        guard JSONSerialization.isValidJSONObject(object),
+              let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes]),
+              let string = String(data: data, encoding: .utf8)
+        else {
+            return "{}"
+        }
+        return MCPOutputTruncator.truncate(string)
+    }
+}
+
+// MARK: - Built-in Tool Registry & Executor
+
+final class AIBuiltInToolRegistry {
+    private let settings: SettingsStore
+    private let calendarManager: CalendarManager
+    private let remindersManager: RemindersManager
+    private let notesManager: NotesManager
+    private let timerManager: TimerManager
+    private let clipboardStore: ClipboardStore
+    private let files: Files
+    private let scripts: Scripts
+    private let stocksService: StocksService
+
+    init(
+        settings: SettingsStore,
+        calendarManager: CalendarManager,
+        remindersManager: RemindersManager,
+        notesManager: NotesManager,
+        timerManager: TimerManager,
+        clipboardStore: ClipboardStore,
+        files: Files,
+        scripts: Scripts = Scripts(directoryPath: Scripts.defaultDirectoryPath, scanOnInit: false),
+        stocksService: StocksService
+    ) {
+        self.settings = settings
+        self.calendarManager = calendarManager
+        self.remindersManager = remindersManager
+        self.notesManager = notesManager
+        self.timerManager = timerManager
+        self.clipboardStore = clipboardStore
+        self.files = files
+        self.scripts = scripts
+        self.stocksService = stocksService
+    }
+
+    // MARK: - Tool Discovery
+
+    func activeSpecs() -> [AIBuiltInToolSpec] {
+        guard settings.isCommandEnabled(.ai) else { return [] }
+        let allowWrites = settings.aiAllowBuiltInToolWrites
+
+        var specs: [AIBuiltInToolSpec] = []
+        for feature in AIBuiltInToolFeature.allCases {
+            guard settings.isCommandEnabled(feature.rootCommand),
+                  settings.isBuiltInAIToolEnabled(feature)
+            else {
+                continue
+            }
+            let featureSpecs: [AIBuiltInToolSpec]
+            if feature == .scripts {
+                featureSpecs = Self.scriptSpecs(sources: scripts.sources)
+            } else {
+                featureSpecs = Self.specs(for: feature)
+            }
+            for spec in featureSpecs {
+                if spec.isWrite && !allowWrites {
+                    continue
+                }
+                specs.append(spec)
+            }
+        }
+        return specs
+    }
+
+    /// Returns built-in tool definitions merged with `existingWireNames` to avoid any collision
+    /// with configured MCP servers, along with a lookup map from wire name to spec.
+    func prepareToolsForChat(
+        existingWireNames: Set<String> = []
+    ) -> (tools: [MCPToolDefinition], dispatchMap: [String: AIBuiltInToolSpec]) {
+        let specs = activeSpecs()
+        guard !specs.isEmpty else { return ([], [:]) }
+
+        var used = existingWireNames
+        var definitions: [MCPToolDefinition] = []
+        var dispatchMap: [String: AIBuiltInToolSpec] = [:]
+
+        for spec in specs {
+            let wireName = MCPToolName.uniqueWireName(
+                serverSlug: spec.feature.wireSlug,
+                toolName: spec.name,
+                used: &used
+            )
+            definitions.append(spec.toToolDefinition(wireName: wireName))
+            dispatchMap[wireName] = spec
+        }
+
+        return (definitions, dispatchMap)
+    }
+
+    // MARK: - Tool Execution
+
+    func execute(
+        spec: AIBuiltInToolSpec,
+        argumentsJSON: String,
+        now: Date = Date()
+    ) async -> (output: String, isError: Bool) {
+        // Re-verify feature & write gates at execution time
+        guard settings.isCommandEnabled(.ai),
+              settings.isCommandEnabled(spec.feature.rootCommand),
+              settings.isBuiltInAIToolEnabled(spec.feature)
+        else {
+            return ("Built-in tool '\(spec.name)' is currently disabled.", true)
+        }
+        if spec.isWrite && !settings.aiAllowBuiltInToolWrites {
+            return ("Write actions for built-in tools are disabled in CmdBar Settings → AI.", true)
+        }
+
+        let args: [String: Any]
+        let trimmed = argumentsJSON.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            args = [:]
+        } else if let data = trimmed.data(using: .utf8),
+                  let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            args = parsed
+        } else {
+            return ("Invalid JSON arguments for tool '\(spec.name)'.", true)
+        }
+
+        switch (spec.feature, spec.name) {
+        // Calendar
+        case (.calendar, "list_events"):
+            return executeCalendarListEvents(args: args, now: now)
+        case (.calendar, "list_calendars"):
+            return executeCalendarListCalendars()
+        case (.calendar, "create_event"):
+            return executeCalendarCreateEvent(args: args)
+
+        // Reminders
+        case (.reminders, "list_reminders"):
+            return await executeRemindersList(args: args, now: now)
+        case (.reminders, "list_reminder_lists"):
+            return executeRemindersListLists()
+        case (.reminders, "create_reminder"):
+            return executeRemindersCreate(args: args)
+        case (.reminders, "complete_reminder"):
+            return executeRemindersComplete(args: args)
+
+        // Notes
+        case (.notes, "search_notes"):
+            return executeNotesSearch(args: args)
+        case (.notes, "get_note"):
+            return executeNotesGet(args: args)
+        case (.notes, "create_note"):
+            return executeNotesCreate(args: args)
+
+        // Timer
+        case (.timer, "list_timers"):
+            return executeTimerList()
+        case (.timer, "start_timer"):
+            return executeTimerStart(args: args)
+        case (.timer, "toggle_pause_timer"):
+            return executeTimerTogglePause(args: args)
+        case (.timer, "cancel_timer"):
+            return executeTimerCancel(args: args)
+
+        // Safari
+        case (.safari, "list_open_tabs"):
+            return executeSafariListTabs()
+        case (.safari, "search_bookmarks"):
+            return executeSafariSearchBookmarks(args: args)
+        case (.safari, "search_reading_list"):
+            return executeSafariSearchReadingList(args: args)
+
+        // Clipboard
+        case (.clipboard, "list_clipboard_history"):
+            return executeClipboardList(args: args)
+
+        // Files
+        case (.files, "search_files"):
+            return executeFilesSearch(args: args)
+
+        // Scripts
+        case (.scripts, "list_scripts"):
+            return executeScriptsList()
+        case (.scripts, "run_script"):
+            return await executeScriptsRun(args: args)
+
+        // Stocks
+        case (.stocks, "get_watchlist_quotes"):
+            return await executeStocksWatchlist(args: args)
+        case (.stocks, "search_stocks"):
+            return await executeStocksSearch(args: args)
+
+        default:
+            return ("Unknown built-in tool '\(spec.name)'.", true)
+        }
+    }
+
+    // MARK: - Calendar Handlers
+
+    private func executeCalendarListEvents(args: [String: Any], now: Date) -> (String, Bool) {
+        guard calendarManager.accessState == .authorized else {
+            return ("Calendar access is not granted. Please enable Calendar permission in CmdBar Settings → General → Permissions.", true)
+        }
+
+        let calendar = Calendar.current
+        let startDate: Date
+        if let rawStart = stringArg(args, "start_date") {
+            guard let parsed = AIBuiltInToolHelpers.parseFlexibleDate(rawStart) else {
+                return ("Invalid start_date '\(rawStart)'. Use ISO 8601 format such as YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS.", true)
+            }
+            startDate = parsed.date
+        } else {
+            startDate = calendar.startOfDay(for: now)
+        }
+
+        let endDate: Date
+        if let rawEnd = stringArg(args, "end_date") {
+            guard let parsed = AIBuiltInToolHelpers.parseFlexibleDate(rawEnd, defaultEndOfDay: true) else {
+                return ("Invalid end_date '\(rawEnd)'. Use ISO 8601 format such as YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS.", true)
+            }
+            endDate = parsed.date
+        } else {
+            let startOfStartDay = calendar.startOfDay(for: startDate)
+            endDate = calendar.date(byAdding: .day, value: 1, to: startOfStartDay) ?? startOfStartDay.addingTimeInterval(86_400)
+        }
+
+        guard endDate > startDate else {
+            return ("end_date must be after start_date.", true)
+        }
+
+        let query = stringArg(args, "query")?.lowercased()
+        let limit = clampedIntArg(args, "limit", defaultValue: 50, min: 1, max: 100)
+
+        var events = calendarManager.fetchEvents(from: startDate, to: endDate, now: now)
+        if let query, !query.isEmpty {
+            events = events.filter { event in
+                event.title.lowercased().contains(query)
+                    || (event.location?.lowercased().contains(query) ?? false)
+                    || (event.notes?.lowercased().contains(query) ?? false)
+                    || event.calendarTitle.lowercased().contains(query)
+                    || event.attendees.contains { $0.lowercased().contains(query) }
+            }
+        }
+
+        let items: [[String: Any]] = events.prefix(limit).map { event in
+            var dict: [String: Any] = [
+                "title": event.title,
+                "start": event.isAllDay
+                    ? AIBuiltInToolHelpers.formatDateOnly(event.displayDate)
+                    : AIBuiltInToolHelpers.formatISO(event.startDate),
+                "end": event.isAllDay
+                    ? AIBuiltInToolHelpers.formatDateOnly(event.endDate)
+                    : AIBuiltInToolHelpers.formatISO(event.endDate),
+                "is_all_day": event.isAllDay,
+                "calendar": event.calendarTitle,
+            ]
+            if let location = event.location?.trimmingCharacters(in: .whitespacesAndNewlines), !location.isEmpty {
+                dict["location"] = location
+            }
+            if let meetingURL = event.meetingURL?.absoluteString {
+                dict["meeting_url"] = meetingURL
+            }
+            if !event.attendees.isEmpty {
+                dict["attendees"] = Array(event.attendees.prefix(20))
+            }
+            if let notes = event.notes, !notes.isEmpty {
+                dict["notes"] = String(notes.prefix(500))
+            }
+            return dict
+        }
+
+        let payload: [String: Any] = [
+            "start": AIBuiltInToolHelpers.formatISO(startDate),
+            "end": AIBuiltInToolHelpers.formatISO(endDate),
+            "total_count": events.count,
+            "events": items,
+        ]
+        return (AIBuiltInToolHelpers.encodeJSON(payload), false)
+    }
+
+    private func executeCalendarListCalendars() -> (String, Bool) {
+        guard calendarManager.accessState == .authorized else {
+            return ("Calendar access is not granted. Please enable Calendar permission in CmdBar Settings → General → Permissions.", true)
+        }
+        let calendars: [[String: Any]] = calendarManager.writableCalendars().map { cal in
+            [
+                "id": cal.id,
+                "title": cal.title,
+                "is_default": cal.isDefault,
+            ]
+        }
+        return (AIBuiltInToolHelpers.encodeJSON(["calendars": calendars]), false)
+    }
+
+    private func executeCalendarCreateEvent(args: [String: Any]) -> (String, Bool) {
+        guard calendarManager.accessState == .authorized else {
+            return ("Calendar access is not granted. Please enable Calendar permission in CmdBar Settings → General → Permissions.", true)
+        }
+        guard let title = stringArg(args, "title"), !title.isEmpty else {
+            return ("Event title is required.", true)
+        }
+        guard let rawStart = stringArg(args, "start_date"),
+              let parsedStart = AIBuiltInToolHelpers.parseFlexibleDate(rawStart)
+        else {
+            return ("Valid start_date is required (ISO 8601 format).", true)
+        }
+
+        let isAllDay = boolArg(args, "is_all_day") ?? !parsedStart.hasTime
+        let endDate: Date
+        if let rawEnd = stringArg(args, "end_date") {
+            guard let parsedEnd = AIBuiltInToolHelpers.parseFlexibleDate(rawEnd, defaultEndOfDay: isAllDay) else {
+                return ("Invalid end_date '\(rawEnd)'. Use ISO 8601 format.", true)
+            }
+            endDate = parsedEnd.date
+        } else if isAllDay {
+            endDate = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: parsedStart.date))
+                ?? parsedStart.date.addingTimeInterval(86_400)
+        } else {
+            endDate = parsedStart.date.addingTimeInterval(3600)
+        }
+
+        do {
+            try calendarManager.createEvent(
+                title: title,
+                startDate: parsedStart.date,
+                endDate: endDate,
+                isAllDay: isAllDay,
+                calendarID: stringArg(args, "calendar_id"),
+                location: stringArg(args, "location"),
+                notes: stringArg(args, "notes")
+            )
+            let result: [String: Any] = [
+                "created": true,
+                "title": title,
+                "start": isAllDay ? AIBuiltInToolHelpers.formatDateOnly(parsedStart.date) : AIBuiltInToolHelpers.formatISO(parsedStart.date),
+                "end": isAllDay ? AIBuiltInToolHelpers.formatDateOnly(endDate) : AIBuiltInToolHelpers.formatISO(endDate),
+                "is_all_day": isAllDay,
+            ]
+            return (AIBuiltInToolHelpers.encodeJSON(result), false)
+        } catch {
+            return (error.localizedDescription, true)
+        }
+    }
+
+    // MARK: - Reminders Handlers
+
+    private func executeRemindersList(args: [String: Any], now: Date) async -> (String, Bool) {
+        guard remindersManager.accessState == .authorized else {
+            return ("Reminders access is not granted. Please enable Reminders permission in CmdBar Settings → General → Permissions.", true)
+        }
+
+        let filterRaw = (stringArg(args, "filter") ?? "all").lowercased()
+        let filter: ReminderFilter
+        let overdueOnly: Bool
+        switch filterRaw {
+        case "today":
+            filter = .today
+            overdueOnly = false
+        case "upcoming", "scheduled":
+            filter = .scheduled
+            overdueOnly = false
+        case "overdue":
+            filter = .all
+            overdueOnly = true
+        case "completed":
+            filter = .completed
+            overdueOnly = false
+        default:
+            filter = .all
+            overdueOnly = false
+        }
+
+        let query = stringArg(args, "query")?.lowercased()
+        let limit = clampedIntArg(args, "limit", defaultValue: 50, min: 1, max: 100)
+
+        var reminders = await remindersManager.fetchReminders(filter: filter, now: now)
+        if overdueOnly {
+            reminders = reminders.filter { $0.isOverdue(relativeTo: now) }
+        }
+        if let query, !query.isEmpty {
+            reminders = reminders.filter { item in
+                item.title.lowercased().contains(query)
+                    || (item.notes?.lowercased().contains(query) ?? false)
+                    || item.listTitle.lowercased().contains(query)
+            }
+        }
+
+        let items: [[String: Any]] = reminders.prefix(limit).map { item in
+            var dict: [String: Any] = [
+                "id": item.calendarItemIdentifier,
+                "title": item.title,
+                "is_completed": item.isCompleted,
+                "priority": item.priority.title.lowercased(),
+                "list": item.listTitle,
+            ]
+            if let dueDate = item.dueDate {
+                dict["due_date"] = item.hasDueTime
+                    ? AIBuiltInToolHelpers.formatISO(dueDate)
+                    : AIBuiltInToolHelpers.formatDateOnly(dueDate)
+                dict["is_overdue"] = item.isOverdue(relativeTo: now)
+            }
+            if let notes = item.notes, !notes.isEmpty {
+                dict["notes"] = String(notes.prefix(500))
+            }
+            return dict
+        }
+
+        let payload: [String: Any] = [
+            "filter": filterRaw,
+            "total_count": reminders.count,
+            "reminders": items,
+        ]
+        return (AIBuiltInToolHelpers.encodeJSON(payload), false)
+    }
+
+    private func executeRemindersListLists() -> (String, Bool) {
+        guard remindersManager.accessState == .authorized else {
+            return ("Reminders access is not granted. Please enable Reminders permission in CmdBar Settings → General → Permissions.", true)
+        }
+        let lists: [[String: Any]] = remindersManager.writableLists().map { list in
+            [
+                "id": list.id,
+                "title": list.title,
+                "is_default": list.isDefault,
+            ]
+        }
+        return (AIBuiltInToolHelpers.encodeJSON(["lists": lists]), false)
+    }
+
+    private func executeRemindersCreate(args: [String: Any]) -> (String, Bool) {
+        guard remindersManager.accessState == .authorized else {
+            return ("Reminders access is not granted. Please enable Reminders permission in CmdBar Settings → General → Permissions.", true)
+        }
+        guard let title = stringArg(args, "title"), !title.isEmpty else {
+            return ("Reminder title is required.", true)
+        }
+
+        var hasDueDate = false
+        var dueDate = Date()
+        var hasDueTime = false
+        if let rawDue = stringArg(args, "due_date"), !rawDue.isEmpty {
+            guard let parsed = AIBuiltInToolHelpers.parseFlexibleDate(rawDue) else {
+                return ("Invalid due_date '\(rawDue)'. Use ISO 8601 format such as YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS.", true)
+            }
+            hasDueDate = true
+            dueDate = parsed.date
+            hasDueTime = parsed.hasTime
+        }
+
+        let priority: ReminderPriority
+        switch (stringArg(args, "priority") ?? "none").lowercased() {
+        case "low": priority = .low
+        case "medium": priority = .medium
+        case "high": priority = .high
+        default: priority = .none
+        }
+
+        do {
+            try remindersManager.createReminder(
+                title: title,
+                hasDueDate: hasDueDate,
+                dueDate: dueDate,
+                hasDueTime: hasDueTime,
+                priority: priority,
+                listID: stringArg(args, "list_id"),
+                notes: stringArg(args, "notes")
+            )
+            var result: [String: Any] = [
+                "created": true,
+                "title": title,
+                "priority": priority.title.lowercased(),
+            ]
+            if hasDueDate {
+                result["due_date"] = hasDueTime
+                    ? AIBuiltInToolHelpers.formatISO(dueDate)
+                    : AIBuiltInToolHelpers.formatDateOnly(dueDate)
+            }
+            return (AIBuiltInToolHelpers.encodeJSON(result), false)
+        } catch {
+            return (error.localizedDescription, true)
+        }
+    }
+
+    private func executeRemindersComplete(args: [String: Any]) -> (String, Bool) {
+        guard remindersManager.accessState == .authorized else {
+            return ("Reminders access is not granted. Please enable Reminders permission in CmdBar Settings → General → Permissions.", true)
+        }
+        guard let id = stringArg(args, "id"), !id.isEmpty else {
+            return ("Reminder id is required.", true)
+        }
+        do {
+            let isCompleted = try remindersManager.toggleComplete(identifier: id)
+            return (AIBuiltInToolHelpers.encodeJSON(["id": id, "is_completed": isCompleted]), false)
+        } catch {
+            return (error.localizedDescription, true)
+        }
+    }
+
+    // MARK: - Notes Handlers
+
+    private func executeNotesSearch(args: [String: Any]) -> (String, Bool) {
+        let query = stringArg(args, "query") ?? ""
+        let folderFilter = stringArg(args, "folder")?.lowercased()
+        let limit = clampedIntArg(args, "limit", defaultValue: 20, min: 1, max: 50)
+
+        switch notesManager.loadNotesAndFolders() {
+        case .permissionDenied:
+            return ("Full Disk Access is required to search Apple Notes. Please enable Full Disk Access in CmdBar Settings → General → Permissions.", true)
+        case .failure(let message):
+            return (message, true)
+        case .success(let notes, _):
+            // Never expose locked notes
+            var filtered = notes.filter { !$0.isLocked }
+            if let folderFilter, !folderFilter.isEmpty {
+                filtered = filtered.filter { $0.folderName.lowercased() == folderFilter }
+            }
+            if !query.isEmpty {
+                let lowered = query.lowercased()
+                filtered = filtered.filter { note in
+                    note.title.lowercased().contains(lowered)
+                        || (note.snippet?.lowercased().contains(lowered) ?? false)
+                        || note.folderName.lowercased().contains(lowered)
+                        || FuzzyMatcher.score(query: query, candidate: note.title) != nil
+                }
+            }
+
+            let items: [[String: Any]] = filtered.prefix(limit).map { note in
+                var dict: [String: Any] = [
+                    "title": note.title,
+                    "folder": note.folderName,
+                    "modified": AIBuiltInToolHelpers.formatISO(note.modificationDate),
+                    "is_pinned": note.isPinned,
+                ]
+                if let snippet = note.snippet, !snippet.isEmpty {
+                    dict["snippet"] = snippet
+                }
+                return dict
+            }
+
+            let payload: [String: Any] = [
+                "total_count": filtered.count,
+                "notes": items,
+            ]
+            return (AIBuiltInToolHelpers.encodeJSON(payload), false)
+        }
+    }
+
+    private func executeNotesGet(args: [String: Any]) -> (String, Bool) {
+        guard let title = stringArg(args, "title"), !title.isEmpty else {
+            return ("Note title is required.", true)
+        }
+        let folder = stringArg(args, "folder")
+        do {
+            let body = try notesManager.fetchPlainTextBody(title: title, folderName: folder)
+            let payload: [String: Any] = [
+                "title": title,
+                "body": MCPOutputTruncator.truncate(body),
+            ]
+            return (AIBuiltInToolHelpers.encodeJSON(payload), false)
+        } catch {
+            return (error.localizedDescription, true)
+        }
+    }
+
+    private func executeNotesCreate(args: [String: Any]) -> (String, Bool) {
+        guard let title = stringArg(args, "title"), !title.isEmpty else {
+            return ("Note title is required.", true)
+        }
+        let body = stringArg(args, "body") ?? ""
+        let folder = stringArg(args, "folder")
+        do {
+            try notesManager.createNote(title: title, body: body, folderName: folder)
+            var result: [String: Any] = ["created": true, "title": title]
+            if let folder, !folder.isEmpty {
+                result["folder"] = folder
+            }
+            return (AIBuiltInToolHelpers.encodeJSON(result), false)
+        } catch {
+            return (error.localizedDescription, true)
+        }
+    }
+
+    // MARK: - Timer Handlers
+
+    private func executeTimerList() -> (String, Bool) {
+        let items: [[String: Any]] = timerManager.timers.map { timer in
+            var dict: [String: Any] = [
+                "id": timer.id.uuidString,
+                "state": timer.isPaused ? "paused" : "running",
+                "remaining": timer.formattedRemaining,
+                "remaining_seconds": Int(timer.remainingSeconds),
+                "total_duration": TimerDraft.formatDuration(timer.totalDuration),
+            ]
+            if let label = timer.label, !label.isEmpty {
+                dict["label"] = label
+            }
+            return dict
+        }
+        return (AIBuiltInToolHelpers.encodeJSON(["timers": items]), false)
+    }
+
+    private func executeTimerStart(args: [String: Any]) -> (String, Bool) {
+        guard let rawDuration = stringArg(args, "duration"), !rawDuration.isEmpty else {
+            return ("Timer duration is required (e.g. '5m', '1h 30m', '90s', '1:30').", true)
+        }
+        guard let draft = TimerDraft.parse(rawDuration) else {
+            return ("Could not parse timer duration '\(rawDuration)'. Try formats like '5m', '1h 30m', '90s', or '1:30'.", true)
+        }
+        let explicitLabel = stringArg(args, "label")
+        let label = (explicitLabel?.isEmpty == false) ? explicitLabel : draft.label
+        let created = timerManager.startTimer(duration: draft.duration, label: label)
+        var result: [String: Any] = [
+            "started": true,
+            "id": created.id.uuidString,
+            "duration": TimerDraft.formatDuration(created.totalDuration),
+        ]
+        if let label = created.label, !label.isEmpty {
+            result["label"] = label
+        }
+        return (AIBuiltInToolHelpers.encodeJSON(result), false)
+    }
+
+    private func executeTimerTogglePause(args: [String: Any]) -> (String, Bool) {
+        guard let rawID = stringArg(args, "id"), let uuid = UUID(uuidString: rawID) else {
+            return ("Valid timer id (UUID) is required.", true)
+        }
+        guard timerManager.timers.contains(where: { $0.id == uuid }) else {
+            return ("No active timer found with id '\(rawID)'.", true)
+        }
+        timerManager.togglePause(id: uuid)
+        let updated = timerManager.timers.first(where: { $0.id == uuid })
+        let result: [String: Any] = [
+            "id": rawID,
+            "state": (updated?.isPaused ?? false) ? "paused" : "running",
+        ]
+        return (AIBuiltInToolHelpers.encodeJSON(result), false)
+    }
+
+    private func executeTimerCancel(args: [String: Any]) -> (String, Bool) {
+        guard let rawID = stringArg(args, "id"), let uuid = UUID(uuidString: rawID) else {
+            return ("Valid timer id (UUID) is required.", true)
+        }
+        guard timerManager.timers.contains(where: { $0.id == uuid }) else {
+            return ("No active timer found with id '\(rawID)'.", true)
+        }
+        timerManager.cancelTimer(id: uuid)
+        return (AIBuiltInToolHelpers.encodeJSON(["cancelled": true, "id": rawID]), false)
+    }
+
+    // MARK: - Safari Handlers
+
+    private func executeSafariListTabs() -> (String, Bool) {
+        switch Safari.listOpenTabs() {
+        case .safariNotRunning:
+            return (AIBuiltInToolHelpers.encodeJSON(["safari_running": false, "tabs": []]), false)
+        case .permissionDenied:
+            return ("Automation permission for Safari is not granted. Please enable it in CmdBar Settings → General → Permissions.", true)
+        case .failure(let message):
+            return (message, true)
+        case .success(let tabs):
+            let items: [[String: Any]] = tabs.map { tab in
+                [
+                    "title": tab.title,
+                    "url": tab.url,
+                    "window_index": tab.windowIndex,
+                    "tab_index": tab.tabIndex,
+                ]
+            }
+            return (AIBuiltInToolHelpers.encodeJSON(["total_count": tabs.count, "tabs": items]), false)
+        }
+    }
+
+    private func executeSafariSearchBookmarks(args: [String: Any]) -> (String, Bool) {
+        let query = stringArg(args, "query") ?? ""
+        let limit = clampedIntArg(args, "limit", defaultValue: 30, min: 1, max: 100)
+
+        switch Safari.listBookmarks() {
+        case .permissionDenied:
+            return ("Full Disk Access is required to read Safari bookmarks. Please enable Full Disk Access in CmdBar Settings → General → Permissions.", true)
+        case .safariNotRunning:
+            return (AIBuiltInToolHelpers.encodeJSON(["bookmarks": []]), false)
+        case .failure(let message):
+            return (message, true)
+        case .success(let bookmarks):
+            let filtered: [SafariBookmark]
+            if query.isEmpty {
+                filtered = bookmarks
+            } else {
+                let lowered = query.lowercased()
+                filtered = bookmarks.filter { bm in
+                    bm.title.lowercased().contains(lowered)
+                        || bm.url.lowercased().contains(lowered)
+                        || (bm.folderPath?.lowercased().contains(lowered) ?? false)
+                }
+            }
+            let items: [[String: Any]] = filtered.prefix(limit).map { bm in
+                var dict: [String: Any] = ["title": bm.title, "url": bm.url]
+                if let folder = bm.folderPath, !folder.isEmpty {
+                    dict["folder"] = folder
+                }
+                return dict
+            }
+            return (AIBuiltInToolHelpers.encodeJSON(["total_count": filtered.count, "bookmarks": items]), false)
+        }
+    }
+
+    private func executeSafariSearchReadingList(args: [String: Any]) -> (String, Bool) {
+        let query = stringArg(args, "query") ?? ""
+        let limit = clampedIntArg(args, "limit", defaultValue: 30, min: 1, max: 100)
+
+        switch Safari.listReadingList() {
+        case .permissionDenied:
+            return ("Full Disk Access is required to read Safari Reading List. Please enable Full Disk Access in CmdBar Settings → General → Permissions.", true)
+        case .safariNotRunning:
+            return (AIBuiltInToolHelpers.encodeJSON(["items": []]), false)
+        case .failure(let message):
+            return (message, true)
+        case .success(let readingList):
+            let filtered: [SafariReadingListItem]
+            if query.isEmpty {
+                filtered = readingList
+            } else {
+                let lowered = query.lowercased()
+                filtered = readingList.filter { item in
+                    item.title.lowercased().contains(lowered)
+                        || item.url.lowercased().contains(lowered)
+                        || (item.previewText?.lowercased().contains(lowered) ?? false)
+                }
+            }
+            let items: [[String: Any]] = filtered.prefix(limit).map { item in
+                var dict: [String: Any] = ["title": item.title, "url": item.url]
+                if let preview = item.previewText, !preview.isEmpty {
+                    dict["preview"] = String(preview.prefix(300))
+                }
+                if let added = item.dateAdded {
+                    dict["date_added"] = AIBuiltInToolHelpers.formatISO(added)
+                }
+                return dict
+            }
+            return (AIBuiltInToolHelpers.encodeJSON(["total_count": filtered.count, "items": items]), false)
+        }
+    }
+
+    // MARK: - Clipboard Handler
+
+    private func executeClipboardList(args: [String: Any]) -> (String, Bool) {
+        let query = stringArg(args, "query")?.lowercased()
+        let limit = clampedIntArg(args, "limit", defaultValue: 10, min: 1, max: 25)
+
+        var entries = clipboardStore.entries
+        if let query, !query.isEmpty {
+            entries = entries.filter { entry in
+                entry.content.lowercased().contains(query)
+                    || entry.filePaths.contains { $0.lowercased().contains(query) }
+                    || (entry.sourceApp?.lowercased().contains(query) ?? false)
+            }
+        }
+
+        let items: [[String: Any]] = entries.prefix(limit).map { entry in
+            var dict: [String: Any] = [
+                "kind": entry.kind.rawValue,
+                "updated_at": AIBuiltInToolHelpers.formatISO(entry.updatedAt),
+            ]
+            switch entry.kind {
+            case .text:
+                dict["content"] = String(entry.content.prefix(1_000))
+            case .files:
+                dict["file_paths"] = entry.filePaths
+            }
+            if let sourceApp = entry.sourceApp, !sourceApp.isEmpty {
+                dict["source_app"] = sourceApp
+            }
+            return dict
+        }
+
+        let payload: [String: Any] = [
+            "total_count": entries.count,
+            "entries": items,
+        ]
+        return (AIBuiltInToolHelpers.encodeJSON(payload), false)
+    }
+
+    // MARK: - Files Handler
+
+    private func executeFilesSearch(args: [String: Any]) -> (String, Bool) {
+        guard let query = stringArg(args, "query"), !query.isEmpty else {
+            return ("Search query is required.", true)
+        }
+        let limit = clampedIntArg(args, "limit", defaultValue: 20, min: 1, max: 50)
+        let data = files.indexData
+        guard !data.isEmpty else {
+            return (AIBuiltInToolHelpers.encodeJSON(["files": [], "note": "The file index is currently empty."]), false)
+        }
+
+        let matches = Files.search(indexData: data, query: query, limit: limit)
+        let items: [[String: Any]] = matches.map { match in
+            [
+                "name": match.entry.name,
+                "path": match.entry.displayPath,
+                "is_directory": match.entry.isDirectory,
+            ]
+        }
+        return (AIBuiltInToolHelpers.encodeJSON(["files": items]), false)
+    }
+
+    // MARK: - Scripts Handlers
+
+    private func executeScriptsList() -> (String, Bool) {
+        let items: [[String: Any]] = scripts.sources.map { source in
+            var dict: [String: Any] = [
+                "id": source.id,
+                "title": source.title,
+            ]
+            if !source.subtitle.isEmpty {
+                dict["subtitle"] = source.subtitle
+            }
+            if !source.keywords.isEmpty {
+                dict["keywords"] = source.keywords
+            }
+            if let aiInstructions = source.aiInstructions, !aiInstructions.isEmpty {
+                dict["ai_instructions"] = aiInstructions
+            }
+            return dict
+        }
+        return (AIBuiltInToolHelpers.encodeJSON(["scripts": items]), false)
+    }
+
+    private func executeScriptsRun(args: [String: Any]) async -> (String, Bool) {
+        guard let identifier = stringArg(args, "script"), !identifier.isEmpty else {
+            return ("Script id or title is required. Call list_scripts first to see available scripts.", true)
+        }
+
+        let lowered = identifier.lowercased()
+        let sources = scripts.sources
+        let matched: ScriptSource? =
+            sources.first(where: { $0.id.lowercased() == lowered })
+            ?? sources.first(where: { $0.title.lowercased() == lowered })
+            ?? sources.first(where: { $0.displayTitle.lowercased() == lowered })
+            ?? {
+                let partial = sources.filter {
+                    $0.title.lowercased().contains(lowered)
+                        || $0.id.lowercased().contains(lowered)
+                        || $0.keywords.contains(where: { $0.lowercased() == lowered })
+                }
+                return partial.count == 1 ? partial.first : nil
+            }()
+
+        guard let source = matched else {
+            let available = sources.map { "\($0.id) (\($0.title))" }.joined(separator: ", ")
+            if available.isEmpty {
+                return ("No custom scripts are configured in CmdBar.", true)
+            }
+            return ("No script matched '\(identifier)'. Available scripts: \(available).", true)
+        }
+
+        let requestedFilter = stringArg(args, "filter")
+        let query = stringArg(args, "query")?.lowercased()
+        let refresh = boolArg(args, "refresh") ?? false
+        let limit = clampedIntArg(args, "limit", defaultValue: 30, min: 1, max: 100)
+
+        var result = await scripts.run(source, refresh: refresh, filter: requestedFilter)
+        // If a script uses server-side filtering and fell back due to filter casing mismatch
+        // (e.g. "created" vs "Created"), retry once with the exact canonical filter id.
+        if let requestedFilter,
+           !requestedFilter.isEmpty,
+           case .success(let initialResponse) = result,
+           initialResponse.filterMode == .script,
+           let matchedFilter = initialResponse.filters.first(where: {
+               $0.id.caseInsensitiveCompare(requestedFilter) == .orderedSame
+                   || $0.title.caseInsensitiveCompare(requestedFilter) == .orderedSame
+           }),
+           matchedFilter.id != requestedFilter,
+           initialResponse.selectedFilter != matchedFilter.id {
+            result = await scripts.run(source, refresh: refresh, filter: matchedFilter.id)
+        }
+
+        switch result {
+        case .failure(let message):
+            return (message, true)
+        case .success(let response):
+            var items = response.items
+
+            // Apply client-side filter when requested and not marked as the "all" filter
+            if let requestedFilter, !requestedFilter.isEmpty, response.filterMode == .client {
+                let matchedFilter = response.filters.first {
+                    $0.id.caseInsensitiveCompare(requestedFilter) == .orderedSame
+                        || $0.title.caseInsensitiveCompare(requestedFilter) == .orderedSame
+                }
+                let filterID = matchedFilter?.id ?? requestedFilter
+                if matchedFilter?.isAll != true {
+                    items = items.filter { item in
+                        item.filters.contains { $0.caseInsensitiveCompare(filterID) == .orderedSame }
+                    }
+                }
+            }
+
+            if let query, !query.isEmpty {
+                items = items.filter { item in
+                    item.title.lowercased().contains(query)
+                        || item.subtitle.lowercased().contains(query)
+                        || (item.badge?.lowercased().contains(query) ?? false)
+                        || (item.preview?.lowercased().contains(query) ?? false)
+                        || item.keywords.contains { $0.lowercased().contains(query) }
+                }
+            }
+
+            let serializedItems: [[String: Any]] = items.prefix(limit).map { item in
+                var dict: [String: Any] = ["title": item.title]
+                if !item.subtitle.isEmpty {
+                    dict["subtitle"] = item.subtitle
+                }
+                if let badge = item.badge, !badge.isEmpty {
+                    dict["badge"] = badge
+                }
+                if !item.filters.isEmpty {
+                    dict["filters"] = item.filters
+                }
+                if let preview = item.preview, !preview.isEmpty {
+                    dict["preview"] = String(preview.prefix(2_000))
+                }
+                let openURL: String? = {
+                    if let action = item.action, action.type == .open, let target = action.target, !target.isEmpty {
+                        return target
+                    }
+                    if let secondary = item.secondaryAction, secondary.type == .open, let target = secondary.target, !target.isEmpty {
+                        return target
+                    }
+                    return nil
+                }()
+                if let openURL {
+                    dict["url"] = openURL
+                }
+                return dict
+            }
+
+            var payload: [String: Any] = [
+                "script_id": source.id,
+                "script_title": source.title,
+                "filter_mode": response.filterMode.rawValue,
+                "total_count": items.count,
+                "items": serializedItems,
+            ]
+            if let selectedFilter = response.selectedFilter, !selectedFilter.isEmpty {
+                payload["selected_filter"] = selectedFilter
+            }
+            if !response.filters.isEmpty {
+                payload["filters"] = response.filters.map { ["id": $0.id, "title": $0.title] }
+            }
+            return (AIBuiltInToolHelpers.encodeJSON(payload), false)
+        }
+    }
+
+    // MARK: - Stocks Handlers
+
+    private func executeStocksWatchlist(args: [String: Any]) async -> (String, Bool) {
+        let symbols = settings.stockWatchlist.map(\.symbol)
+        guard !symbols.isEmpty else {
+            return (AIBuiltInToolHelpers.encodeJSON(["quotes": [], "note": "Stock watchlist is empty."]), false)
+        }
+
+        let forceRefresh = boolArg(args, "refresh") ?? false
+        let needsRefresh = forceRefresh || symbols.contains { symbol in
+            guard let cached = stocksService.cachedQuote(for: symbol) else { return true }
+            return cached.isStale()
+        }
+        if needsRefresh {
+            await stocksService.refreshWatchlist(symbols: symbols, force: forceRefresh)
+        }
+
+        let quotes: [[String: Any]] = symbols.compactMap { symbol in
+            guard let quote = stocksService.cachedQuote(for: symbol) else { return nil }
+            var dict: [String: Any] = [
+                "symbol": quote.symbol,
+                "name": quote.displayName,
+                "price": quote.price,
+                "formatted_price": quote.formattedPrice,
+            ]
+            if let currency = quote.currency { dict["currency"] = currency }
+            if let change = quote.change { dict["change"] = change }
+            if let pct = quote.changePercent { dict["change_percent"] = pct }
+            if let exchange = quote.exchangeName { dict["exchange"] = exchange }
+            return dict
+        }
+
+        return (AIBuiltInToolHelpers.encodeJSON(["quotes": quotes]), false)
+    }
+
+    private func executeStocksSearch(args: [String: Any]) async -> (String, Bool) {
+        guard let query = stringArg(args, "query"), !query.isEmpty else {
+            return ("Stock search query is required.", true)
+        }
+        let limit = clampedIntArg(args, "limit", defaultValue: 10, min: 1, max: 20)
+        do {
+            let matches = try await stocksService.searchSymbols(query: query)
+            let items: [[String: Any]] = matches.prefix(limit).map { match in
+                var dict: [String: Any] = [
+                    "symbol": match.symbol,
+                    "name": match.name,
+                ]
+                if let exchange = match.exchange { dict["exchange"] = exchange }
+                if let quoteType = match.quoteType { dict["quote_type"] = quoteType }
+                return dict
+            }
+            return (AIBuiltInToolHelpers.encodeJSON(["results": items]), false)
+        } catch {
+            return (error.localizedDescription, true)
+        }
+    }
+
+    // MARK: - Argument Parsing Helpers
+
+    private func stringArg(_ args: [String: Any], _ key: String) -> String? {
+        guard let value = args[key] as? String else { return nil }
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    private func boolArg(_ args: [String: Any], _ key: String) -> Bool? {
+        if let b = args[key] as? Bool { return b }
+        if let n = args[key] as? NSNumber, CFGetTypeID(n) == CFBooleanGetTypeID() {
+            return n.boolValue
+        }
+        return nil
+    }
+
+    private func clampedIntArg(_ args: [String: Any], _ key: String, defaultValue: Int, min minVal: Int, max maxVal: Int) -> Int {
+        let raw: Int?
+        if let i = args[key] as? Int {
+            raw = i
+        } else if let n = args[key] as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() {
+            raw = n.intValue
+        } else {
+            raw = nil
+        }
+        return Swift.max(minVal, Swift.min(maxVal, raw ?? defaultValue))
+    }
+
+    // MARK: - Static Tool Specifications
+
+    nonisolated static func specs(for feature: AIBuiltInToolFeature) -> [AIBuiltInToolSpec] {
+        switch feature {
+        case .calendar:
+            return [
+                AIBuiltInToolSpec(
+                    feature: .calendar,
+                    name: "list_events",
+                    isWrite: false,
+                    description: "List calendar events within a date range (defaults to today). Returns title, start/end times, calendar name, location, meeting link, attendees, and notes.",
+                    inputSchema: schema(
+                        properties: [
+                            "start_date": prop("string", "Start date/time in ISO 8601 format (e.g. '2026-04-21' or '2026-04-21T09:00:00'). Defaults to start of today."),
+                            "end_date": prop("string", "End date/time in ISO 8601 format (inclusive for date-only values). Defaults to end of start_date's day."),
+                            "query": prop("string", "Optional case-insensitive filter matched against title, location, notes, calendar, or attendees."),
+                            "limit": prop("integer", "Maximum number of events to return (default 50, max 100)."),
+                        ]
+                    )
+                ),
+                AIBuiltInToolSpec(
+                    feature: .calendar,
+                    name: "list_calendars",
+                    isWrite: false,
+                    description: "List writable macOS calendars and their identifiers.",
+                    inputSchema: schema(properties: [:])
+                ),
+                AIBuiltInToolSpec(
+                    feature: .calendar,
+                    name: "create_event",
+                    isWrite: true,
+                    description: "Create a new event in Apple Calendar.",
+                    inputSchema: schema(
+                        properties: [
+                            "title": prop("string", "Title of the calendar event."),
+                            "start_date": prop("string", "Start date/time in ISO 8601 format (e.g. '2026-04-21T14:00:00' or '2026-04-21' for all-day)."),
+                            "end_date": prop("string", "Optional end date/time in ISO 8601 format. Defaults to 1 hour after start_date."),
+                            "is_all_day": prop("boolean", "Whether this is an all-day event."),
+                            "calendar_id": prop("string", "Optional calendar identifier from list_calendars. Uses default calendar if omitted."),
+                            "location": prop("string", "Optional location or meeting room."),
+                            "notes": prop("string", "Optional event notes or agenda."),
+                        ],
+                        required: ["title", "start_date"]
+                    )
+                ),
+            ]
+
+        case .reminders:
+            return [
+                AIBuiltInToolSpec(
+                    feature: .reminders,
+                    name: "list_reminders",
+                    isWrite: false,
+                    description: "List Apple Reminders filtered by status/timeframe. Returns id, title, due date, priority, list name, and notes.",
+                    inputSchema: schema(
+                        properties: [
+                            "filter": enumProp(["all", "today", "upcoming", "overdue", "completed"], "Filter reminders by timeframe or status (default 'all')."),
+                            "query": prop("string", "Optional case-insensitive filter matched against title, notes, or list name."),
+                            "limit": prop("integer", "Maximum number of reminders to return (default 50, max 100)."),
+                        ]
+                    )
+                ),
+                AIBuiltInToolSpec(
+                    feature: .reminders,
+                    name: "list_reminder_lists",
+                    isWrite: false,
+                    description: "List writable Apple Reminders lists and their identifiers.",
+                    inputSchema: schema(properties: [:])
+                ),
+                AIBuiltInToolSpec(
+                    feature: .reminders,
+                    name: "create_reminder",
+                    isWrite: true,
+                    description: "Create a new reminder in Apple Reminders.",
+                    inputSchema: schema(
+                        properties: [
+                            "title": prop("string", "Title of the reminder."),
+                            "due_date": prop("string", "Optional due date/time in ISO 8601 format (e.g. '2026-04-22' or '2026-04-22T09:00:00')."),
+                            "priority": enumProp(["none", "low", "medium", "high"], "Optional priority level (default 'none')."),
+                            "list_id": prop("string", "Optional list identifier from list_reminder_lists. Uses default list if omitted."),
+                            "notes": prop("string", "Optional reminder notes."),
+                        ],
+                        required: ["title"]
+                    )
+                ),
+                AIBuiltInToolSpec(
+                    feature: .reminders,
+                    name: "complete_reminder",
+                    isWrite: true,
+                    description: "Mark a reminder as completed (or toggle its completion status) using its id from list_reminders.",
+                    inputSchema: schema(
+                        properties: [
+                            "id": prop("string", "The reminder identifier returned by list_reminders."),
+                        ],
+                        required: ["id"]
+                    )
+                ),
+            ]
+
+        case .notes:
+            return [
+                AIBuiltInToolSpec(
+                    feature: .notes,
+                    name: "search_notes",
+                    isWrite: false,
+                    description: "Search or list unlocked Apple Notes (returns title, folder, modification date, and short snippet). Use get_note to read a note's full text.",
+                    inputSchema: schema(
+                        properties: [
+                            "query": prop("string", "Optional search query. Leave empty to list recently modified notes."),
+                            "folder": prop("string", "Optional exact folder name to restrict results."),
+                            "limit": prop("integer", "Maximum number of notes to return (default 20, max 50)."),
+                        ]
+                    )
+                ),
+                AIBuiltInToolSpec(
+                    feature: .notes,
+                    name: "get_note",
+                    isWrite: false,
+                    description: "Read the full plain-text body of a specific unlocked Apple Note by title.",
+                    inputSchema: schema(
+                        properties: [
+                            "title": prop("string", "Exact title of the note (from search_notes)."),
+                            "folder": prop("string", "Optional folder name to disambiguate notes with the same title."),
+                        ],
+                        required: ["title"]
+                    )
+                ),
+                AIBuiltInToolSpec(
+                    feature: .notes,
+                    name: "create_note",
+                    isWrite: true,
+                    description: "Create a new note in Apple Notes.",
+                    inputSchema: schema(
+                        properties: [
+                            "title": prop("string", "Title of the new note."),
+                            "body": prop("string", "Markdown or plain-text body of the note."),
+                            "folder": prop("string", "Optional target folder name in Apple Notes."),
+                        ],
+                        required: ["title", "body"]
+                    )
+                ),
+            ]
+
+        case .timer:
+            return [
+                AIBuiltInToolSpec(
+                    feature: .timer,
+                    name: "list_timers",
+                    isWrite: false,
+                    description: "List active and paused countdown timers in CmdBar.",
+                    inputSchema: schema(properties: [:])
+                ),
+                AIBuiltInToolSpec(
+                    feature: .timer,
+                    name: "start_timer",
+                    isWrite: true,
+                    description: "Start a new countdown timer in CmdBar.",
+                    inputSchema: schema(
+                        properties: [
+                            "duration": prop("string", "Duration string such as '5m', '1h 30m', '90s', or '1:30'."),
+                            "label": prop("string", "Optional label for the timer."),
+                        ],
+                        required: ["duration"]
+                    )
+                ),
+                AIBuiltInToolSpec(
+                    feature: .timer,
+                    name: "toggle_pause_timer",
+                    isWrite: true,
+                    description: "Pause or resume an active CmdBar timer by its id from list_timers.",
+                    inputSchema: schema(
+                        properties: [
+                            "id": prop("string", "Timer UUID from list_timers."),
+                        ],
+                        required: ["id"]
+                    )
+                ),
+                AIBuiltInToolSpec(
+                    feature: .timer,
+                    name: "cancel_timer",
+                    isWrite: true,
+                    description: "Cancel an active CmdBar timer by its id from list_timers.",
+                    inputSchema: schema(
+                        properties: [
+                            "id": prop("string", "Timer UUID from list_timers."),
+                        ],
+                        required: ["id"]
+                    )
+                ),
+            ]
+
+        case .safari:
+            return [
+                AIBuiltInToolSpec(
+                    feature: .safari,
+                    name: "list_open_tabs",
+                    isWrite: false,
+                    description: "List all currently open tabs in Safari (title and URL).",
+                    inputSchema: schema(properties: [:])
+                ),
+                AIBuiltInToolSpec(
+                    feature: .safari,
+                    name: "search_bookmarks",
+                    isWrite: false,
+                    description: "Search or list Safari bookmarks.",
+                    inputSchema: schema(
+                        properties: [
+                            "query": prop("string", "Optional search query matched against title, URL, or folder."),
+                            "limit": prop("integer", "Maximum number of bookmarks to return (default 30, max 100)."),
+                        ]
+                    )
+                ),
+                AIBuiltInToolSpec(
+                    feature: .safari,
+                    name: "search_reading_list",
+                    isWrite: false,
+                    description: "Search or list Safari Reading List items.",
+                    inputSchema: schema(
+                        properties: [
+                            "query": prop("string", "Optional search query matched against title, URL, or preview text."),
+                            "limit": prop("integer", "Maximum number of items to return (default 30, max 100)."),
+                        ]
+                    )
+                ),
+            ]
+
+        case .clipboard:
+            return [
+                AIBuiltInToolSpec(
+                    feature: .clipboard,
+                    name: "list_clipboard_history",
+                    isWrite: false,
+                    description: "List or search recent clipboard history entries stored by CmdBar.",
+                    inputSchema: schema(
+                        properties: [
+                            "query": prop("string", "Optional case-insensitive filter matched against text, file paths, or source app."),
+                            "limit": prop("integer", "Maximum number of entries to return (default 10, max 25)."),
+                        ]
+                    )
+                ),
+            ]
+
+        case .files:
+            return [
+                AIBuiltInToolSpec(
+                    feature: .files,
+                    name: "search_files",
+                    isWrite: false,
+                    description: "Fuzzy-search indexed file and folder paths on this Mac (returns paths and metadata only, not file contents).",
+                    inputSchema: schema(
+                        properties: [
+                            "query": prop("string", "Fuzzy search query for file or folder paths."),
+                            "limit": prop("integer", "Maximum number of results to return (default 20, max 50)."),
+                        ],
+                        required: ["query"]
+                    )
+                ),
+            ]
+
+        case .scripts:
+            return scriptSpecs(sources: [])
+
+        case .stocks:
+            return [
+                AIBuiltInToolSpec(
+                    feature: .stocks,
+                    name: "get_watchlist_quotes",
+                    isWrite: false,
+                    description: "Get current stock quotes for the user's configured CmdBar watchlist.",
+                    inputSchema: schema(
+                        properties: [
+                            "refresh": prop("boolean", "Set to true to force fetching fresh quotes instead of using recent cached values."),
+                        ]
+                    )
+                ),
+                AIBuiltInToolSpec(
+                    feature: .stocks,
+                    name: "search_stocks",
+                    isWrite: false,
+                    description: "Search stock ticker symbols and company names.",
+                    inputSchema: schema(
+                        properties: [
+                            "query": prop("string", "Company name or ticker symbol to search for."),
+                            "limit": prop("integer", "Maximum number of matches to return (default 10, max 20)."),
+                        ],
+                        required: ["query"]
+                    )
+                ),
+            ]
+        }
+    }
+
+    nonisolated static func scriptSpecs(sources: [ScriptSource]) -> [AIBuiltInToolSpec] {
+        var runDescription = "Run a custom CmdBar script source (read-only) and return its JSON items (title, subtitle, badge, preview, URL, active selected_filter, filter_mode, and available filters). Scripts with filter_mode='script' fetch different server-side result sets per filter (e.g. Created, Assigned, Review Requested), so when the user asks for a different view or slice in a follow-up question, re-run run_script with the matching filter id instead of assuming the previous output contains all items."
+        if !sources.isEmpty {
+            let summary = sources.prefix(20).map { source -> String in
+                var details: [String] = ["id: \(source.id)"]
+                if !source.subtitle.isEmpty {
+                    details.append(source.subtitle)
+                }
+                if let ai = source.aiInstructions, !ai.isEmpty {
+                    details.append("instructions: \(ai)")
+                }
+                return "\(source.title) (\(details.joined(separator: " — ")))"
+            }.joined(separator: "; ")
+            runDescription += " Available scripts: \(summary)."
+        }
+
+        return [
+            AIBuiltInToolSpec(
+                feature: .scripts,
+                name: "list_scripts",
+                isWrite: false,
+                description: "List custom CmdBar script sources configured by the user (returns id, title, subtitle, and keywords).",
+                inputSchema: schema(properties: [:])
+            ),
+            AIBuiltInToolSpec(
+                feature: .scripts,
+                name: "run_script",
+                isWrite: false,
+                description: runDescription,
+                inputSchema: schema(
+                    properties: [
+                        "script": prop("string", "Script id or title (e.g. 'pull-requests' or 'Pull Requests')."),
+                        "filter": prop("string", "Optional filter id or title from the script's filters list (use exact filter id when known, e.g. 'Created')."),
+                        "query": prop("string", "Optional case-insensitive filter matched against returned items."),
+                        "refresh": prop("boolean", "Set to true to pass CMDBAR_REFRESH=1 to bypass any script-side cache."),
+                        "limit": prop("integer", "Maximum number of items to return (default 30, max 100)."),
+                    ],
+                    required: ["script"]
+                )
+            ),
+        ]
+    }
+
+    private nonisolated static func schema(
+        properties: [String: JSONValue],
+        required: [String] = []
+    ) -> [String: JSONValue] {
+        var dict: [String: JSONValue] = [
+            "type": .string("object"),
+            "properties": .object(properties),
+        ]
+        if !required.isEmpty {
+            dict["required"] = .array(required.map { .string($0) })
+        }
+        return dict
+    }
+
+    private nonisolated static func prop(_ type: String, _ description: String) -> JSONValue {
+        .object([
+            "type": .string(type),
+            "description": .string(description),
+        ])
+    }
+
+    private nonisolated static func enumProp(_ values: [String], _ description: String) -> JSONValue {
+        .object([
+            "type": .string("string"),
+            "enum": .array(values.map { .string($0) }),
+            "description": .string(description),
+        ])
+    }
+}

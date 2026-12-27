@@ -2651,8 +2651,18 @@ private extension LauncherView {
                                         .frame(width: 12, height: 12)
                                 }
 
+                                if !toolUse.serverName.isEmpty {
+                                    Text(toolUse.serverName)
+                                        .font(.system(size: 11.5, weight: .medium))
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                    Text("·")
+                                        .font(.system(size: 11.5))
+                                        .foregroundStyle(.tertiary)
+                                }
+
                                 Text(toolUse.toolName)
-                                    .font(.system(size: 11.5, weight: .medium))
+                                    .font(.system(size: 11.5, weight: toolUse.serverName.isEmpty ? .medium : .regular))
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
 

@@ -5466,4 +5466,345 @@ struct CmdBarTests {
         #expect(english?.hasPrefix("en") == true)
         #expect(german?.hasPrefix("de") == true)
     }
+
+    // MARK: - Built-in AI Chat Tools Tests
+
+    @Test @MainActor func aiBuiltInToolSettingsDefaultOffAndRoundTripSnapshot() throws {
+        let srcSuite = "cmdbar.tests.builtin-tools.src.\(UUID().uuidString)"
+        let dstSuite = "cmdbar.tests.builtin-tools.dst.\(UUID().uuidString)"
+        let srcDefaults = try #require(UserDefaults(suiteName: srcSuite))
+        let dstDefaults = try #require(UserDefaults(suiteName: dstSuite))
+        defer {
+            srcDefaults.removePersistentDomain(forName: srcSuite)
+            dstDefaults.removePersistentDomain(forName: dstSuite)
+        }
+
+        let src = SettingsStore(defaults: srcDefaults)
+        #expect(src.aiEnabledBuiltInTools.isEmpty)
+        #expect(src.aiAllowBuiltInToolWrites == false)
+
+        src.setBuiltInAITool(.calendar, enabled: true)
+        src.setBuiltInAITool(.timer, enabled: true)
+        src.aiAllowBuiltInToolWrites = true
+
+        let exported = try src.exportSettingsData()
+        let dst = SettingsStore(defaults: dstDefaults)
+        try dst.importSettingsData(exported)
+
+        #expect(dst.isBuiltInAIToolEnabled(.calendar))
+        #expect(dst.isBuiltInAIToolEnabled(.timer))
+        #expect(!dst.isBuiltInAIToolEnabled(.notes))
+        #expect(dst.aiAllowBuiltInToolWrites == true)
+
+        // Unknown feature IDs in imported snapshots are ignored safely
+        var snapshot = src.makeSnapshot()
+        snapshot.aiEnabledBuiltInTools = ["calendar", "nonexistent_feature"]
+        dst.applySnapshot(snapshot)
+        #expect(dst.aiEnabledBuiltInTools == ["calendar"])
+    }
+
+    @Test @MainActor func aiBuiltInToolRegistryGatesByFeatureRootCommandAndWrites() throws {
+        let suite = "cmdbar.tests.builtin-tools.gating.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let settings = SettingsStore(defaults: defaults)
+        let registry = AIBuiltInToolRegistry(
+            settings: settings,
+            calendarManager: CalendarManager(),
+            remindersManager: RemindersManager(),
+            notesManager: NotesManager(),
+            timerManager: TimerManager(enableNotifications: false),
+            clipboardStore: ClipboardStore(databasePath: ":memory:"),
+            files: Files(searchPaths: [], exclusions: [], scanOnInit: false),
+            stocksService: StocksService(cacheURL: nil)
+        )
+
+        // All off by default
+        #expect(registry.activeSpecs().isEmpty)
+
+        // Enable Calendar & Timer without write permission -> read-only tools only
+        settings.setBuiltInAITool(.calendar, enabled: true)
+        settings.setBuiltInAITool(.timer, enabled: true)
+        let readOnlyNames = Set(registry.activeSpecs().map(\.name))
+        #expect(readOnlyNames == ["list_events", "list_calendars", "list_timers"])
+
+        // Enable writes -> write tools appear
+        settings.aiAllowBuiltInToolWrites = true
+        let readWriteNames = Set(registry.activeSpecs().map(\.name))
+        #expect(readWriteNames.contains("create_event"))
+        #expect(readWriteNames.contains("start_timer"))
+        #expect(readWriteNames.contains("toggle_pause_timer"))
+        #expect(readWriteNames.contains("cancel_timer"))
+
+        // Disabling Calendar root command hides Calendar tools even though built-in toggle is on
+        settings.setCommandEnabled(.calendar, false)
+        let withoutCalendar = Set(registry.activeSpecs().map(\.feature))
+        #expect(withoutCalendar == [.timer])
+
+        // Disabling AI root command hides all built-in tools
+        settings.setCommandEnabled(.ai, false)
+        #expect(registry.activeSpecs().isEmpty)
+    }
+
+    @Test @MainActor func aiBuiltInToolPrepareAvoidsMCPWireNameCollisions() throws {
+        let suite = "cmdbar.tests.builtin-tools.collision.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let settings = SettingsStore(defaults: defaults)
+        settings.setBuiltInAITool(.timer, enabled: true)
+        let registry = AIBuiltInToolRegistry(
+            settings: settings,
+            calendarManager: CalendarManager(),
+            remindersManager: RemindersManager(),
+            notesManager: NotesManager(),
+            timerManager: TimerManager(enableNotifications: false),
+            clipboardStore: ClipboardStore(databasePath: ":memory:"),
+            files: Files(searchPaths: [], exclusions: [], scanOnInit: false),
+            stocksService: StocksService(cacheURL: nil)
+        )
+
+        let existing: Set<String> = ["cmdbar_timer__list_timers"]
+        let prepared = registry.prepareToolsForChat(existingWireNames: existing)
+        #expect(prepared.tools.count == 1)
+        #expect(prepared.tools[0].wireName == "cmdbar_timer__list_timers_2")
+        #expect(prepared.tools[0].serverName == "Timer")
+        #expect(prepared.dispatchMap["cmdbar_timer__list_timers_2"]?.name == "list_timers")
+    }
+
+    @Test func aiBuiltInToolDateParsingAndSystemPromptContext() throws {
+        let utc = try #require(TimeZone(secondsFromGMT: 0))
+
+        let startOnly = try #require(AIBuiltInToolHelpers.parseFlexibleDate("2026-04-21", defaultEndOfDay: false, timeZone: utc))
+        #expect(startOnly.hasTime == false)
+        #expect(AIBuiltInToolHelpers.formatISO(startOnly.date, timeZone: utc) == "2026-04-21T00:00:00Z")
+
+        let endOnly = try #require(AIBuiltInToolHelpers.parseFlexibleDate("2026-04-21", defaultEndOfDay: true, timeZone: utc))
+        #expect(endOnly.hasTime == false)
+        #expect(AIBuiltInToolHelpers.formatISO(endOnly.date, timeZone: utc) == "2026-04-22T00:00:00Z")
+
+        let localDateTime = try #require(AIBuiltInToolHelpers.parseFlexibleDate("2026-04-21T14:30", timeZone: utc))
+        #expect(localDateTime.hasTime == true)
+        #expect(AIBuiltInToolHelpers.formatISO(localDateTime.date, timeZone: utc) == "2026-04-21T14:30:00Z")
+
+        let zonedDateTime = try #require(AIBuiltInToolHelpers.parseFlexibleDate("2026-04-21T14:30:00Z", timeZone: utc))
+        #expect(zonedDateTime.hasTime == true)
+        #expect(AIBuiltInToolHelpers.formatISO(zonedDateTime.date, timeZone: utc) == "2026-04-21T14:30:00Z")
+
+        #expect(AIBuiltInToolHelpers.parseFlexibleDate("not-a-date", timeZone: utc) == nil)
+
+        // System prompt composition
+        #expect(AIBuiltInToolHelpers.composeSystemPrompt(base: "  ", includeRuntimeContext: false) == nil)
+        #expect(AIBuiltInToolHelpers.composeSystemPrompt(base: "Be concise.", includeRuntimeContext: false) == "Be concise.")
+
+        let withContext = try #require(
+            AIBuiltInToolHelpers.composeSystemPrompt(
+                base: "Be concise.",
+                includeRuntimeContext: true,
+                now: zonedDateTime.date,
+                timeZone: utc
+            )
+        )
+        #expect(withContext.hasPrefix("Be concise.\n\nCurrent local date and time:"))
+        #expect(withContext.contains("2026-04-21"))
+    }
+
+    @Test @MainActor func aiBuiltInToolTimerAndClipboardExecution() async throws {
+        let suite = "cmdbar.tests.builtin-tools.exec.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let settings = SettingsStore(defaults: defaults)
+        settings.setBuiltInAITool(.timer, enabled: true)
+        settings.setBuiltInAITool(.clipboard, enabled: true)
+
+        let timerManager = TimerManager(enableNotifications: false)
+        let clipboardStore = ClipboardStore(databasePath: ":memory:")
+        clipboardStore.addText("Quarterly roadmap notes", sourceApp: "Notes")
+        clipboardStore.addText("https://example.com/pr/42", sourceApp: "Safari")
+
+        let registry = AIBuiltInToolRegistry(
+            settings: settings,
+            calendarManager: CalendarManager(),
+            remindersManager: RemindersManager(),
+            notesManager: NotesManager(),
+            timerManager: timerManager,
+            clipboardStore: clipboardStore,
+            files: Files(searchPaths: [], exclusions: [], scanOnInit: false),
+            stocksService: StocksService(cacheURL: nil)
+        )
+
+        // Write tool is blocked when aiAllowBuiltInToolWrites == false
+        let startSpec = try #require(AIBuiltInToolRegistry.specs(for: .timer).first { $0.name == "start_timer" })
+        let blocked = await registry.execute(spec: startSpec, argumentsJSON: #"{"duration":"5m","label":"Tea"}"#)
+        #expect(blocked.isError == true)
+        #expect(timerManager.timers.isEmpty)
+
+        // Enable writes and run start -> list -> toggle_pause -> cancel
+        settings.aiAllowBuiltInToolWrites = true
+        let started = await registry.execute(spec: startSpec, argumentsJSON: #"{"duration":"5m","label":"Tea"}"#)
+        #expect(started.isError == false)
+        #expect(timerManager.timers.count == 1)
+        let timerID = try #require(timerManager.timers.first?.id.uuidString)
+
+        let listTimersSpec = try #require(AIBuiltInToolRegistry.specs(for: .timer).first { $0.name == "list_timers" })
+        let listed = await registry.execute(spec: listTimersSpec, argumentsJSON: "{}")
+        #expect(listed.isError == false)
+        #expect(listed.output.contains("Tea"))
+
+        let pauseSpec = try #require(AIBuiltInToolRegistry.specs(for: .timer).first { $0.name == "toggle_pause_timer" })
+        let paused = await registry.execute(spec: pauseSpec, argumentsJSON: #"{"id":"\#(timerID)"}"#)
+        #expect(paused.isError == false)
+        #expect(timerManager.timers.first?.isPaused == true)
+
+        let cancelSpec = try #require(AIBuiltInToolRegistry.specs(for: .timer).first { $0.name == "cancel_timer" })
+        let cancelled = await registry.execute(spec: cancelSpec, argumentsJSON: #"{"id":"\#(timerID)"}"#)
+        #expect(cancelled.isError == false)
+        #expect(timerManager.timers.isEmpty)
+
+        // Clipboard search filters properly
+        let clipSpec = try #require(AIBuiltInToolRegistry.specs(for: .clipboard).first { $0.name == "list_clipboard_history" })
+        let clipFiltered = await registry.execute(spec: clipSpec, argumentsJSON: #"{"query":"roadmap","limit":5}"#)
+        #expect(clipFiltered.isError == false)
+        #expect(clipFiltered.output.contains("Quarterly roadmap notes"))
+        #expect(!clipFiltered.output.contains("example.com"))
+    }
+
+    @Test @MainActor func aiBuiltInToolScriptsDiscoveryAndExecution() async throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cmdbar-builtin-scripts-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let scriptURL = tempDir.appendingPathComponent("inbox.sh")
+        let scriptContent = """
+        #!/bin/sh
+        # @cmdbar.title Inbox
+        # @cmdbar.subtitle Unread messages and notifications
+        # @cmdbar.keywords mail, messages, inbox
+        cat <<'EOF'
+        {
+          "filters": [
+            {"id": "all", "title": "All", "all": true},
+            {"id": "urgent", "title": "Urgent"}
+          ],
+          "items": [
+            {
+              "id": "1",
+              "title": "Deploy review",
+              "subtitle": "From Alice",
+              "badge": "Urgent",
+              "filters": ["urgent"],
+              "preview": "Please review PR #42 before 5pm.",
+              "action": {"type": "open", "target": "https://example.com/pr/42"}
+            },
+            {
+              "id": "2",
+              "title": "Weekly newsletter",
+              "subtitle": "Digest",
+              "filters": ["other"]
+            }
+          ]
+        }
+        EOF
+        """
+        try scriptContent.write(to: scriptURL, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
+
+        let suite = "cmdbar.tests.builtin-tools.scripts.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let settings = SettingsStore(defaults: defaults)
+        settings.setBuiltInAITool(.scripts, enabled: true)
+
+        let scripts = Scripts(directoryPath: tempDir.path, scanOnInit: true)
+        let registry = AIBuiltInToolRegistry(
+            settings: settings,
+            calendarManager: CalendarManager(),
+            remindersManager: RemindersManager(),
+            notesManager: NotesManager(),
+            timerManager: TimerManager(enableNotifications: false),
+            clipboardStore: ClipboardStore(databasePath: ":memory:"),
+            files: Files(searchPaths: [], exclusions: [], scanOnInit: false),
+            scripts: scripts,
+            stocksService: StocksService(cacheURL: nil)
+        )
+
+        let listSpec = try #require(AIBuiltInToolRegistry.specs(for: .scripts).first { $0.name == "list_scripts" })
+        let listed = await registry.execute(spec: listSpec, argumentsJSON: "{}")
+        #expect(listed.isError == false)
+        #expect(listed.output.contains("Inbox"))
+        #expect(listed.output.contains("inbox.sh"))
+
+        let runSpec = try #require(AIBuiltInToolRegistry.specs(for: .scripts).first { $0.name == "run_script" })
+        let ranAll = await registry.execute(spec: runSpec, argumentsJSON: #"{"script":"Inbox"}"#)
+        #expect(ranAll.isError == false)
+        #expect(ranAll.output.contains("Deploy review"))
+        #expect(ranAll.output.contains("Weekly newsletter"))
+        #expect(ranAll.output.contains("https://example.com/pr/42"))
+
+        // Filter and query narrow returned items
+        let ranFiltered = await registry.execute(spec: runSpec, argumentsJSON: #"{"script":"Inbox","filter":"urgent"}"#)
+        #expect(ranFiltered.isError == false)
+        #expect(ranFiltered.output.contains("Deploy review"))
+        #expect(!ranFiltered.output.contains("Weekly newsletter"))
+
+        // Missing script returns helpful error
+        let missing = await registry.execute(spec: runSpec, argumentsJSON: #"{"script":"does-not-exist"}"#)
+        #expect(missing.isError == true)
+        #expect(missing.output.contains("inbox.sh"))
+
+        // Active run_script tool description includes discovered script metadata
+        let activeRunSpec = try #require(registry.activeSpecs().first { $0.name == "run_script" })
+        #expect(activeRunSpec.description.contains("Inbox (id: inbox.sh — Unread messages and notifications)"))
+
+        // Server-side filter script: verifies selected_filter, filter_mode, secondaryAction URL, @cmdbar.ai, and case-mismatch retry
+        let prsURL = tempDir.appendingPathComponent("pull-requests")
+        let prsContent = """
+        #!/bin/sh
+        # @cmdbar.title Pull Requests
+        # @cmdbar.subtitle GitHub pull requests
+        # @cmdbar.ai Filters: Recent (default), Created (authored by user).
+        # @cmdbar.ai Pass filter to switch views.
+        SELECTED="${CMDBAR_FILTER:-Recent}"
+        if [ "$SELECTED" = "Created" ]; then
+          cat <<'EOF'
+        {"filterMode":"script","selectedFilter":"Created","filters":[{"id":"Recent","title":"Recent"},{"id":"Created","title":"Created"}],"items":[{"id":"pr-1","title":"My PR","subtitle":"repo · rico","action":{"type":"run","command":["echo"]},"secondaryAction":{"type":"open","target":"https://github.com/org/repo/pull/99"}}]}
+        EOF
+        else
+          cat <<'EOF'
+        {"filterMode":"script","selectedFilter":"Recent","filters":[{"id":"Recent","title":"Recent"},{"id":"Created","title":"Created"}],"items":[{"id":"pr-2","title":"Other PR","subtitle":"repo · alice"}]}
+        EOF
+        fi
+        """
+        try prsContent.write(to: prsURL, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: prsURL.path)
+        scripts.refresh()
+
+        let prsSource = try #require(scripts.sources.first { $0.id == "pull-requests" })
+        #expect(prsSource.aiInstructions == "Filters: Recent (default), Created (authored by user). Pass filter to switch views.")
+
+        let listedWithAI = await registry.execute(spec: listSpec, argumentsJSON: "{}")
+        #expect(listedWithAI.output.contains("Filters: Recent (default), Created (authored by user). Pass filter to switch views."))
+
+        let updatedRunSpec = try #require(registry.activeSpecs().first { $0.name == "run_script" })
+        #expect(updatedRunSpec.description.contains("instructions: Filters: Recent (default), Created (authored by user). Pass filter to switch views."))
+
+        let prsLowercase = await registry.execute(spec: runSpec, argumentsJSON: #"{"script":"Pull Requests","filter":"created"}"#)
+        #expect(prsLowercase.isError == false)
+        #expect(prsLowercase.output.contains(#""filter_mode":"script""#))
+        #expect(prsLowercase.output.contains(#""selected_filter":"Created""#))
+        #expect(prsLowercase.output.contains("My PR"))
+        #expect(prsLowercase.output.contains("https://github.com/org/repo/pull/99"))
+
+        // Tool summary formats natural argument pairs cleanly
+        #expect(AIChatToolUse.makeSummary(fromArgumentsJSON: #"{"script":"pull-requests"}"#) == "pull-requests")
+        #expect(AIChatToolUse.makeSummary(fromArgumentsJSON: #"{"script":"pull-requests","filter":"Created"}"#) == "pull-requests · Created")
+        #expect(AIChatToolUse.makeSummary(fromArgumentsJSON: #"{"script":"notes","filter":"daily","query":"standup"}"#) == "notes · daily · standup")
+        #expect(AIChatToolUse.makeSummary(fromArgumentsJSON: #"{"duration":"5m","label":"Tea"}"#) == "5m · Tea")
+        #expect(AIChatToolUse.makeSummary(fromArgumentsJSON: #"{"start_date":"2026-04-21T00:00:00","end_date":"2026-04-28T23:59:59"}"#) == "2026-04-21 → 2026-04-28")
+        #expect(AIChatToolUse.makeSummary(fromArgumentsJSON: #"{"title":"Standup","start_date":"2026-04-21T09:00:00"}"#) == "Standup")
+    }
 }

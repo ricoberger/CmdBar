@@ -237,6 +237,7 @@ nonisolated struct ScriptSource: Identifiable, Equatable, Sendable {
     let symbolName: String
     let keywords: [String]
     let showInMenuBar: Bool
+    let aiInstructions: String?
 
     init(
         id: String,
@@ -245,7 +246,8 @@ nonisolated struct ScriptSource: Identifiable, Equatable, Sendable {
         subtitle: String,
         symbolName: String,
         keywords: [String],
-        showInMenuBar: Bool = false
+        showInMenuBar: Bool = false,
+        aiInstructions: String? = nil
     ) {
         self.id = id
         self.url = url
@@ -254,6 +256,7 @@ nonisolated struct ScriptSource: Identifiable, Equatable, Sendable {
         self.symbolName = symbolName
         self.keywords = keywords
         self.showInMenuBar = showInMenuBar
+        self.aiInstructions = aiInstructions
     }
 
     var displayTitle: String {
@@ -469,6 +472,7 @@ final class Scripts {
         var icon: String?
         var keywords: [String] = []
         var showInMenuBar = false
+        var aiLines: [String] = []
 
         let lines = content.components(separatedBy: .newlines).prefix(40)
         for rawLine in lines {
@@ -509,6 +513,8 @@ final class Scripts {
                     .filter { !$0.isEmpty }
             case "menubar":
                 showInMenuBar = ["true", "yes", "1"].contains(value.lowercased())
+            case "ai":
+                aiLines.append(value)
             default:
                 break
             }
@@ -517,6 +523,7 @@ final class Scripts {
         let resolvedTitle = title ?? filename
         let resolvedSubtitle = subtitle ?? abbreviateHome(url.path)
         let resolvedIcon = icon ?? "terminal"
+        let resolvedAIInstructions = aiLines.isEmpty ? nil : aiLines.joined(separator: " ")
 
         return ScriptSource(
             id: filename,
@@ -525,7 +532,8 @@ final class Scripts {
             subtitle: resolvedSubtitle,
             symbolName: resolvedIcon,
             keywords: keywords,
-            showInMenuBar: showInMenuBar
+            showInMenuBar: showInMenuBar,
+            aiInstructions: resolvedAIInstructions
         )
     }
 
