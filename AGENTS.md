@@ -345,8 +345,14 @@ prettier --write AGENTS.md README.md "docs/**/*.md"
     context-aware footer bar (never include `⌘, Settings` in the footer). Prefer
     outlined SF Symbols across commands and Settings sidebar items
     (`.inset.filled` for window layouts), and keep search placeholders unified
-    (`"Search…"` for root, `"Search <scope>…"` for sub-views). When a sub-view
-    disables the search `TextField` (e.g. UUID), restore
+    (`"Search…"` for root, `"Search <scope>…"` for sub-views). Style inline
+    search-bar `Menu` pickers (model, calendar range, dictation language, etc.)
+    uniformly with a plain `Text` label
+    (`.font(.system(size: 12, weight: .medium))`, `.foregroundStyle(.primary)`),
+    `.menuStyle(.borderlessButton)`, and outer
+    `.padding(.horizontal, 8).padding(.vertical, 4).background(Color.primary.opacity(0.08), in: Capsule()).fixedSize()`
+    so macOS's native dropdown chevron renders inside the capsule. When a
+    sub-view disables the search `TextField` (e.g. UUID), restore
     `isSearchFocused = true` on re-enable via
     `.onChange(of: viewModel.isSearchInputDisabled)`.
   - **Search ranking & keywords**: In root search, specific subcommands (`+480`)
