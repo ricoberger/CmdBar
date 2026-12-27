@@ -385,6 +385,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 guard let self else { return }
                 if self.panel?.isVisible == true, self.viewModel.activeRootCommand == .dictation {
                     self.viewModel.finishDictation(copyOnly: false)
+                } else if self.panel?.isVisible == true, self.viewModel.isShowingAIChat {
+                    self.viewModel.toggleAIChatDictation()
                 } else {
                     self.showLauncher(rootCommand: .dictation)
                 }
@@ -715,8 +717,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
             // AI Chat view: top search bar is the 1–3 line prompt input.
             // Return sends, Shift+Return inserts newline, Cmd+Return copies last reply,
-            // Esc stops active stream or goes back.
+            // Cmd+D toggles inline dictation (when enabled), Esc stops dictation/stream or goes back.
             if self.viewModel.isShowingAIChat {
+                if self.viewModel.isAIChatDictating {
+                    switch Int(event.keyCode) {
+                    case kVK_Escape:
+                        self.viewModel.cancelAIChatDictation()
+                        return nil
+                    case kVK_Return, kVK_ANSI_KeypadEnter:
+                        if mods.isEmpty {
+                            self.viewModel.stopAIChatDictation(send: true)
+                        }
+                        return nil
+                    case kVK_ANSI_D where mods == .command:
+                        self.viewModel.stopAIChatDictation(send: false)
+                        return nil
+                    case kVK_ANSI_R where mods == .command:
+                        self.viewModel.restartDictation()
+                        return nil
+                    case kVK_Tab where mods.isEmpty || mods == .shift:
+                        self.viewModel.cycleDictationLanguage(by: mods == .shift ? -1 : 1)
+                        return nil
+                    case kVK_DownArrow where mods.intersection([.command, .option, .control, .shift]).isEmpty:
+                        self.viewModel.scrollAIView(by: 80)
+                        return nil
+                    case kVK_UpArrow where mods.intersection([.command, .option, .control, .shift]).isEmpty:
+                        self.viewModel.scrollAIView(by: -80)
+                        return nil
+                    case kVK_ANSI_N where mods == .control,
+                         kVK_ANSI_J where mods == .control:
+                        self.viewModel.scrollAIView(by: 80)
+                        return nil
+                    case kVK_ANSI_P where mods == .control,
+                         kVK_ANSI_K where mods == .control:
+                        self.viewModel.scrollAIView(by: -80)
+                        return nil
+                    case kVK_ANSI_Comma where mods == .command:
+                        self.hideLauncher()
+                        self.openSettings(section: .dictation)
+                        return nil
+                    default:
+                        return nil
+                    }
+                }
+
                 switch Int(event.keyCode) {
                 case kVK_Escape:
                     self.viewModel.navigateBack()
@@ -758,6 +802,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 case kVK_Tab where mods.isEmpty || mods == .shift:
                     self.viewModel.cycleAIChatModel(by: mods == .shift ? -1 : 1)
                     return nil
+                case kVK_ANSI_D where mods == .command:
+                    if self.viewModel.canUseAIChatDictation {
+                        self.viewModel.toggleAIChatDictation()
+                        return nil
+                    }
+                    return event
                 case kVK_ANSI_O where mods == .command:
                     self.viewModel.pickAIChatAttachments()
                     return nil

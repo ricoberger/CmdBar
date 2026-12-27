@@ -162,9 +162,15 @@ final class LauncherViewModel {
     private var lastStockSearchQuery: String = ""
 
     var dictationActiveLanguage: DictationLanguage = DictationLanguage(identifier: "en-US")
+    private(set) var isAIChatDictating: Bool = false
+    private var aiChatDictationBasePrompt: String = ""
     private var dictationTask: Task<Void, Never>?
     private var dictationLanguageRefreshTask: Task<Void, Never>?
     private var isFinishingDictation: Bool = false
+
+    var canUseAIChatDictation: Bool {
+        isShowingAIChat && settings.isCommandEnabled(.dictation) && !aiManager.isStreaming
+    }
 
     var translatorInputText: String = "" {
         didSet {
@@ -385,6 +391,7 @@ final class LauncherViewModel {
     var isSearchInputDisabled: Bool {
         activeRootCommand == .translator
             || activeRootCommand == .dictation
+            || isAIChatDictating
             || activeGeneratorSubcommand?.acceptsLength == false
             || activeTransformSubcommand != nil
             || uninstallingApp != nil
@@ -486,10 +493,22 @@ final class LauncherViewModel {
         }
 
         if isShowingAIChat {
+            if isAIChatDictating {
+                hints.append(FooterShortcutHint(key: "↩", label: "Send"))
+                hints.append(FooterShortcutHint(key: "⌘D", label: "Stop"))
+                if dictationQuickSwitchOptions.count > 1 {
+                    hints.append(FooterShortcutHint(key: "⇥", label: "Language"))
+                }
+                hints.append(FooterShortcutHint(key: "⎋", label: "Cancel"))
+                return hints
+            }
             if !aiManager.isStreaming {
                 hints.append(FooterShortcutHint(key: "↩", label: "Send"))
                 hints.append(FooterShortcutHint(key: "⇧↩", label: "Newline"))
                 hints.append(FooterShortcutHint(key: "⌘O", label: "Attach"))
+                if settings.isCommandEnabled(.dictation) {
+                    hints.append(FooterShortcutHint(key: "⌘D", label: "Dictate"))
+                }
                 if aiManager.lastAssistantReply != nil {
                     hints.append(FooterShortcutHint(key: "⌘↩", label: "Copy"))
                 }
@@ -776,6 +795,9 @@ final class LauncherViewModel {
             return scriptForm?.title ?? "New \(activeScriptSource?.title ?? "Item")"
         }
         if isShowingAIChat {
+            if isAIChatDictating {
+                return "Speak into your microphone…"
+            }
             return aiManager.stagedAttachments.isEmpty
                 ? "Ask anything…"
                 : "Ask about attached files…"
@@ -1918,6 +1940,11 @@ final class LauncherViewModel {
         emptyStateMessage = nil
         emptyStateActionTitle = nil
         emptyStateAction = nil
+
+        if isAIChatDictating {
+            cancelAIChatDictation()
+            return
+        }
 
         if isShowingStockDetail {
             stockDetailTask?.cancel()
@@ -5154,14 +5181,20 @@ final class LauncherViewModel {
     }
 
     func restartDictation() {
-        guard activeRootCommand == .dictation, !isFinishingDictation else { return }
+        guard (activeRootCommand == .dictation || isAIChatDictating), !isFinishingDictation else { return }
+        if isAIChatDictating {
+            query = aiChatDictationBasePrompt
+        }
         startDictationSession()
     }
 
     func selectDictationLanguage(_ language: DictationLanguage) {
         guard !DictationLanguage.isSameLanguage(dictationActiveLanguage, language) else { return }
         dictationActiveLanguage = language
-        if activeRootCommand == .dictation, !isFinishingDictation {
+        if (activeRootCommand == .dictation || isAIChatDictating), !isFinishingDictation {
+            if isAIChatDictating {
+                query = aiChatDictationBasePrompt
+            }
             startDictationSession()
         }
     }
@@ -5206,12 +5239,88 @@ final class LauncherViewModel {
         }
     }
 
+    // MARK: - AI Chat Inline Dictation
+
+    nonisolated static func mergeDictatedPrompt(base: String, transcript: String) -> String {
+        let trimmedTranscript = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedTranscript.isEmpty else { return base }
+        guard !base.isEmpty else { return trimmedTranscript }
+        if base.last?.isWhitespace == true || base.last?.isNewline == true {
+            return base + trimmedTranscript
+        }
+        return base + " " + trimmedTranscript
+    }
+
+    func toggleAIChatDictation() {
+        if isAIChatDictating {
+            stopAIChatDictation(send: false)
+        } else {
+            startAIChatDictation()
+        }
+    }
+
+    func startAIChatDictation() {
+        guard canUseAIChatDictation, !isAIChatDictating, !isFinishingDictation else { return }
+        isFinishingDictation = false
+        isAIChatDictating = true
+        aiChatDictationBasePrompt = query
+        dictationActiveLanguage = DictationLanguage(identifier: settings.dictationDefaultLanguage)
+        dictationManager.onMaxDurationReached = { [weak self] in
+            self?.stopAIChatDictation(send: false)
+        }
+        dictationLanguageRefreshTask?.cancel()
+        dictationLanguageRefreshTask = Task { [weak self] in
+            await self?.dictationManager.refreshLanguages()
+        }
+        startDictationSession()
+    }
+
+    func syncAIChatDictationTranscript() {
+        guard isAIChatDictating, !isFinishingDictation else { return }
+        query = Self.mergeDictatedPrompt(
+            base: aiChatDictationBasePrompt,
+            transcript: dictationManager.combinedTranscript
+        )
+    }
+
+    func stopAIChatDictation(send: Bool) {
+        guard isAIChatDictating, !isFinishingDictation else { return }
+        isFinishingDictation = true
+        let basePrompt = aiChatDictationBasePrompt
+
+        dictationTask?.cancel()
+        dictationTask = Task { [weak self] in
+            guard let self else { return }
+            let transcript = await self.dictationManager.stopAndFinalize()
+            self.isFinishingDictation = false
+            guard self.isAIChatDictating else { return }
+
+            self.isAIChatDictating = false
+            self.aiChatDictationBasePrompt = ""
+            self.dictationManager.onMaxDurationReached = nil
+            self.query = Self.mergeDictatedPrompt(base: basePrompt, transcript: transcript)
+
+            if send {
+                self.sendAIChatMessage()
+            }
+        }
+    }
+
+    func cancelAIChatDictation() {
+        guard isAIChatDictating else { return }
+        let restoredPrompt = aiChatDictationBasePrompt
+        clearDictationState()
+        query = restoredPrompt
+    }
+
     func cancelDictation() {
         clearDictationState()
     }
 
     private func clearDictationState() {
         isFinishingDictation = false
+        isAIChatDictating = false
+        aiChatDictationBasePrompt = ""
         dictationTask?.cancel()
         dictationTask = nil
         dictationManager.onMaxDurationReached = nil
