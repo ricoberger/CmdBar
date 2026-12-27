@@ -281,6 +281,14 @@ final class AISpeechService: NSObject, AVSpeechSynthesizerDelegate {
 
     // MARK: - Voice Discovery & Resolution
 
+    nonisolated struct VoiceCandidate: Sendable, Equatable {
+        let identifier: String
+        let name: String
+        let language: String
+        let qualityRank: Int
+        let isNovelty: Bool
+    }
+
     nonisolated static func qualityRank(for quality: AVSpeechSynthesisVoiceQuality) -> Int {
         switch quality {
         case .premium: return 3
@@ -289,9 +297,39 @@ final class AISpeechService: NSObject, AVSpeechSynthesizerDelegate {
         }
     }
 
+    nonisolated static func isLegacyVoiceIdentifier(_ identifier: String) -> Bool {
+        let lowered = identifier.lowercased()
+        return lowered.hasPrefix("com.apple.eloquence.")
+            || lowered.hasPrefix("com.apple.speech.synthesis.voice.")
+    }
+
+    nonisolated static func isSuperCompactVoiceIdentifier(_ identifier: String) -> Bool {
+        identifier.lowercased().hasPrefix("com.apple.voice.super-compact.")
+    }
+
     nonisolated static func availableVoices() -> [AISpeechVoiceOption] {
-        AVSpeechSynthesisVoice.speechVoices()
-            .filter { !$0.name.isEmpty }
+        var deduplicated: [String: AVSpeechSynthesisVoice] = [:]
+        for voice in AVSpeechSynthesisVoice.speechVoices() {
+            guard !voice.name.isEmpty,
+                  !voice.voiceTraits.contains(.isNoveltyVoice),
+                  !isLegacyVoiceIdentifier(voice.identifier)
+            else {
+                continue
+            }
+
+            let rank = qualityRank(for: voice.quality)
+            let dedupKey = "\(voice.name.lowercased())|\(voice.language.lowercased())|\(rank)"
+            if let existing = deduplicated[dedupKey] {
+                if isSuperCompactVoiceIdentifier(existing.identifier)
+                    && !isSuperCompactVoiceIdentifier(voice.identifier) {
+                    deduplicated[dedupKey] = voice
+                }
+            } else {
+                deduplicated[dedupKey] = voice
+            }
+        }
+
+        return deduplicated.values
             .map { voice in
                 AISpeechVoiceOption(
                     identifier: voice.identifier,
@@ -320,6 +358,69 @@ final class AISpeechService: NSObject, AVSpeechSynthesizerDelegate {
         return dominant.rawValue
     }
 
+    nonisolated static func bestVoiceCandidate(
+        from candidates: [VoiceCandidate],
+        targetLangCode: String,
+        currentRegion: String?,
+        systemDefaultIdentifier: String?
+    ) -> VoiceCandidate? {
+        let normalizedTarget = targetLangCode.replacingOccurrences(of: "_", with: "-").lowercased()
+        let baseLang = String(normalizedTarget.split(separator: "-").first ?? Substring(normalizedTarget))
+        let normalizedRegion = currentRegion?.lowercased()
+
+        let languageMatching = candidates.filter { candidate in
+            let voiceLang = candidate.language.replacingOccurrences(of: "_", with: "-").lowercased()
+            let voiceBase = String(voiceLang.split(separator: "-").first ?? Substring(voiceLang))
+            return voiceLang == normalizedTarget || voiceBase == baseLang
+        }
+
+        let nonNovelty = languageMatching.filter { !$0.isNovelty }
+        let pool = nonNovelty.isEmpty ? languageMatching : nonNovelty
+
+        return pool.max { lhs, rhs in
+            if lhs.qualityRank != rhs.qualityRank {
+                return lhs.qualityRank < rhs.qualityRank
+            }
+
+            let lhsModern = !isLegacyVoiceIdentifier(lhs.identifier)
+            let rhsModern = !isLegacyVoiceIdentifier(rhs.identifier)
+            if lhsModern != rhsModern {
+                return !lhsModern && rhsModern
+            }
+
+            let lhsMatchesRegion = normalizedRegion != nil
+                && lhs.language.lowercased().hasSuffix("-\(normalizedRegion!)")
+            let rhsMatchesRegion = normalizedRegion != nil
+                && rhs.language.lowercased().hasSuffix("-\(normalizedRegion!)")
+            if lhsMatchesRegion != rhsMatchesRegion {
+                return !lhsMatchesRegion && rhsMatchesRegion
+            }
+
+            if let systemDefaultIdentifier {
+                let lhsIsDefault = lhs.identifier == systemDefaultIdentifier
+                let rhsIsDefault = rhs.identifier == systemDefaultIdentifier
+                if lhsIsDefault != rhsIsDefault {
+                    return !lhsIsDefault && rhsIsDefault
+                }
+            }
+
+            // Prefer en-US over other regions when no system region match applies
+            let lhsIsUS = lhs.language.lowercased() == "en-us"
+            let rhsIsUS = rhs.language.lowercased() == "en-us"
+            if lhsIsUS != rhsIsUS {
+                return !lhsIsUS && rhsIsUS
+            }
+
+            let lhsNonSuperCompact = !isSuperCompactVoiceIdentifier(lhs.identifier)
+            let rhsNonSuperCompact = !isSuperCompactVoiceIdentifier(rhs.identifier)
+            if lhsNonSuperCompact != rhsNonSuperCompact {
+                return !lhsNonSuperCompact && rhsNonSuperCompact
+            }
+
+            return lhs.name > rhs.name
+        }
+    }
+
     nonisolated static func selectVoice(
         for text: String,
         preferredVoiceIdentifier: String
@@ -334,33 +435,24 @@ final class AISpeechService: NSObject, AVSpeechSynthesizerDelegate {
             ?? "en"
 
         let voices = AVSpeechSynthesisVoice.speechVoices()
-        let normalizedTarget = targetLangCode.replacingOccurrences(of: "_", with: "-").lowercased()
-        let baseLang = String(normalizedTarget.split(separator: "-").first ?? Substring(normalizedTarget))
-
-        let matching = voices.filter { voice in
-            let voiceLang = voice.language.replacingOccurrences(of: "_", with: "-").lowercased()
-            let voiceBase = String(voiceLang.split(separator: "-").first ?? Substring(voiceLang))
-            return voiceLang == normalizedTarget || voiceBase == baseLang
+        let candidates = voices.map { voice in
+            VoiceCandidate(
+                identifier: voice.identifier,
+                name: voice.name,
+                language: voice.language,
+                qualityRank: qualityRank(for: voice.quality),
+                isNovelty: voice.voiceTraits.contains(.isNoveltyVoice)
+            )
         }
+        let systemDefaultIdentifier = AVSpeechSynthesisVoice(language: targetLangCode)?.identifier
 
-        if let best = matching.max(by: { lhs, rhs in
-            let lhsRank = qualityRank(for: lhs.quality)
-            let rhsRank = qualityRank(for: rhs.quality)
-            if lhsRank != rhsRank { return lhsRank < rhsRank }
-
-            let currentRegion = Locale.current.region?.identifier.lowercased()
-            let lhsMatchesRegion = currentRegion != nil && lhs.language.lowercased().hasSuffix("-\(currentRegion!)")
-            let rhsMatchesRegion = currentRegion != nil && rhs.language.lowercased().hasSuffix("-\(currentRegion!)")
-            if lhsMatchesRegion != rhsMatchesRegion { return !lhsMatchesRegion && rhsMatchesRegion }
-
-            // Prefer en-US over other regions when no system region match applies
-            let lhsIsUS = lhs.language.lowercased() == "en-us"
-            let rhsIsUS = rhs.language.lowercased() == "en-us"
-            if lhsIsUS != rhsIsUS { return !lhsIsUS && rhsIsUS }
-
-            return lhs.name > rhs.name
-        }) {
-            return best
+        if let best = bestVoiceCandidate(
+            from: candidates,
+            targetLangCode: targetLangCode,
+            currentRegion: Locale.current.region?.identifier,
+            systemDefaultIdentifier: systemDefaultIdentifier
+        ), let resolved = voices.first(where: { $0.identifier == best.identifier }) {
+            return resolved
         }
 
         return AVSpeechSynthesisVoice(language: targetLangCode)
