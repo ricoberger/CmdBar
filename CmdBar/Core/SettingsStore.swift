@@ -286,6 +286,9 @@ nonisolated struct SettingsSnapshot: Codable, Equatable, Sendable {
     var stockWatchlist: [StockWatchlistItem]?
     var aiSearchFallback: Bool?
     var aiHistoryRetention: AIHistoryRetention?
+    var aiAutoSpeak: AIAutoSpeakMode?
+    var aiSpeechVoiceIdentifier: String?
+    var aiSpeechRate: AISpeechRate?
     var disabledRootCommands: [String]?
 }
 
@@ -338,6 +341,18 @@ final class SettingsStore {
             defaults.set(aiHistoryRetention.rawValue, forKey: Keys.aiHistoryRetention)
             onAIHistoryRetentionChanged?()
         }
+    }
+
+    var aiAutoSpeak: AIAutoSpeakMode {
+        didSet { defaults.set(aiAutoSpeak.rawValue, forKey: Keys.aiAutoSpeak) }
+    }
+
+    var aiSpeechVoiceIdentifier: String {
+        didSet { defaults.set(aiSpeechVoiceIdentifier, forKey: Keys.aiSpeechVoiceIdentifier) }
+    }
+
+    var aiSpeechRate: AISpeechRate {
+        didSet { defaults.set(aiSpeechRate.rawValue, forKey: Keys.aiSpeechRate) }
     }
 
     var onAIHistoryRetentionChanged: (() -> Void)?
@@ -765,6 +780,9 @@ final class SettingsStore {
         static let aiSystemPrompt = "cmdbar.aiSystemPrompt"
         static let aiSearchFallback = "cmdbar.aiSearchFallback"
         static let aiHistoryRetention = "cmdbar.aiHistoryRetention"
+        static let aiAutoSpeak = "cmdbar.aiAutoSpeak"
+        static let aiSpeechVoiceIdentifier = "cmdbar.aiSpeechVoiceIdentifier"
+        static let aiSpeechRate = "cmdbar.aiSpeechRate"
     }
 
     init(defaults: UserDefaults = .standard) {
@@ -789,6 +807,9 @@ final class SettingsStore {
         } else {
             self.aiHistoryRetention = .thirtyDays
         }
+        self.aiAutoSpeak = defaults.string(forKey: Keys.aiAutoSpeak).flatMap(AIAutoSpeakMode.init(rawValue:)) ?? .off
+        self.aiSpeechVoiceIdentifier = defaults.string(forKey: Keys.aiSpeechVoiceIdentifier) ?? ""
+        self.aiSpeechRate = defaults.string(forKey: Keys.aiSpeechRate).flatMap(AISpeechRate.init(rawValue:)) ?? .normal
         self.appsHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.appsHotkey)
         self.calendarHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.calendarHotkey)
         self.calendarRange = defaults.string(forKey: Keys.calendarRange).flatMap(CalendarRange.init(rawValue:)) ?? .next7Days
@@ -1146,6 +1167,9 @@ final class SettingsStore {
             stockWatchlist: stockWatchlist,
             aiSearchFallback: aiSearchFallback,
             aiHistoryRetention: aiHistoryRetention,
+            aiAutoSpeak: aiAutoSpeak,
+            aiSpeechVoiceIdentifier: aiSpeechVoiceIdentifier,
+            aiSpeechRate: aiSpeechRate,
             disabledRootCommands: disabledRootCommands.sorted()
         )
     }
@@ -1267,6 +1291,15 @@ final class SettingsStore {
         }
         if let v = snapshot.aiHistoryRetention {
             aiHistoryRetention = v
+        }
+        if let v = snapshot.aiAutoSpeak {
+            aiAutoSpeak = v
+        }
+        if let v = snapshot.aiSpeechVoiceIdentifier {
+            aiSpeechVoiceIdentifier = v
+        }
+        if let v = snapshot.aiSpeechRate {
+            aiSpeechRate = v
         }
     }
 

@@ -2617,6 +2617,11 @@ private extension LauncherView {
                     Text(message.isError ? "Error" : "Assistant")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(message.isError ? .red : .secondary)
+                    if viewModel.speakingAIMessageID == message.id {
+                        Image(systemName: "speaker.wave.2.fill")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(Color.accentColor)
+                    }
                     if viewModel.aiManager.isStreaming && message.id == viewModel.aiManager.messages.last?.id {
                         ProgressView()
                             .controlSize(.mini)

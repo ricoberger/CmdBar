@@ -11,6 +11,7 @@ struct AISettingsView: View {
     @State private var editingQuickAction: AIQuickActionEditorState?
     @State private var historyCount: Int = 0
     @State private var showClearHistoryConfirmation: Bool = false
+    @State private var availableVoices: [AISpeechVoiceOption] = []
 
     private var appleIntelligenceStatus: AppleIntelligenceStatus {
         AppleIntelligenceProvider.currentStatus()
@@ -190,6 +191,30 @@ struct AISettingsView: View {
                     .frame(minHeight: 70, maxHeight: 120)
             }
 
+            Section("Speech") {
+                Picker("Auto-Speak Replies", selection: $settings.aiAutoSpeak) {
+                    ForEach(AIAutoSpeakMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+
+                Picker("Voice", selection: $settings.aiSpeechVoiceIdentifier) {
+                    Text("Automatic (Match Language)").tag("")
+                    if !availableVoices.isEmpty {
+                        Divider()
+                        ForEach(availableVoices) { voice in
+                            Text(voice.displayName).tag(voice.identifier)
+                        }
+                    }
+                }
+
+                Picker("Speech Rate", selection: $settings.aiSpeechRate) {
+                    ForEach(AISpeechRate.allCases) { rate in
+                        Text(rate.title).tag(rate)
+                    }
+                }
+            }
+
             Section("History") {
                 Picker("Keep Conversations", selection: $settings.aiHistoryRetention) {
                     ForEach(AIHistoryRetention.allCases) { retention in
@@ -213,6 +238,9 @@ struct AISettingsView: View {
         .formStyle(.grouped)
         .onAppear {
             historyCount = aiManager.historyCount()
+            if availableVoices.isEmpty {
+                availableVoices = AISpeechService.availableVoices()
+            }
         }
         .confirmationDialog(
             "Clear all AI chat history?",

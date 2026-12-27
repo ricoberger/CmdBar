@@ -5395,4 +5395,75 @@ struct CmdBarTests {
         #expect(!vm.canUseAIChatDictation)
         #expect(!vm.footerHints.contains { $0.key == "⌘D" })
     }
+
+    @Test func aiSpeechTextCleanerStripsMarkdownAndOmitsCodeBlocks() {
+        let markdown = """
+        <!-- hidden comment -->
+        ## Summary
+
+        Here is **bold**, *italic*, ~~old~~, and `snake_case_name` with [Swift Docs](https://swift.org) and https://example.com.
+
+        - First bullet
+        - [x] Done item
+
+        ```swift
+        let secret = "do not read aloud"
+        print(secret)
+        ```
+
+        | Key | Value |
+        | --- | --- |
+        | Name | CmdBar |
+
+        > Final note
+        """
+
+        let cleaned = AISpeechTextCleaner.cleanForSpeech(markdown)
+        #expect(cleaned.contains("Summary"))
+        #expect(!cleaned.contains("##"))
+        #expect(!cleaned.contains("hidden comment"))
+        #expect(cleaned.contains("Here is bold, italic, old, and snake_case_name with Swift Docs"))
+        #expect(!cleaned.contains("https://"))
+        #expect(!cleaned.contains("do not read aloud"))
+        #expect(cleaned.contains("First bullet"))
+        #expect(cleaned.contains("Done item"))
+        #expect(cleaned.contains("Name, CmdBar"))
+        #expect(cleaned.contains("Final note"))
+        #expect(!cleaned.contains(">"))
+    }
+
+    @Test @MainActor func aiSpeechSettingsPersistAndRoundTripSnapshot() throws {
+        let srcSuite = "cmdbar.tests.aispeech.src.\(UUID().uuidString)"
+        let dstSuite = "cmdbar.tests.aispeech.dst.\(UUID().uuidString)"
+        let srcDefaults = try #require(UserDefaults(suiteName: srcSuite))
+        let dstDefaults = try #require(UserDefaults(suiteName: dstSuite))
+        defer {
+            srcDefaults.removePersistentDomain(forName: srcSuite)
+            dstDefaults.removePersistentDomain(forName: dstSuite)
+        }
+
+        let src = SettingsStore(defaults: srcDefaults)
+        #expect(src.aiAutoSpeak == .off)
+        #expect(src.aiSpeechVoiceIdentifier == "")
+        #expect(src.aiSpeechRate == .normal)
+
+        src.aiAutoSpeak = .afterDictation
+        src.aiSpeechVoiceIdentifier = "com.apple.voice.enhanced.en-US.Samantha"
+        src.aiSpeechRate = .fast
+
+        let data = try src.exportSettingsData()
+        let dst = SettingsStore(defaults: dstDefaults)
+        try dst.importSettingsData(data)
+
+        #expect(dst.aiAutoSpeak == .afterDictation)
+        #expect(dst.aiSpeechVoiceIdentifier == "com.apple.voice.enhanced.en-US.Samantha")
+        #expect(dst.aiSpeechRate == .fast)
+    }
+
+    @Test func aiSpeechDetectsLanguageCodes() {
+        let english = AISpeechService.detectedLanguageCode(for: "Swift is a modern programming language created by Apple.")
+        let german = AISpeechService.detectedLanguageCode(for: "Das ist ein vollständiger deutscher Satz für die Spracherkennung.")
+        #expect(english?.hasPrefix("en") == true)
+        #expect(german?.hasPrefix("de") == true)
+    }
 }

@@ -131,6 +131,8 @@ final class LauncherViewModel {
     let dictationManager: DictationManager
     let stocksService: StocksService
     let aiManager: AIManager
+    let aiSpeechService: AISpeechService
+    private var nextAIReplyFromDictation: Bool = false
 
     private(set) var activeAISubcommand: AISubcommand?
     private(set) var activeAIQuickAction: AIQuickAction?
@@ -325,7 +327,8 @@ final class LauncherViewModel {
         translatorManager: TranslatorManager = TranslatorManager(),
         dictationManager: DictationManager = DictationManager(),
         stocksService: StocksService = StocksService(),
-        aiManager: AIManager? = nil
+        aiManager: AIManager? = nil,
+        aiSpeechService: AISpeechService = AISpeechService()
     ) {
         self.settings = settings
         self.apps = apps
@@ -344,6 +347,10 @@ final class LauncherViewModel {
         self.dictationManager = dictationManager
         self.stocksService = stocksService
         self.aiManager = aiManager ?? AIManager(settings: settings)
+        self.aiSpeechService = aiSpeechService
+        self.aiManager.onAssistantReplyCompleted = { [weak self] messageID, content in
+            self?.handleCompletedAssistantReply(messageID: messageID, content: content)
+        }
         self.activeCalendarRange = settings.calendarRange
         self.activeRemindersFilter = settings.remindersFilter
         self.translatorTargetLanguage = TranslatorLanguage(identifier: settings.translatorDefaultTargetLanguage)
@@ -511,6 +518,10 @@ final class LauncherViewModel {
                 }
                 if aiManager.lastAssistantReply != nil {
                     hints.append(FooterShortcutHint(key: "⌘↩", label: "Copy"))
+                    hints.append(FooterShortcutHint(
+                        key: "⌘S",
+                        label: aiSpeechService.isSpeaking ? "Stop" : "Speak"
+                    ))
                 }
             }
             if aiManager.availableModelOptions().count > 1 {
@@ -1946,6 +1957,11 @@ final class LauncherViewModel {
             return
         }
 
+        if isShowingAIChat && aiSpeechService.isSpeaking {
+            stopAISpeech()
+            return
+        }
+
         if isShowingStockDetail {
             stockDetailTask?.cancel()
             stockDetailTask = nil
@@ -2222,6 +2238,8 @@ final class LauncherViewModel {
         clearTranslatorState()
         clearTransformState()
         clearDictationState()
+        stopAISpeech()
+        nextAIReplyFromDictation = false
         clearStocksState()
         aiManager.resetQuickActionState()
         activeAISubcommand = nil
@@ -5261,6 +5279,7 @@ final class LauncherViewModel {
 
     func startAIChatDictation() {
         guard canUseAIChatDictation, !isAIChatDictating, !isFinishingDictation else { return }
+        stopAISpeech()
         isFinishingDictation = false
         isAIChatDictating = true
         aiChatDictationBasePrompt = query
@@ -5301,7 +5320,7 @@ final class LauncherViewModel {
             self.query = Self.mergeDictatedPrompt(base: basePrompt, transcript: transcript)
 
             if send {
-                self.sendAIChatMessage()
+                self.sendAIChatMessage(fromDictation: true)
             }
         }
     }
@@ -5727,12 +5746,60 @@ final class LauncherViewModel {
         }
     }
 
-    func sendAIChatMessage() {
+    func sendAIChatMessage(fromDictation: Bool = false) {
         let prompt = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prompt.isEmpty || !aiManager.stagedAttachments.isEmpty else { return }
         guard !aiManager.hasUnsupportedStagedAttachmentsForSelectedModel else { return }
+        stopAISpeech()
+        nextAIReplyFromDictation = fromDictation
         query = ""
         aiManager.sendMessage(prompt)
+    }
+
+    var isAISpeaking: Bool {
+        aiSpeechService.isSpeaking
+    }
+
+    var speakingAIMessageID: UUID? {
+        aiSpeechService.speakingMessageID
+    }
+
+    func toggleAISpeech() {
+        guard isShowingAIChat, !aiManager.isStreaming, !isAIChatDictating else { return }
+        if aiSpeechService.isSpeaking {
+            stopAISpeech()
+            return
+        }
+        guard let message = aiManager.lastAssistantMessage else { return }
+        speakAIMessage(id: message.id, text: message.content)
+    }
+
+    func speakAIMessage(id: UUID, text: String) {
+        aiSpeechService.speak(
+            text,
+            messageID: id,
+            voiceIdentifier: settings.aiSpeechVoiceIdentifier,
+            rate: settings.aiSpeechRate
+        )
+    }
+
+    func stopAISpeech() {
+        aiSpeechService.stop()
+    }
+
+    private func handleCompletedAssistantReply(messageID: UUID, content: String) {
+        let wasDictated = nextAIReplyFromDictation
+        nextAIReplyFromDictation = false
+        guard isShowingAIChat, !isAIChatDictating else { return }
+        switch settings.aiAutoSpeak {
+        case .off:
+            return
+        case .afterDictation:
+            guard wasDictated else { return }
+            speakAIMessage(id: messageID, text: content)
+        case .always:
+            speakAIMessage(id: messageID, text: content)
+        }
     }
 
     func pickAIChatAttachments() {
