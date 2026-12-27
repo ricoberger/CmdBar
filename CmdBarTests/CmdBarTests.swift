@@ -5467,6 +5467,59 @@ struct CmdBarTests {
         #expect(german?.hasPrefix("de") == true)
     }
 
+    @Test func aiSpeechVoiceSelectionExcludesNoveltyAndLegacyVoices() {
+        let candidates: [AISpeechService.VoiceCandidate] = [
+            .init(identifier: "com.apple.speech.synthesis.voice.Albert", name: "Albert", language: "en-US", qualityRank: 1, isNovelty: true),
+            .init(identifier: "com.apple.eloquence.en-US.Eddy", name: "Eddy", language: "en-US", qualityRank: 1, isNovelty: false),
+            .init(identifier: "com.apple.speech.synthesis.voice.Fred", name: "Fred", language: "en-US", qualityRank: 1, isNovelty: false),
+            .init(identifier: "com.apple.voice.super-compact.en-US.Samantha", name: "Samantha", language: "en-US", qualityRank: 1, isNovelty: false),
+            .init(identifier: "com.apple.voice.compact.en-US.Samantha", name: "Samantha", language: "en-US", qualityRank: 1, isNovelty: false),
+            .init(identifier: "com.apple.voice.super-compact.en-GB.Daniel", name: "Daniel", language: "en-GB", qualityRank: 1, isNovelty: false),
+        ]
+
+        // Non-English region (DE) should pick compact Samantha (en-US) over Albert, Eddy, Fred, and super-compact Samantha
+        let bestDE = AISpeechService.bestVoiceCandidate(
+            from: candidates,
+            targetLangCode: "en",
+            currentRegion: "DE",
+            systemDefaultIdentifier: "com.apple.voice.compact.en-US.Samantha"
+        )
+        #expect(bestDE?.identifier == "com.apple.voice.compact.en-US.Samantha")
+
+        // UK region (GB) should prefer modern en-GB voice over en-US
+        let bestGB = AISpeechService.bestVoiceCandidate(
+            from: candidates,
+            targetLangCode: "en",
+            currentRegion: "GB",
+            systemDefaultIdentifier: "com.apple.voice.compact.en-US.Samantha"
+        )
+        #expect(bestGB?.identifier == "com.apple.voice.super-compact.en-GB.Daniel")
+
+        // Enhanced / Premium modern voice should win over default-quality compact voice
+        let withPremium = candidates + [
+            .init(identifier: "com.apple.voice.premium.en-US.Zoe", name: "Zoe", language: "en-US", qualityRank: 3, isNovelty: false),
+            .init(identifier: "com.apple.voice.enhanced.en-US.Samantha", name: "Samantha", language: "en-US", qualityRank: 2, isNovelty: false),
+        ]
+        let bestPremium = AISpeechService.bestVoiceCandidate(
+            from: withPremium,
+            targetLangCode: "en",
+            currentRegion: "DE",
+            systemDefaultIdentifier: "com.apple.voice.compact.en-US.Samantha"
+        )
+        #expect(bestPremium?.identifier == "com.apple.voice.premium.en-US.Zoe")
+    }
+
+    @Test func aiSpeechSelectVoiceReturnsNaturalEnglishVoice() {
+        let voice = AISpeechService.selectVoice(
+            for: "Hello! Here is a clear summary of the changes we made today.",
+            preferredVoiceIdentifier: ""
+        )
+        if let voice {
+            #expect(!voice.voiceTraits.contains(.isNoveltyVoice))
+            #expect(!AISpeechService.isLegacyVoiceIdentifier(voice.identifier))
+        }
+    }
+
     // MARK: - Built-in AI Chat Tools Tests
 
     @Test @MainActor func aiBuiltInToolSettingsDefaultOffAndRoundTripSnapshot() throws {
