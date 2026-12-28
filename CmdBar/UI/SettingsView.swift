@@ -1996,6 +1996,9 @@ struct SettingsView: View {
                 let raw = String(value.dropFirst("transform-".count))
                 return TransformSubcommand(rawValue: raw)?.title ?? value
             }
+            if value == "timestamp" {
+                return TimestampConverter.title
+            }
             return value
         case "safari":
             return SafariSubcommand(rawValue: value)?.title ?? value

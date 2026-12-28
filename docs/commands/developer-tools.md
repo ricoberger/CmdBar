@@ -28,6 +28,18 @@ Inside **Generate String**, **Generate PIN**, **Generate Hex** (`1–256`), and
 **Lorem Ipsum** (`1–650`), type a number in the search field to adjust the
 generated length or word count live.
 
+### Timestamp Converter
+
+- **Timestamp Converter** — Convert Unix timestamps (`s`, `ms`, `µs`, `ns`,
+  signed integers/decimals, or explicit unit suffixes), ISO 8601 dates, and RFC
+  2822 / HTTP dates into all common formats at once: **Local**, **ISO 8601
+  (UTC)**, **ISO 8601 (Local)**, **Unix Seconds**, **Unix Milliseconds**, **Unix
+  Microseconds**, **Unix Nanoseconds**, **RFC 2822**, and **Relative**. Opening
+  with an empty query (or `now`) shows the current time; press `⌘R` to refresh,
+  or `↩` / `⌘↩` to paste/copy any row. When **Auto-fill selected text** is
+  enabled, valid timestamps or dates selected in the frontmost app are
+  pre-filled automatically.
+
 ### Text Transforms
 
 Dual-pane text encoder, decoder, hasher, and JWT inspector powered by
@@ -48,14 +60,14 @@ Dual-pane text encoder, decoder, hasher, and JWT inspector powered by
 
 ## Shortcuts
 
-| Shortcut   | Action                                                            |
-| ---------- | ----------------------------------------------------------------- |
-| `↩`        | Copy and auto-paste generated or transformed output               |
-| `⌘↩`       | Copy output only                                                  |
-| `⇧↩`       | Insert newline in the input pane (text transforms)                |
-| `⇥` / `⇧⇥` | Switch UUID version (`v4` / `v7`) or **Encode** / **Decode** mode |
-| `⌘R`       | Regenerate a new value (generators)                               |
-| `⎋`        | Navigate back                                                     |
+| Shortcut   | Action                                                                         |
+| ---------- | ------------------------------------------------------------------------------ |
+| `↩`        | Copy and auto-paste generated or transformed output                            |
+| `⌘↩`       | Copy output only                                                               |
+| `⇧↩`       | Insert newline in the input pane (text transforms)                             |
+| `⇥` / `⇧⇥` | Switch UUID version (`v4` / `v7`) or **Encode** / **Decode** mode              |
+| `⌘R`       | Regenerate a new value (generators) or refresh `now` (**Timestamp Converter**) |
+| `⎋`        | Navigate back                                                                  |
 
 ## Settings (`Settings → Developer Tools`)
 

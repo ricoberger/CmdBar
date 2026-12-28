@@ -223,6 +223,10 @@ nonisolated struct EpochConverter {
     }
 
     /// Parses an explicit timestamp LHS such as `0`, `-86400`, `946684800`, `1700000000.5`, or `1700000000000 ms`.
+    static func parseExplicitTimestampDate(_ raw: String) -> Date? {
+        parseExplicitTimestamp(raw)?.0
+    }
+
     private static func parseExplicitTimestamp(_ raw: String) -> (Date, Double, EpochUnit)? {
         let chars = Array(raw)
         var i = 0
@@ -287,7 +291,7 @@ nonisolated struct EpochConverter {
     /// - `YYYY-MM-DD HH:mm` / `YYYY-MM-DD HH:mm:ss(.fff)`
     /// - `YYYY-MM-DDTHH:mm(:ss)(.fff)(Z|±HH:MM|±HHMM)`
     /// - Optional trailing `Z`, `UTC`, `GMT`, or `±HH:MM` / `±HHMM`
-    private static func parseISODate(_ raw: String, defaultTimeZone: TimeZone) -> Date? {
+    static func parseISODate(_ raw: String, defaultTimeZone: TimeZone) -> Date? {
         let pattern = #"^(\d{4})-(\d{2})-(\d{2})(?:[Tt ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?)?(?:\s*(Z|z|UTC|utc|GMT|gmt|[+-]\d{2}:?\d{2}))?$"#
         guard let regex = try? NSRegularExpression(pattern: pattern),
               let match = regex.firstMatch(in: raw, range: NSRange(raw.startIndex..., in: raw))
@@ -511,7 +515,7 @@ nonisolated struct EpochConverter {
         return formatter.string(from: date)
     }
 
-    private static func formatRelativeTime(from date: Date, relativeTo now: Date) -> String {
+    static func formatRelativeTime(from date: Date, relativeTo now: Date) -> String {
         let delta = date.timeIntervalSince(now)
         let absSeconds = abs(delta)
 

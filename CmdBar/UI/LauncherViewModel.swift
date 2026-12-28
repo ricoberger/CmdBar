@@ -50,6 +50,7 @@ final class LauncherViewModel {
     private(set) var windowSwitcherOnly: Bool = false
     private(set) var activeGeneratorSubcommand: GeneratorSubcommand?
     private(set) var activeTransformSubcommand: TransformSubcommand?
+    private(set) var isShowingTimestampConverter: Bool = false
     var activeTransformDirection: TransformDirection = .encode {
         didSet {
             guard activeTransformDirection != oldValue, activeTransformSubcommand != nil else { return }
@@ -90,6 +91,7 @@ final class LauncherViewModel {
     private(set) var isUninstalling: Bool = false
     private var enteredGeneratorSubcommandFromRootSearch: Bool = false
     private var enteredTransformSubcommandFromRootSearch: Bool = false
+    private var enteredTimestampConverterFromRootSearch: Bool = false
     private var enteredSystemAudioFromRootSearch: Bool = false
     private var enteredSystemVolumeFromRootSearch: Bool = false
     private var enteredSystemSettingsFromRootSearch: Bool = false
@@ -392,6 +394,7 @@ final class LauncherViewModel {
         activeRootCommand != nil
             || activeGeneratorSubcommand != nil
             || activeTransformSubcommand != nil
+            || isShowingTimestampConverter
             || activeSafariSubcommand != nil
             || activeSystemAudioDirection != nil
             || isSettingSystemVolume
@@ -469,6 +472,9 @@ final class LauncherViewModel {
         }
         if let sub = activeTransformSubcommand {
             return sub.title
+        }
+        if isShowingTimestampConverter {
+            return TimestampConverter.title
         }
         if let safariSub = activeSafariSubcommand {
             return safariSub.title
@@ -657,7 +663,7 @@ final class LauncherViewModel {
 
         if let selected = selectedResult {
             switch selected.kind {
-            case .rootCommand, .aiSubcommand, .generatorSubcommand, .transformSubcommand, .windowSwitcher, .safariSubcommand, .scriptSource, .quicklink:
+            case .rootCommand, .aiSubcommand, .generatorSubcommand, .transformSubcommand, .timestampConverterSubcommand, .windowSwitcher, .safariSubcommand, .scriptSource, .quicklink:
                 hints.append(FooterShortcutHint(key: "↩", label: "Select"))
             case .aiAskFallback:
                 hints.append(FooterShortcutHint(key: "↩", label: "Ask AI"))
@@ -739,6 +745,14 @@ final class LauncherViewModel {
                 if activeGeneratorSubcommand?.supportsRegenerate == true {
                     hints.append(FooterShortcutHint(key: "⌘R", label: "Regenerate"))
                 }
+            case .timestampValue:
+                if settings.autoPasteOnSelect {
+                    hints.append(FooterShortcutHint(key: "↩", label: "Paste"))
+                    hints.append(FooterShortcutHint(key: "⌘↩", label: "Copy"))
+                } else {
+                    hints.append(FooterShortcutHint(key: "↩", label: "Copy"))
+                }
+                hints.append(FooterShortcutHint(key: "⌘R", label: "Refresh"))
             case .clipboard:
                 if settings.autoPasteOnSelect {
                     hints.append(FooterShortcutHint(key: "↩", label: "Paste"))
@@ -856,6 +870,9 @@ final class LauncherViewModel {
         if let sub = activeTransformSubcommand {
             return sub.searchPlaceholder
         }
+        if isShowingTimestampConverter {
+            return TimestampConverter.searchPlaceholder
+        }
         if let safariSub = activeSafariSubcommand {
             return safariSub.searchPlaceholder
         }
@@ -920,6 +937,8 @@ final class LauncherViewModel {
         self.enteredAIChatFromHistory = false
         self.windowSwitcherOnly = (effectiveRoot == .windows) && windowSwitcherOnly
         self.activeGeneratorSubcommand = nil
+        self.isShowingTimestampConverter = false
+        self.enteredTimestampConverterFromRootSearch = false
         self.activeSafariSubcommand = (effectiveRoot == .safari) ? initialSafariSubcommand : nil
         self.activeSystemAudioDirection = (effectiveRoot == .system) ? initialSystemAudioDirection : nil
         self.activeScriptSource = nil
@@ -1050,6 +1069,8 @@ final class LauncherViewModel {
         activeRootCommand = command
         windowSwitcherOnly = false
         activeGeneratorSubcommand = nil
+        isShowingTimestampConverter = false
+        enteredTimestampConverterFromRootSearch = false
         activeSafariSubcommand = nil
         activeSystemAudioDirection = nil
         audioDevices = []
@@ -1154,6 +1175,33 @@ final class LauncherViewModel {
             rebuildResults()
         } else {
             query = ""
+            selectedIndex = 0
+        }
+    }
+
+    func enterTimestampConverter() {
+        enteredTimestampConverterFromRootSearch = (activeRootCommand == nil)
+        activeRootCommand = .developerTools
+        activeGeneratorSubcommand = nil
+        clearTransformState()
+        isShowingTimestampConverter = true
+        statusMessage = nil
+
+        var prefill = ""
+        if settings.developerToolsAutoFillSelectedText,
+           let selected = TranslatorManager.readSelectedText(from: previousApp)
+        {
+            let trimmed = selected.trimmingCharacters(in: .whitespacesAndNewlines)
+            if TimestampConverter.parse(trimmed) != nil {
+                prefill = trimmed
+            }
+        }
+
+        if query == prefill {
+            selectedIndex = 0
+            rebuildResults()
+        } else {
+            query = prefill
             selectedIndex = 0
         }
     }
@@ -2151,6 +2199,23 @@ final class LauncherViewModel {
             return
         }
 
+        if isShowingTimestampConverter {
+            isShowingTimestampConverter = false
+            emptyStateMessage = nil
+            if enteredTimestampConverterFromRootSearch {
+                activeRootCommand = nil
+                enteredTimestampConverterFromRootSearch = false
+            }
+            if query.isEmpty {
+                selectedIndex = 0
+                rebuildResults()
+            } else {
+                query = ""
+                selectedIndex = 0
+            }
+            return
+        }
+
         if activeTransformSubcommand != nil {
             let wasFromRoot = enteredTransformSubcommandFromRootSearch
             clearTransformState()
@@ -2269,6 +2334,8 @@ final class LauncherViewModel {
         enteredAISubviewFromRootSearch = false
         enteredAIChatFromHistory = false
         activeGeneratorSubcommand = nil
+        isShowingTimestampConverter = false
+        enteredTimestampConverterFromRootSearch = false
         activeSafariSubcommand = nil
         activeSystemAudioDirection = nil
         enteredSystemAudioFromRootSearch = false
@@ -2492,6 +2559,10 @@ final class LauncherViewModel {
             rebuildResults()
             return
         }
+        if isShowingTimestampConverter {
+            rebuildResults()
+            return
+        }
         guard activeGeneratorSubcommand?.supportsRegenerate == true else { return }
         rebuildResults()
     }
@@ -2636,6 +2707,9 @@ final class LauncherViewModel {
 
         case .transformSubcommand(let subcommand):
             enterTransformSubcommand(subcommand)
+
+        case .timestampConverterSubcommand:
+            enterTimestampConverter()
 
         case .windowSwitcher:
             enterWindowSwitcher()
@@ -2811,6 +2885,18 @@ final class LauncherViewModel {
         case .generatorValue(let preview):
             copyAndPasteGeneratedValue(preview, copyOnly: copyOnly)
 
+        case .timestampValue(let item):
+            clipboardMonitor.copyToPasteboard(item.value, trackInHistory: true)
+            clipboardStore.addText(
+                item.value,
+                sourceApp: "CmdBar",
+                retentionDays: settings.clipboardRetentionDays
+            )
+            let shouldPaste = !copyOnly && settings.autoPasteOnSelect
+            let target = previousApp
+            onDismiss?()
+            clipboardMonitor.pasteIntoPreviousApp(previousApp: target, autoPaste: shouldPaste)
+
         case .updateAvailable(let update):
             onDismiss?()
             NSWorkspace.shared.open(update.releaseURL)
@@ -2924,6 +3010,28 @@ final class LauncherViewModel {
         }
 
         activeGeneratorPreview = nil
+
+        if isShowingTimestampConverter {
+            let items = TimestampConverter.convert(trimmed)
+            results = items.enumerated().map { idx, item in
+                SearchResult(
+                    id: item.id,
+                    title: item.value,
+                    subtitle: item.label,
+                    category: .developerTools,
+                    symbolName: TimestampConverter.symbolName,
+                    appIcon: nil,
+                    kind: .timestampValue(item),
+                    score: 10_000 - idx
+                )
+            }
+            emptyStateMessage = items.isEmpty ? "Enter a Unix timestamp, ISO 8601, or RFC 2822 date" : nil
+            emptyStateActionTitle = nil
+            if selectedIndex >= results.count {
+                selectedIndex = max(0, results.count - 1)
+            }
+            return
+        }
 
         if activeRootCommand == .files {
             scheduleFilesSearch(query: trimmed)
@@ -3127,6 +3235,17 @@ final class LauncherViewModel {
                     symbolName: sub.symbolName,
                     appIcon: nil,
                     kind: .transformSubcommand(sub),
+                    score: score
+                )
+            } else if value == "timestamp" {
+                base = SearchResult(
+                    id: "dev-sub-timestamp",
+                    title: TimestampConverter.title,
+                    subtitle: TimestampConverter.subtitle,
+                    category: .developerTools,
+                    symbolName: TimestampConverter.symbolName,
+                    appIcon: nil,
+                    kind: .timestampConverterSubcommand,
                     score: score
                 )
             } else {
@@ -3426,6 +3545,25 @@ final class LauncherViewModel {
                         )
                     )
                 }
+            }
+
+            if let s = FuzzyMatcher.bestScore(
+                query: trimmed,
+                primary: TimestampConverter.title,
+                keywords: TimestampConverter.keywords
+            ) {
+                scored.append(
+                    SearchResult(
+                        id: "dev-sub-timestamp",
+                        title: TimestampConverter.title,
+                        subtitle: TimestampConverter.subtitle,
+                        category: .developerTools,
+                        symbolName: TimestampConverter.symbolName,
+                        appIcon: nil,
+                        kind: .timestampConverterSubcommand,
+                        score: s + 480
+                    )
+                )
             }
         }
 
@@ -4682,6 +4820,18 @@ final class LauncherViewModel {
                     score: 10_000
                 )
             })
+            all.append(
+                SearchResult(
+                    id: "dev-sub-timestamp",
+                    title: TimestampConverter.title,
+                    subtitle: TimestampConverter.subtitle,
+                    category: .developerTools,
+                    symbolName: TimestampConverter.symbolName,
+                    appIcon: nil,
+                    kind: .timestampConverterSubcommand,
+                    score: 10_000
+                )
+            )
             all.sort { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
             return all
         }
@@ -4718,6 +4868,24 @@ final class LauncherViewModel {
                     )
                 )
             }
+        }
+        if let s = FuzzyMatcher.bestScore(
+            query: trimmed,
+            primary: TimestampConverter.title,
+            keywords: TimestampConverter.keywords
+        ) {
+            scored.append(
+                SearchResult(
+                    id: "dev-sub-timestamp",
+                    title: TimestampConverter.title,
+                    subtitle: TimestampConverter.subtitle,
+                    category: .developerTools,
+                    symbolName: TimestampConverter.symbolName,
+                    appIcon: nil,
+                    kind: .timestampConverterSubcommand,
+                    score: s
+                )
+            )
         }
         scored.sort { lhs, rhs in
             if lhs.score != rhs.score { return lhs.score > rhs.score }
