@@ -112,10 +112,11 @@ struct CmdBarTests {
             return true
         })
 
-        // Entering Developer Tools shows all 13 subcommands alphabetically
+        // Entering Developer Tools shows all 14 subcommands alphabetically
         vm.enterRootCommand(.developerTools)
         #expect(vm.results.map(\.title) == [
             "Base64",
+            "Color Converter",
             "Cron Parser",
             "Generate Hex",
             "Generate PIN",
@@ -836,10 +837,11 @@ struct CmdBarTests {
         vm.query = "jwt"
         #expect(vm.results.first?.title == "JWT Decode")
 
-        // Entering Developer Tools shows all 13 subcommands alphabetically
+        // Entering Developer Tools shows all 14 subcommands alphabetically
         vm.enterRootCommand(.developerTools)
         #expect(vm.results.map(\.title) == [
             "Base64",
+            "Color Converter",
             "Cron Parser",
             "Generate Hex",
             "Generate PIN",
@@ -1176,6 +1178,97 @@ struct CmdBarTests {
         vm.navigateBack()
         #expect(vm.isShowingRegexTester == false)
         #expect(vm.regexTestText.isEmpty)
+        #expect(vm.activeRootCommand == .developerTools)
+    }
+
+    // MARK: - Color Converter
+
+    @Test func colorConverterParsesFormatsAndComputesWCAGContrast() {
+        // HEX (6-digit, 3-digit, 8-digit with alpha)
+        let blue = ColorConverter.convert("#3B82F6")
+        #expect(blue != nil)
+        #expect(blue?.items.map(\.label) == ["HEX", "RGB", "HSL", "HSB / HSV", "OKLCH", "CMYK", "SwiftUI", "Flutter"])
+        #expect(blue?.color.hexString == "#3B82F6")
+        #expect(blue?.color.rgbString == "rgb(59, 130, 246)")
+        #expect(blue?.color.hslString == "hsl(217, 91%, 60%)")
+        #expect(blue?.color.hsbString == "hsb(217, 76%, 96%)")
+        #expect(blue?.color.cmykString == "cmyk(76%, 47%, 0%, 4%)")
+        #expect(blue?.color.flutterString == "Color(0xFF3B82F6)")
+
+        let shortHex = ColorConverter.parse("#f0a")
+        #expect(shortHex?.hexString == "#FF00AA")
+
+        let alphaHex = ColorConverter.parse("#FF000080")
+        #expect(alphaHex?.hasAlpha == true)
+        #expect(alphaHex?.rgbString == "rgba(255, 0, 0, 0.5)")
+
+        // Functional CSS formats (RGB, HSL, HSB, OKLCH, CMYK) & named colors
+        #expect(ColorConverter.parse("rgb(59, 130, 246)")?.hexString == "#3B82F6")
+        #expect(ColorConverter.parse("hsl(217, 91%, 60%)")?.rByte == 60 || ColorConverter.parse("hsl(217, 91%, 60%)")?.rByte == 59)
+        #expect(ColorConverter.parse("hsb(0, 100%, 100%)")?.hexString == "#FF0000")
+        #expect(ColorConverter.parse("cmyk(0%, 100%, 100%, 0%)")?.hexString == "#FF0000")
+        #expect(ColorConverter.parse("oklch(0.623 0.214 259.8)")?.rByte ?? 0 > 40)
+
+        let purple = ColorConverter.convert("rebeccapurple")
+        #expect(purple?.color.hexString == "#663399")
+        #expect(purple?.cssName == "rebeccapurple")
+
+        // WCAG contrast: pure black on white is 21:1 (AAA)
+        let black = ColorConverter.parse("#000000")!
+        #expect(abs(black.contrastOnWhite - 21.0) < 0.01)
+        #expect(ParsedColor.wcagBadge(for: black.contrastOnWhite) == "AAA")
+        #expect(abs(black.contrastOnBlack - 1.0) < 0.01)
+        #expect(ParsedColor.wcagBadge(for: black.contrastOnBlack) == "Fail")
+
+        // Invalid input returns nil
+        #expect(ColorConverter.convert("not-a-color") == nil)
+    }
+
+    @Test @MainActor func colorConverterViewModelNavigationAndSearch() {
+        let suiteName = "cmdbar.test.color.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        settings.developerToolsAutoFillSelectedText = false
+        let clipboardStore = ClipboardStore(databasePath: ":memory:", retentionDays: 30)
+        let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
+        let vm = LauncherViewModel(
+            settings: settings,
+            apps: Apps(searchPaths: []),
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor
+        )
+
+        // Root search finds Color Converter
+        vm.query = "color"
+        #expect(vm.results.first?.title == "Color Converter")
+        #expect(RecentCommandID.identifier(for: .colorConverterSubcommand) == "developer-tools:color")
+
+        // Enter from Developer Tools
+        vm.enterRootCommand(.developerTools)
+        vm.enterColorConverter()
+        #expect(vm.isShowingColorConverter == true)
+        #expect(vm.breadcrumbTitle == "Color Converter")
+        #expect(vm.colorOutput == nil)
+        #expect(vm.results.isEmpty)
+
+        // Entering a color populates swatch + 8 rows + Pick Color footer hint
+        vm.query = "coral"
+        #expect(vm.colorOutput?.cssName == "coral")
+        #expect(vm.results.count == 8)
+        #expect(vm.results.first?.title == "#FF7F50")
+        #expect(vm.footerHints.contains(FooterShortcutHint(key: "⌘P", label: "Pick Color")))
+
+        // Invalid input clears swatch and shows empty state
+        vm.query = "invalid-color"
+        #expect(vm.colorOutput == nil)
+        #expect(vm.results.isEmpty)
+        #expect(vm.emptyStateMessage != nil)
+
+        // Back returns to Developer Tools
+        vm.navigateBack()
+        #expect(vm.isShowingColorConverter == false)
         #expect(vm.activeRootCommand == .developerTools)
     }
 

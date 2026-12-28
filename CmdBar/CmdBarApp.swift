@@ -1163,6 +1163,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 }
                 return event
 
+            case kVK_ANSI_P where mods == .command:
+                if self.viewModel.isShowingColorConverter {
+                    self.viewModel.pickScreenColor()
+                    return nil
+                }
+                return event
+
             case kVK_Tab where mods.isEmpty || mods == .shift:
                 if self.viewModel.activeGeneratorSubcommand == .uuid {
                     self.viewModel.cycleUUIDVersion(by: mods == .shift ? -1 : 1)

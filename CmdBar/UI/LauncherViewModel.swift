@@ -74,6 +74,8 @@ final class LauncherViewModel {
     }
     private(set) var regexResult: RegexTestResult = .empty
     private(set) var regexFocusToggleToken: Int = 0
+    private(set) var isShowingColorConverter: Bool = false
+    private(set) var colorOutput: ColorConversionOutput?
     var activeTransformDirection: TransformDirection = .encode {
         didSet {
             guard activeTransformDirection != oldValue, activeTransformSubcommand != nil else { return }
@@ -117,6 +119,7 @@ final class LauncherViewModel {
     private var enteredTimestampConverterFromRootSearch: Bool = false
     private var enteredCronParserFromRootSearch: Bool = false
     private var enteredRegexTesterFromRootSearch: Bool = false
+    private var enteredColorConverterFromRootSearch: Bool = false
     private var enteredSystemAudioFromRootSearch: Bool = false
     private var enteredSystemVolumeFromRootSearch: Bool = false
     private var enteredSystemSettingsFromRootSearch: Bool = false
@@ -422,6 +425,7 @@ final class LauncherViewModel {
             || isShowingTimestampConverter
             || isShowingCronParser
             || isShowingRegexTester
+            || isShowingColorConverter
             || activeSafariSubcommand != nil
             || activeSystemAudioDirection != nil
             || isSettingSystemVolume
@@ -508,6 +512,9 @@ final class LauncherViewModel {
         }
         if isShowingRegexTester {
             return RegexTester.title
+        }
+        if isShowingColorConverter {
+            return ColorConverter.title
         }
         if let safariSub = activeSafariSubcommand {
             return safariSub.title
@@ -730,7 +737,7 @@ final class LauncherViewModel {
 
         if let selected = selectedResult {
             switch selected.kind {
-            case .rootCommand, .aiSubcommand, .generatorSubcommand, .transformSubcommand, .timestampConverterSubcommand, .cronParserSubcommand, .regexTesterSubcommand, .windowSwitcher, .safariSubcommand, .scriptSource, .quicklink:
+            case .rootCommand, .aiSubcommand, .generatorSubcommand, .transformSubcommand, .timestampConverterSubcommand, .cronParserSubcommand, .regexTesterSubcommand, .colorConverterSubcommand, .windowSwitcher, .safariSubcommand, .scriptSource, .quicklink:
                 hints.append(FooterShortcutHint(key: "↩", label: "Select"))
             case .aiAskFallback:
                 hints.append(FooterShortcutHint(key: "↩", label: "Ask AI"))
@@ -820,6 +827,14 @@ final class LauncherViewModel {
                     hints.append(FooterShortcutHint(key: "↩", label: "Copy"))
                 }
                 hints.append(FooterShortcutHint(key: "⌘R", label: "Refresh"))
+            case .colorValue:
+                if settings.autoPasteOnSelect {
+                    hints.append(FooterShortcutHint(key: "↩", label: "Paste"))
+                    hints.append(FooterShortcutHint(key: "⌘↩", label: "Copy"))
+                } else {
+                    hints.append(FooterShortcutHint(key: "↩", label: "Copy"))
+                }
+                hints.append(FooterShortcutHint(key: "⌘P", label: "Pick Color"))
             case .clipboard:
                 if settings.autoPasteOnSelect {
                     hints.append(FooterShortcutHint(key: "↩", label: "Paste"))
@@ -946,6 +961,9 @@ final class LauncherViewModel {
         if isShowingRegexTester {
             return RegexTester.searchPlaceholder
         }
+        if isShowingColorConverter {
+            return ColorConverter.searchPlaceholder
+        }
         if let safariSub = activeSafariSubcommand {
             return safariSub.searchPlaceholder
         }
@@ -1020,6 +1038,9 @@ final class LauncherViewModel {
         self.regexTestText = ""
         self.regexFlags = RegexFlags()
         self.regexResult = .empty
+        self.isShowingColorConverter = false
+        self.enteredColorConverterFromRootSearch = false
+        self.colorOutput = nil
         self.activeSafariSubcommand = (effectiveRoot == .safari) ? initialSafariSubcommand : nil
         self.activeSystemAudioDirection = (effectiveRoot == .system) ? initialSystemAudioDirection : nil
         self.activeScriptSource = nil
@@ -1160,6 +1181,9 @@ final class LauncherViewModel {
         regexTestText = ""
         regexFlags = RegexFlags()
         regexResult = .empty
+        isShowingColorConverter = false
+        enteredColorConverterFromRootSearch = false
+        colorOutput = nil
         activeSafariSubcommand = nil
         activeSystemAudioDirection = nil
         audioDevices = []
@@ -1404,6 +1428,53 @@ final class LauncherViewModel {
 
     private func recomputeRegexResult() {
         regexResult = RegexTester.evaluate(pattern: query, text: regexTestText, flags: regexFlags)
+    }
+
+    func enterColorConverter() {
+        enteredColorConverterFromRootSearch = (activeRootCommand == nil)
+        activeRootCommand = .developerTools
+        activeGeneratorSubcommand = nil
+        clearTransformState()
+        isShowingTimestampConverter = false
+        isShowingCronParser = false
+        isShowingRegexTester = false
+        isShowingColorConverter = true
+        statusMessage = nil
+
+        var prefill = ""
+        if settings.developerToolsAutoFillSelectedText,
+           let selected = TranslatorManager.readSelectedText(from: previousApp)
+        {
+            let trimmed = selected.trimmingCharacters(in: .whitespacesAndNewlines)
+            if ColorConverter.parse(trimmed) != nil {
+                prefill = trimmed
+            }
+        }
+
+        if query == prefill {
+            selectedIndex = 0
+            rebuildResults()
+        } else {
+            query = prefill
+            selectedIndex = 0
+        }
+    }
+
+    func pickScreenColor() {
+        guard isShowingColorConverter else { return }
+        let sampler = NSColorSampler()
+        sampler.show { [weak self] selectedColor in
+            guard let self, let selectedColor,
+                  let srgb = selectedColor.usingColorSpace(.sRGB)
+            else { return }
+            let parsed = ParsedColor(
+                red: Double(srgb.redComponent),
+                green: Double(srgb.greenComponent),
+                blue: Double(srgb.blueComponent),
+                alpha: Double(srgb.alphaComponent)
+            )
+            self.query = parsed.hexString
+        }
     }
 
     func cycleTransformDirection(by delta: Int) {
@@ -2399,6 +2470,24 @@ final class LauncherViewModel {
             return
         }
 
+        if isShowingColorConverter {
+            isShowingColorConverter = false
+            colorOutput = nil
+            emptyStateMessage = nil
+            if enteredColorConverterFromRootSearch {
+                activeRootCommand = nil
+                enteredColorConverterFromRootSearch = false
+            }
+            if query.isEmpty {
+                selectedIndex = 0
+                rebuildResults()
+            } else {
+                query = ""
+                selectedIndex = 0
+            }
+            return
+        }
+
         if isShowingRegexTester {
             isShowingRegexTester = false
             regexTestText = ""
@@ -2580,6 +2669,9 @@ final class LauncherViewModel {
         regexTestText = ""
         regexFlags = RegexFlags()
         regexResult = .empty
+        isShowingColorConverter = false
+        enteredColorConverterFromRootSearch = false
+        colorOutput = nil
         activeSafariSubcommand = nil
         activeSystemAudioDirection = nil
         enteredSystemAudioFromRootSearch = false
@@ -2967,6 +3059,9 @@ final class LauncherViewModel {
         case .regexTesterSubcommand:
             enterRegexTester()
 
+        case .colorConverterSubcommand:
+            enterColorConverter()
+
         case .windowSwitcher:
             enterWindowSwitcher()
 
@@ -3153,6 +3248,18 @@ final class LauncherViewModel {
             onDismiss?()
             clipboardMonitor.pasteIntoPreviousApp(previousApp: target, autoPaste: shouldPaste)
 
+        case .colorValue(let item):
+            clipboardMonitor.copyToPasteboard(item.value, trackInHistory: true)
+            clipboardStore.addText(
+                item.value,
+                sourceApp: "CmdBar",
+                retentionDays: settings.clipboardRetentionDays
+            )
+            let shouldPaste = !copyOnly && settings.autoPasteOnSelect
+            let target = previousApp
+            onDismiss?()
+            clipboardMonitor.pasteIntoPreviousApp(previousApp: target, autoPaste: shouldPaste)
+
         case .updateAvailable(let update):
             onDismiss?()
             NSWorkspace.shared.open(update.releaseURL)
@@ -3267,6 +3374,38 @@ final class LauncherViewModel {
 
         activeGeneratorPreview = nil
 
+        if isShowingColorConverter {
+            if let output = ColorConverter.convert(trimmed) {
+                colorOutput = output
+                results = output.items.enumerated().map { idx, item in
+                    SearchResult(
+                        id: item.id,
+                        title: item.value,
+                        subtitle: item.label,
+                        category: .developerTools,
+                        symbolName: ColorConverter.symbolName,
+                        badge: "",
+                        appIcon: nil,
+                        kind: .colorValue(item),
+                        score: 10_000 - idx
+                    )
+                }
+                emptyStateMessage = nil
+                emptyStateActionTitle = nil
+            } else {
+                colorOutput = nil
+                results = []
+                emptyStateMessage = trimmed.isEmpty
+                    ? "Enter a color (e.g. #3B82F6, rgb(…), hsl(…), coral) or press ⌘P to pick"
+                    : "Unrecognized color format"
+                emptyStateActionTitle = nil
+            }
+            if selectedIndex >= results.count {
+                selectedIndex = max(0, results.count - 1)
+            }
+            return
+        }
+
         if isShowingRegexTester {
             recomputeRegexResult()
             results = []
@@ -3294,6 +3433,7 @@ final class LauncherViewModel {
                     subtitle: item.label,
                     category: .developerTools,
                     symbolName: TimestampConverter.symbolName,
+                    badge: "",
                     appIcon: nil,
                     kind: .timestampValue(item),
                     score: 10_000 - idx
@@ -3542,6 +3682,17 @@ final class LauncherViewModel {
                     symbolName: RegexTester.symbolName,
                     appIcon: nil,
                     kind: .regexTesterSubcommand,
+                    score: score
+                )
+            } else if value == "color" {
+                base = SearchResult(
+                    id: "dev-sub-color",
+                    title: ColorConverter.title,
+                    subtitle: ColorConverter.subtitle,
+                    category: .developerTools,
+                    symbolName: ColorConverter.symbolName,
+                    appIcon: nil,
+                    kind: .colorConverterSubcommand,
                     score: score
                 )
             } else {
@@ -3895,6 +4046,25 @@ final class LauncherViewModel {
                         symbolName: RegexTester.symbolName,
                         appIcon: nil,
                         kind: .regexTesterSubcommand,
+                        score: s + 480
+                    )
+                )
+            }
+
+            if let s = FuzzyMatcher.bestScore(
+                query: trimmed,
+                primary: ColorConverter.title,
+                keywords: ColorConverter.keywords
+            ) {
+                scored.append(
+                    SearchResult(
+                        id: "dev-sub-color",
+                        title: ColorConverter.title,
+                        subtitle: ColorConverter.subtitle,
+                        category: .developerTools,
+                        symbolName: ColorConverter.symbolName,
+                        appIcon: nil,
+                        kind: .colorConverterSubcommand,
                         score: s + 480
                     )
                 )
@@ -5190,6 +5360,18 @@ final class LauncherViewModel {
                     score: 10_000
                 )
             )
+            all.append(
+                SearchResult(
+                    id: "dev-sub-color",
+                    title: ColorConverter.title,
+                    subtitle: ColorConverter.subtitle,
+                    category: .developerTools,
+                    symbolName: ColorConverter.symbolName,
+                    appIcon: nil,
+                    kind: .colorConverterSubcommand,
+                    score: 10_000
+                )
+            )
             all.sort { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
             return all
         }
@@ -5277,6 +5459,24 @@ final class LauncherViewModel {
                     symbolName: RegexTester.symbolName,
                     appIcon: nil,
                     kind: .regexTesterSubcommand,
+                    score: s
+                )
+            )
+        }
+        if let s = FuzzyMatcher.bestScore(
+            query: trimmed,
+            primary: ColorConverter.title,
+            keywords: ColorConverter.keywords
+        ) {
+            scored.append(
+                SearchResult(
+                    id: "dev-sub-color",
+                    title: ColorConverter.title,
+                    subtitle: ColorConverter.subtitle,
+                    category: .developerTools,
+                    symbolName: ColorConverter.symbolName,
+                    appIcon: nil,
+                    kind: .colorConverterSubcommand,
                     score: s
                 )
             )
