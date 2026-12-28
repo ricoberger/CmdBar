@@ -76,7 +76,8 @@ Core features:
   cryptographically secure generators (`Generator.swift`, `SecRandomCopyBytes`
   with rejection sampling: **Generate String**, **Generate PIN**, **Generate
   UUID**, **Generate Hex**, **Lorem Ipsum**; live numeric length override for
-  String/PIN/Hex `1–256` and Lorem Ipsum `1–650`, UUID v4/v7 switching via `⇥` /
+  String/PIN/Hex `1–256` and Lorem Ipsum `1–650`, session-only **Options**
+  popover for String character sets/filters, and UUID v4/v7 switching via `⇥` /
   `⇧⇥` or search-bar menu) and dual-pane text transforms (`Transform.swift`,
   `Foundation` + `CryptoKit`: **Base64**, **URL Encode / Decode**, **MD5 Hash**,
   **SHA-256 Hash**, **JWT Decode**; Encode/Decode via `⇥` / `⇧⇥`, tolerant

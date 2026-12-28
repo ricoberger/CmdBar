@@ -82,6 +82,10 @@ nonisolated struct HotkeyCombo: Equatable, Hashable, Codable, Sendable {
 }
 
 nonisolated struct GeneratorOptions: Equatable, Codable, Sendable {
+    static let allSymbols = "!@#$%^&*()-_=+[]{}|;:,.<>?"
+    static let shellSafeSymbols = "@-_=+:,."
+    static let ambiguousCharacters: Set<Character> = ["0", "O", "o", "1", "l", "I", "|"]
+
     var stringLength: Int = 32
     var pinLength: Int = 6
     var hexLength: Int = 32
@@ -91,6 +95,7 @@ nonisolated struct GeneratorOptions: Equatable, Codable, Sendable {
     var includeDigits: Bool = true
     var includeSymbols: Bool = false
     var excludeAmbiguous: Bool = false
+    var excludeShellUnsafeSymbols: Bool = false
 
     init(
         stringLength: Int = 32,
@@ -101,7 +106,8 @@ nonisolated struct GeneratorOptions: Equatable, Codable, Sendable {
         includeUppercase: Bool = true,
         includeDigits: Bool = true,
         includeSymbols: Bool = false,
-        excludeAmbiguous: Bool = false
+        excludeAmbiguous: Bool = false,
+        excludeShellUnsafeSymbols: Bool = false
     ) {
         self.stringLength = stringLength
         self.pinLength = pinLength
@@ -112,6 +118,7 @@ nonisolated struct GeneratorOptions: Equatable, Codable, Sendable {
         self.includeDigits = includeDigits
         self.includeSymbols = includeSymbols
         self.excludeAmbiguous = excludeAmbiguous
+        self.excludeShellUnsafeSymbols = excludeShellUnsafeSymbols
     }
 
     init(from decoder: Decoder) throws {
@@ -125,6 +132,11 @@ nonisolated struct GeneratorOptions: Equatable, Codable, Sendable {
         self.includeDigits = try container.decodeIfPresent(Bool.self, forKey: .includeDigits) ?? true
         self.includeSymbols = try container.decodeIfPresent(Bool.self, forKey: .includeSymbols) ?? false
         self.excludeAmbiguous = try container.decodeIfPresent(Bool.self, forKey: .excludeAmbiguous) ?? false
+        self.excludeShellUnsafeSymbols = try container.decodeIfPresent(Bool.self, forKey: .excludeShellUnsafeSymbols) ?? false
+    }
+
+    var effectiveSymbols: String {
+        excludeShellUnsafeSymbols ? Self.shellSafeSymbols : Self.allSymbols
     }
 
     var effectiveCharacterSet: String {
@@ -132,15 +144,14 @@ nonisolated struct GeneratorOptions: Equatable, Codable, Sendable {
         if includeLowercase { chars += "abcdefghijklmnopqrstuvwxyz" }
         if includeUppercase { chars += "ABCDEFGHIJKLMNOPQRSTUVWXYZ" }
         if includeDigits { chars += "0123456789" }
-        if includeSymbols { chars += "!@#$%^&*()-_=+[]{}|;:,.<>?" }
+        if includeSymbols { chars += effectiveSymbols }
 
         if chars.isEmpty {
             chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
         }
 
         if excludeAmbiguous {
-            let ambiguous: Set<Character> = ["0", "O", "o", "1", "l", "I", "|"]
-            let filtered = String(chars.filter { !ambiguous.contains($0) })
+            let filtered = String(chars.filter { !Self.ambiguousCharacters.contains($0) })
             if !filtered.isEmpty {
                 chars = filtered
             }

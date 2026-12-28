@@ -18,6 +18,7 @@ struct LauncherView: View {
     @State private var aiQuickActionScrollOffsetY: CGFloat = 0
     @State private var aiQuickActionMaxScrollY: CGFloat = 0
     @State private var isAIChatDropTargeted: Bool = false
+    @State private var isShowingStringOptionsPopover: Bool = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -359,6 +360,44 @@ struct LauncherView: View {
                 .padding(.vertical, 4)
                 .background(Color.primary.opacity(0.08), in: Capsule())
                 .fixedSize()
+            } else if viewModel.activeGeneratorSubcommand == .string {
+                Button {
+                    isShowingStringOptionsPopover.toggle()
+                } label: {
+                    HStack(spacing: 4) {
+                        Text("Options")
+                            .font(.system(size: 12, weight: .medium))
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.primary.opacity(0.08), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .fixedSize()
+                .popover(isPresented: $isShowingStringOptionsPopover, arrowEdge: .bottom) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Toggle("Lowercase (a–z)", isOn: $viewModel.activeStringOptions.includeLowercase)
+                        Toggle("Uppercase (A–Z)", isOn: $viewModel.activeStringOptions.includeUppercase)
+                        Toggle("Digits (0–9)", isOn: $viewModel.activeStringOptions.includeDigits)
+                        Toggle("Symbols (!@#$…)", isOn: $viewModel.activeStringOptions.includeSymbols)
+                        Divider()
+                        Toggle("Exclude ambiguous characters", isOn: $viewModel.activeStringOptions.excludeAmbiguous)
+                        Toggle("Exclude shell-unsafe symbols", isOn: $viewModel.activeStringOptions.excludeShellUnsafeSymbols)
+                    }
+                    .toggleStyle(.checkbox)
+                    .font(.system(size: 13))
+                    .padding(12)
+                    .fixedSize()
+                }
+                .onChange(of: viewModel.activeGeneratorSubcommand) { _, newValue in
+                    if newValue != .string {
+                        isShowingStringOptionsPopover = false
+                    }
+                }
             } else if viewModel.activeScriptSource != nil
                 && !viewModel.isShowingScriptForm
                 && !viewModel.scriptFilters.isEmpty {

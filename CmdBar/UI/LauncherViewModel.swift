@@ -69,6 +69,12 @@ final class LauncherViewModel {
             rebuildResults()
         }
     }
+    var activeStringOptions: GeneratorOptions = GeneratorOptions() {
+        didSet {
+            guard activeStringOptions != oldValue, activeGeneratorSubcommand == .string else { return }
+            rebuildResults()
+        }
+    }
     private(set) var activeSafariSubcommand: SafariSubcommand?
     private(set) var activeSystemAudioDirection: AudioDirection?
     private(set) var isSettingSystemVolume: Bool = false
@@ -1115,6 +1121,9 @@ final class LauncherViewModel {
     func enterGeneratorSubcommand(_ subcommand: GeneratorSubcommand) {
         enteredGeneratorSubcommandFromRootSearch = (activeRootCommand == nil)
         activeRootCommand = .developerTools
+        if subcommand == .string {
+            activeStringOptions = settings.generatorOptions
+        }
         activeGeneratorSubcommand = subcommand
         statusMessage = nil
         if query.isEmpty {
@@ -4734,7 +4743,7 @@ final class LauncherViewModel {
     }
 
     private func buildActiveGeneratorPreview(for sub: GeneratorSubcommand, lengthInput: String) -> GeneratorPreview {
-        let opts = settings.generatorOptions
+        let opts = (sub == .string) ? activeStringOptions : settings.generatorOptions
         let requestedLength: Int?
         if sub.acceptsLength, let parsed = Int(lengthInput), parsed > 0 {
             requestedLength = min(max(parsed, Generator.minLength), sub.maxLength)

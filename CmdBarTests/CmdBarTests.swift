@@ -217,6 +217,64 @@ struct CmdBarTests {
         #expect(Array(vm.activeGeneratorPreview?.value ?? "")[14] == "7")
     }
 
+    @Test @MainActor func generatorStringSessionOptionsAndShellSafeSymbols() {
+        let suiteName = "cmdbar.test.stringoptions.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        settings.generatorOptions = GeneratorOptions(
+            stringLength: 64,
+            includeLowercase: true,
+            includeUppercase: false,
+            includeDigits: false,
+            includeSymbols: false,
+            excludeAmbiguous: false,
+            excludeShellUnsafeSymbols: false
+        )
+
+        let shellSafeOptions = GeneratorOptions(
+            includeSymbols: true,
+            excludeAmbiguous: false,
+            excludeShellUnsafeSymbols: true
+        )
+        let shellUnsafe: Set<Character> = ["!", "#", "$", "%", "^", "&", "*", "(", ")", "[", "]", "{", "}", "|", ";", "<", ">", "?"]
+        #expect(Set(shellSafeOptions.effectiveCharacterSet).isDisjoint(with: shellUnsafe))
+        #expect(shellSafeOptions.effectiveCharacterSet.contains("@"))
+        #expect(shellSafeOptions.effectiveCharacterSet.contains("-"))
+
+        let clipboardStore = ClipboardStore(databasePath: ":memory:", retentionDays: 30)
+        let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
+        let vm = LauncherViewModel(
+            settings: settings,
+            apps: Apps(searchPaths: []),
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor
+        )
+
+        vm.enterGeneratorSubcommand(.string)
+        #expect(vm.activeStringOptions == settings.generatorOptions)
+        let initialValue = vm.activeGeneratorPreview?.value ?? ""
+        #expect(initialValue.count == 64)
+        #expect(initialValue.allSatisfy { $0.isLowercase })
+
+        // Session-only override: switch to digits only with excludeAmbiguous without mutating Settings
+        vm.activeStringOptions.includeLowercase = false
+        vm.activeStringOptions.includeDigits = true
+        vm.activeStringOptions.excludeAmbiguous = true
+        let overriddenValue = vm.activeGeneratorPreview?.value ?? ""
+        #expect(overriddenValue.count == 64)
+        #expect(overriddenValue.allSatisfy { $0.isNumber && $0 != "0" && $0 != "1" })
+        #expect(settings.generatorOptions.includeLowercase == true)
+        #expect(settings.generatorOptions.includeDigits == false)
+        #expect(settings.generatorOptions.excludeAmbiguous == false)
+
+        // Re-entering Generate String resets session options back to Settings defaults
+        vm.navigateBack()
+        vm.enterGeneratorSubcommand(.string)
+        #expect(vm.activeStringOptions == settings.generatorOptions)
+    }
+
     // MARK: - ClipboardStore
 
     @Test @MainActor func clipboardStorePersistsDeduplicatesDeletesAndPrunes30Days() {
