@@ -48,9 +48,9 @@ Open **Settings → General** to configure:
 - **Toggle CmdBar**: Global shortcut to show/hide the panel.
 - **Launch at login**: Automatically start CmdBar when signing in to macOS.
 - **Auto-paste on Enter**: Enabled by default. Automatically sends `⌘V` into the
-  previously active app when pressing `↩` in Clipboard, Dictation, Generator,
-  Emoji, Calculator, Converter, Translator, and Script `copy` actions. Pressing
-  `⌘↩` always copies without pasting.
+  previously active app when pressing `↩` in Clipboard, Developer Tools,
+  Dictation, Emoji, Calculator, Converter, Translator, and Script `copy`
+  actions. Pressing `⌘↩` always copies without pasting.
 - **Display**: Choose which screen CmdBar opens on — **Primary Display**,
   **Mouse Display**, or **Active Window Display**.
 - **Top Commands**: Choose how automatically ranked commands appear above the

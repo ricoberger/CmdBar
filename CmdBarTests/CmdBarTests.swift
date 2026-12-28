@@ -112,9 +112,20 @@ struct CmdBarTests {
             return true
         })
 
-        // Entering Generator shows the 5 subcommands
-        vm.enterRootCommand(.generator)
-        #expect(vm.results.map(\.title) == ["Generator: String", "Generator: PIN", "Generator: UUID", "Generator: Hex", "Generator: Lorem Ipsum"])
+        // Entering Developer Tools shows all 10 subcommands alphabetically
+        vm.enterRootCommand(.developerTools)
+        #expect(vm.results.map(\.title) == [
+            "Base64",
+            "Generate Hex",
+            "Generate PIN",
+            "Generate String",
+            "Generate UUID",
+            "JWT Decode",
+            "Lorem Ipsum",
+            "MD5 Hash",
+            "SHA-256 Hash",
+            "URL Encode / Decode",
+        ])
 
         // Selecting Hex shows preview with default length 32 and strips non-numeric input
         vm.enterGeneratorSubcommand(.hex)
@@ -126,12 +137,12 @@ struct CmdBarTests {
         // Navigating back returns to Generator subcommands, then to root
         vm.navigateBack()
         #expect(vm.activeGeneratorSubcommand == nil)
-        #expect(vm.activeRootCommand == .generator)
+        #expect(vm.activeRootCommand == .developerTools)
         vm.navigateBack()
         #expect(vm.activeRootCommand == nil)
 
         // UUID ignores input
-        vm.enterRootCommand(.generator)
+        vm.enterRootCommand(.developerTools)
         vm.enterGeneratorSubcommand(.uuid)
         #expect(vm.isSearchInputDisabled == true)
         vm.query = "12"
@@ -618,18 +629,18 @@ struct CmdBarTests {
             clipboardMonitor: clipboardMonitor
         )
 
-        // Root overview shows exactly the 21 root commands (alphabetical, Settings last)
+        // Root overview shows exactly the 20 root commands (alphabetical, Settings last)
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 21)
+        #expect(vm.results.count == 20)
         #expect(vm.results.map(\.title) == [
             "AI",
             "Apps",
             "Calendar",
             "Clipboard",
+            "Developer Tools",
             "Dictation",
             "Emoji",
             "Files",
-            "Generator",
             "Menu Bar",
             "Notes",
             "Quicklinks",
@@ -639,7 +650,6 @@ struct CmdBarTests {
             "Stocks",
             "System",
             "Timer",
-            "Transform",
             "Translator",
             "Windows",
             "Settings",
@@ -660,10 +670,10 @@ struct CmdBarTests {
         #expect(vm.results.count == 1)
         #expect(vm.results[0].category == .clipboard)
 
-        // Exiting returns to the 21 root commands
+        // Exiting returns to the 20 root commands
         vm.exitToRoot()
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 21)
+        #expect(vm.results.count == 20)
     }
 
     // MARK: - Transform
@@ -746,7 +756,7 @@ struct CmdBarTests {
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
         let settings = SettingsStore(defaults: defaults)
-        settings.transformAutoFillSelectedText = false
+        settings.developerToolsAutoFillSelectedText = false
         let apps = Apps(searchPaths: [])
         let clipboardStore = ClipboardStore(databasePath: ":memory:", retentionDays: 30)
         let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
@@ -757,18 +767,27 @@ struct CmdBarTests {
             clipboardMonitor: clipboardMonitor
         )
 
-        // Root search finds Transform subcommands
+        // Root search finds Developer Tools and its subcommands
+        vm.query = "dev"
+        #expect(vm.results.contains { $0.title == "Developer Tools" })
+        vm.query = "dev tools"
+        #expect(vm.results.first?.title == "Developer Tools")
         vm.query = "jwt"
-        #expect(vm.results.first?.title == "Transform: JWT Decode")
+        #expect(vm.results.first?.title == "JWT Decode")
 
-        // Entering Transform shows all 5 subcommands
-        vm.enterRootCommand(.transform)
+        // Entering Developer Tools shows all 10 subcommands alphabetically
+        vm.enterRootCommand(.developerTools)
         #expect(vm.results.map(\.title) == [
-            "Transform: Base64",
-            "Transform: URL",
-            "Transform: MD5",
-            "Transform: SHA-256",
-            "Transform: JWT Decode",
+            "Base64",
+            "Generate Hex",
+            "Generate PIN",
+            "Generate String",
+            "Generate UUID",
+            "JWT Decode",
+            "Lorem Ipsum",
+            "MD5 Hash",
+            "SHA-256 Hash",
+            "URL Encode / Decode",
         ])
 
         // Base64 supports direction cycling with Tab and live updates
@@ -788,7 +807,7 @@ struct CmdBarTests {
         // SHA-256 does not show Mode hint
         vm.navigateBack()
         #expect(vm.activeTransformSubcommand == nil)
-        #expect(vm.activeRootCommand == .transform)
+        #expect(vm.activeRootCommand == .developerTools)
         vm.enterTransformSubcommand(.sha256)
         #expect(!vm.footerHints.contains(FooterShortcutHint(key: "⇥", label: "Mode")))
         vm.transformInputText = "hello"
@@ -800,9 +819,9 @@ struct CmdBarTests {
         let destDefaults = UserDefaults(suiteName: destSuite)!
         defer { destDefaults.removePersistentDomain(forName: destSuite) }
         let destSettings = SettingsStore(defaults: destDefaults)
-        #expect(destSettings.transformAutoFillSelectedText == true)
+        #expect(destSettings.developerToolsAutoFillSelectedText == true)
         try destSettings.importSettingsData(data)
-        #expect(destSettings.transformAutoFillSelectedText == false)
+        #expect(destSettings.developerToolsAutoFillSelectedText == false)
     }
 
     // MARK: - Apps Settings & Custom Search Paths
@@ -1526,7 +1545,7 @@ struct CmdBarTests {
         ])
 
         // Generator value with auto-paste enabled
-        vm.enterRootCommand(.generator)
+        vm.enterRootCommand(.developerTools)
         vm.enterGeneratorSubcommand(.string)
         #expect(vm.footerHints == [
             FooterShortcutHint(key: "↩", label: "Paste"),
@@ -1592,7 +1611,7 @@ struct CmdBarTests {
         )
 
         vm.query = "uuid"
-        #expect(vm.results.first?.title == "Generator: UUID")
+        #expect(vm.results.first?.title == "Generate UUID")
 
         vm.query = "tabs"
         #expect(vm.results.first?.title == "Safari: Tabs")
@@ -1606,8 +1625,8 @@ struct CmdBarTests {
         vm.query = "safari"
         #expect(vm.results.first?.title == "Safari")
 
-        vm.query = "generator"
-        #expect(vm.results.first?.title == "Generator")
+        vm.query = "developer tools"
+        #expect(vm.results.first?.title == "Developer Tools")
     }
 
     // MARK: - Update Check
@@ -1790,7 +1809,7 @@ struct CmdBarTests {
         vm.enterGeneratorSubcommand(.lorem)
         #expect(vm.searchPlaceholder == "Word count (1–650)…")
         #expect(vm.activeGeneratorPreview?.value.split(separator: " ").count == 25)
-        #expect(vm.activeGeneratorPreview?.label == "Generator: Lorem Ipsum (25 words)")
+        #expect(vm.activeGeneratorPreview?.label == "Lorem Ipsum (25 words)")
         #expect(vm.footerHints == [
             FooterShortcutHint(key: "↩", label: "Paste"),
             FooterShortcutHint(key: "⌘↩", label: "Copy"),
@@ -1799,7 +1818,7 @@ struct CmdBarTests {
 
         vm.query = "12"
         #expect(vm.activeGeneratorPreview?.value.split(separator: " ").count == 12)
-        #expect(vm.activeGeneratorPreview?.label == "Generator: Lorem Ipsum (12 words)")
+        #expect(vm.activeGeneratorPreview?.label == "Lorem Ipsum (12 words)")
     }
 
     // MARK: - Files
@@ -5122,13 +5141,13 @@ struct CmdBarTests {
 
         // Container root commands and Settings are excluded
         #expect(RecentCommandID.identifier(for: .rootCommand(.apps)) == nil)
-        #expect(RecentCommandID.identifier(for: .rootCommand(.generator)) == nil)
+        #expect(RecentCommandID.identifier(for: .rootCommand(.developerTools)) == nil)
         #expect(RecentCommandID.identifier(for: .rootCommand(.system)) == nil)
         #expect(RecentCommandID.identifier(for: .rootCommand(.settings)) == nil)
 
         // Subcommands & launchables are recorded
-        #expect(RecentCommandID.identifier(for: .generatorSubcommand(.uuid)) == "generator:uuid")
-        #expect(RecentCommandID.identifier(for: .transformSubcommand(.base64)) == "transform:base64")
+        #expect(RecentCommandID.identifier(for: .generatorSubcommand(.uuid)) == "developer-tools:generator-uuid")
+        #expect(RecentCommandID.identifier(for: .transformSubcommand(.base64)) == "developer-tools:transform-base64")
         #expect(RecentCommandID.identifier(for: .safariSubcommand(.tabs)) == "safari:tabs")
         #expect(RecentCommandID.identifier(for: .aiSubcommand(.newChat)) == "ai:newChat")
         #expect(RecentCommandID.identifier(for: .windowSwitcher) == "window:switch")
@@ -5165,13 +5184,13 @@ struct CmdBarTests {
         settings.recordRecentCommand("root:clipboard", now: 10 * day)
         settings.recordRecentCommand("root:clipboard", now: 10 * day + 10)
         settings.recordRecentCommand("root:clipboard", now: 10 * day + 20) // count=3, old
-        settings.recordRecentCommand("generator:uuid", now: 50 * day)       // count=1, very recent
+        settings.recordRecentCommand("developer-tools:generator-uuid", now: 50 * day)       // count=1, very recent
         settings.recordRecentCommand("root:timer", now: 49 * day)
         settings.recordRecentCommand("root:timer", now: 49 * day + 10)      // count=2, recent
 
-        #expect(settings.rankedRecentCommandIDs(mode: .recent, now: 50 * day) == ["generator:uuid", "root:timer", "root:clipboard"])
-        #expect(settings.rankedRecentCommandIDs(mode: .mostUsed, now: 50 * day) == ["root:clipboard", "root:timer", "generator:uuid"])
-        #expect(settings.rankedRecentCommandIDs(mode: .suggested, now: 50 * day) == ["root:timer", "generator:uuid", "root:clipboard"])
+        #expect(settings.rankedRecentCommandIDs(mode: .recent, now: 50 * day) == ["developer-tools:generator-uuid", "root:timer", "root:clipboard"])
+        #expect(settings.rankedRecentCommandIDs(mode: .mostUsed, now: 50 * day) == ["root:clipboard", "root:timer", "developer-tools:generator-uuid"])
+        #expect(settings.rankedRecentCommandIDs(mode: .suggested, now: 50 * day) == ["root:timer", "developer-tools:generator-uuid", "root:clipboard"])
         #expect(settings.rankedRecentCommandIDs(mode: .off, now: 50 * day).isEmpty)
 
         // Off mode skips recording
@@ -5231,22 +5250,22 @@ struct CmdBarTests {
         #expect(vm.results.count == RootCommand.allCases.count)
         #expect(vm.results.allSatisfy { $0.recentCommandID == nil })
 
-        // Execute a container root command (.generator) -> must NOT record
-        if let genRoot = vm.results.first(where: { $0.id == "root-generator" }) {
-            vm.execute(genRoot)
+        // Execute a container root command (.developerTools) -> must NOT record
+        if let devRoot = vm.results.first(where: { $0.id == "root-developerTools" }) {
+            vm.execute(devRoot)
         }
         #expect(settings.recentCommandUsage.isEmpty)
 
-        // Execute leaf subcommand Generator: UUID -> records
+        // Execute leaf subcommand Generate UUID -> records
         if let uuidSub = vm.results.first(where: { $0.id == "gen-sub-uuid" }) {
             vm.execute(uuidSub)
         }
-        #expect(settings.rankedRecentCommandIDs() == ["generator:uuid"])
+        #expect(settings.rankedRecentCommandIDs() == ["developer-tools:generator-uuid"])
 
-        // Return to root overview: Generator: UUID appears at top, Commands remain complete
+        // Return to root overview: Generate UUID appears at top, Commands remain complete
         vm.prepareForShow(previousApp: nil)
-        #expect(vm.results.first?.recentCommandID == "generator:uuid")
-        #expect(vm.results.first?.title == "Generator: UUID")
+        #expect(vm.results.first?.recentCommandID == "developer-tools:generator-uuid")
+        #expect(vm.results.first?.title == "Generate UUID")
         #expect(vm.results.count == 1 + RootCommand.allCases.count)
 
         // Footer shows Remove for highlighted recent row
@@ -5255,25 +5274,25 @@ struct CmdBarTests {
         // Add more recent entries to verify limit + disabling backfill
         settings.recordRecentCommand("root:timer", now: 10)
         settings.recordRecentCommand("safari:tabs", now: 20)
-        settings.recordRecentCommand("transform:base64", now: 30)
+        settings.recordRecentCommand("developer-tools:transform-base64", now: 30)
         settings.recordRecentCommand("window:switch", now: 40)
         vm.rebuildResults()
 
         let recentTitles = vm.results.filter { $0.recentCommandID != nil }.map(\.title)
         #expect(recentTitles.count == 3)
-        #expect(recentTitles == ["Generator: UUID", "Window: Switch", "Transform: Base64"])
+        #expect(recentTitles == ["Generate UUID", "Window: Switch", "Base64"])
 
-        // Disabling Generator skips Generator: UUID and backfills with Safari: Tabs
-        settings.setCommandEnabled(.generator, false)
+        // Disabling Developer Tools skips Generate UUID and Base64 and backfills with Safari: Tabs and Timer
+        settings.setCommandEnabled(.developerTools, false)
         vm.rebuildResults()
         let afterDisableTitles = vm.results.filter { $0.recentCommandID != nil }.map(\.title)
-        #expect(afterDisableTitles == ["Window: Switch", "Transform: Base64", "Safari: Tabs"])
+        #expect(afterDisableTitles == ["Window: Switch", "Safari: Tabs", "Timer"])
 
         // ⌘⌫ removes the highlighted recent item (Window: Switch)
         vm.selectedIndex = 0
         vm.deleteSelectedClipboardEntry()
         let afterRemoveTitles = vm.results.filter { $0.recentCommandID != nil }.map(\.title)
-        #expect(afterRemoveTitles == ["Transform: Base64", "Safari: Tabs", "Timer"])
+        #expect(afterRemoveTitles == ["Safari: Tabs", "Timer"])
 
         // Setting mode to .off hides the top commands section
         settings.topCommandsMode = .off
@@ -5293,7 +5312,7 @@ struct CmdBarTests {
         #expect(RecentCommandID.favoriteIdentifier(for: .rootCommand(.apps)) == "root:apps")
         #expect(RecentCommandID.favoriteIdentifier(for: .rootCommand(.clipboard)) == "root:clipboard")
         #expect(RecentCommandID.favoriteIdentifier(for: .rootCommand(.settings)) == nil)
-        #expect(RecentCommandID.favoriteIdentifier(for: .generatorSubcommand(.uuid)) == "generator:uuid")
+        #expect(RecentCommandID.favoriteIdentifier(for: .generatorSubcommand(.uuid)) == "developer-tools:generator-uuid")
         #expect(RecentCommandID.favoriteIdentifier(for: .systemSubcommand(.restart)) == nil)
 
         let suiteName = "cmdbar.tests.favorites.\(UUID().uuidString)"
@@ -5306,11 +5325,11 @@ struct CmdBarTests {
 
         // Insertion order, move, and SettingsSnapshot round-trip
         #expect(settings.toggleFavoriteCommand("root:apps") == true)
-        #expect(settings.toggleFavoriteCommand("generator:uuid") == true)
-        #expect(settings.favoriteCommandIDs == ["root:apps", "generator:uuid"])
+        #expect(settings.toggleFavoriteCommand("developer-tools:generator-uuid") == true)
+        #expect(settings.favoriteCommandIDs == ["root:apps", "developer-tools:generator-uuid"])
 
         settings.moveFavoriteCommand(at: 1, delta: -1)
-        #expect(settings.favoriteCommandIDs == ["generator:uuid", "root:apps"])
+        #expect(settings.favoriteCommandIDs == ["developer-tools:generator-uuid", "root:apps"])
 
         let exported = try settings.exportSettingsData()
         let destSuite = "cmdbar.tests.favorites.import.\(UUID().uuidString)"
@@ -5318,13 +5337,13 @@ struct CmdBarTests {
         defer { destDefaults.removePersistentDomain(forName: destSuite) }
         let destSettings = SettingsStore(defaults: destDefaults)
         try destSettings.importSettingsData(exported)
-        #expect(destSettings.favoriteCommandIDs == ["generator:uuid", "root:apps"])
+        #expect(destSettings.favoriteCommandIDs == ["developer-tools:generator-uuid", "root:apps"])
 
         // ViewModel: Favorites appear above Top Commands, deduplicated from Top Commands
-        settings.recordRecentCommand("generator:uuid", now: 400)
+        settings.recordRecentCommand("developer-tools:generator-uuid", now: 400)
         settings.recordRecentCommand("root:timer", now: 300)
         settings.recordRecentCommand("safari:tabs", now: 200)
-        settings.recordRecentCommand("transform:base64", now: 100)
+        settings.recordRecentCommand("developer-tools:transform-base64", now: 100)
 
         let clipboardStore = ClipboardStore(databasePath: ":memory:")
         let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
@@ -5336,11 +5355,11 @@ struct CmdBarTests {
         )
 
         let favoriteTitles = vm.results.filter { $0.favoriteCommandID != nil }.map(\.title)
-        #expect(favoriteTitles == ["Generator: UUID", "Apps"])
+        #expect(favoriteTitles == ["Generate UUID", "Apps"])
 
-        // Generator: UUID is skipped in Recent and backfilled with Transform: Base64
+        // Generate UUID is skipped in Recent and backfilled with Base64
         let recentTitles = vm.results.filter { $0.recentCommandID != nil }.map(\.title)
-        #expect(recentTitles == ["Timer", "Safari: Tabs", "Transform: Base64"])
+        #expect(recentTitles == ["Timer", "Safari: Tabs", "Base64"])
 
         // Footer does NOT show ⌘S on favorite rows
         vm.selectedIndex = 0

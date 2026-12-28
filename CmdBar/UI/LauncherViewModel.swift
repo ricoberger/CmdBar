@@ -1114,7 +1114,7 @@ final class LauncherViewModel {
 
     func enterGeneratorSubcommand(_ subcommand: GeneratorSubcommand) {
         enteredGeneratorSubcommandFromRootSearch = (activeRootCommand == nil)
-        activeRootCommand = .generator
+        activeRootCommand = .developerTools
         activeGeneratorSubcommand = subcommand
         statusMessage = nil
         if query.isEmpty {
@@ -1128,11 +1128,11 @@ final class LauncherViewModel {
 
     func enterTransformSubcommand(_ subcommand: TransformSubcommand) {
         enteredTransformSubcommandFromRootSearch = (activeRootCommand == nil)
-        activeRootCommand = .transform
+        activeRootCommand = .developerTools
         activeTransformSubcommand = subcommand
         activeTransformDirection = .encode
         statusMessage = nil
-        if settings.transformAutoFillSelectedText,
+        if settings.developerToolsAutoFillSelectedText,
            let selected = TranslatorManager.readSelectedText(from: previousApp)
         {
             transformInputText = selected
@@ -2903,7 +2903,7 @@ final class LauncherViewModel {
                     id: preview.id,
                     title: preview.value,
                     subtitle: preview.label,
-                    category: .generator,
+                    category: .developerTools,
                     symbolName: subcommand.symbolName,
                     appIcon: nil,
                     kind: .generatorValue(preview),
@@ -3092,35 +3092,37 @@ final class LauncherViewModel {
                 score: score
             )
 
-        case "generator":
-            guard settings.isCommandEnabled(.generator),
-                  let sub = GeneratorSubcommand(rawValue: value)
-            else { return nil }
-            base = SearchResult(
-                id: "gen-sub-\(sub.id)",
-                title: sub.title,
-                subtitle: sub.subtitle,
-                category: .generator,
-                symbolName: sub.symbolName,
-                appIcon: nil,
-                kind: .generatorSubcommand(sub),
-                score: score
-            )
-
-        case "transform":
-            guard settings.isCommandEnabled(.transform),
-                  let sub = TransformSubcommand(rawValue: value)
-            else { return nil }
-            base = SearchResult(
-                id: "transform-sub-\(sub.id)",
-                title: sub.title,
-                subtitle: sub.subtitle,
-                category: .transform,
-                symbolName: sub.symbolName,
-                appIcon: nil,
-                kind: .transformSubcommand(sub),
-                score: score
-            )
+        case "developer-tools":
+            guard settings.isCommandEnabled(.developerTools) else { return nil }
+            if value.hasPrefix("generator-"),
+               let sub = GeneratorSubcommand(rawValue: String(value.dropFirst("generator-".count)))
+            {
+                base = SearchResult(
+                    id: "gen-sub-\(sub.id)",
+                    title: sub.title,
+                    subtitle: sub.subtitle,
+                    category: .developerTools,
+                    symbolName: sub.symbolName,
+                    appIcon: nil,
+                    kind: .generatorSubcommand(sub),
+                    score: score
+                )
+            } else if value.hasPrefix("transform-"),
+                      let sub = TransformSubcommand(rawValue: String(value.dropFirst("transform-".count)))
+            {
+                base = SearchResult(
+                    id: "transform-sub-\(sub.id)",
+                    title: sub.title,
+                    subtitle: sub.subtitle,
+                    category: .developerTools,
+                    symbolName: sub.symbolName,
+                    appIcon: nil,
+                    kind: .transformSubcommand(sub),
+                    score: score
+                )
+            } else {
+                return nil
+            }
 
         case "safari":
             guard settings.isCommandEnabled(.safari),
@@ -3381,8 +3383,8 @@ final class LauncherViewModel {
             }
         }
 
-        // 2. Generator subcommands
-        if settings.isCommandEnabled(.generator) {
+        // 2. Developer Tools subcommands
+        if settings.isCommandEnabled(.developerTools) {
             for sub in GeneratorSubcommand.allCases {
                 if let s = FuzzyMatcher.bestScore(query: trimmed, primary: sub.title, keywords: sub.keywords) {
                     scored.append(
@@ -3390,7 +3392,7 @@ final class LauncherViewModel {
                             id: "gen-sub-\(sub.id)",
                             title: sub.title,
                             subtitle: sub.subtitle,
-                            category: .generator,
+                            category: .developerTools,
                             symbolName: sub.symbolName,
                             appIcon: nil,
                             kind: .generatorSubcommand(sub),
@@ -3399,10 +3401,7 @@ final class LauncherViewModel {
                     )
                 }
             }
-        }
 
-        // 2b. Transform subcommands
-        if settings.isCommandEnabled(.transform) {
             for sub in TransformSubcommand.allCases {
                 if let s = FuzzyMatcher.bestScore(query: trimmed, primary: sub.title, keywords: sub.keywords) {
                     scored.append(
@@ -3410,7 +3409,7 @@ final class LauncherViewModel {
                             id: "transform-sub-\(sub.id)",
                             title: sub.title,
                             subtitle: sub.subtitle,
-                            category: .transform,
+                            category: .developerTools,
                             symbolName: sub.symbolName,
                             appIcon: nil,
                             kind: .transformSubcommand(sub),
@@ -3618,8 +3617,10 @@ final class LauncherViewModel {
             return buildRemindersResults(query: trimmed)
         case .files:
             return buildFilesResults(query: trimmed)
-        case .generator:
-            return buildGeneratorSubcommandResults(query: trimmed)
+        case .developerTools:
+            return activeTransformSubcommand == nil
+                ? buildDeveloperToolsSubcommandResults(query: trimmed)
+                : []
         case .clipboard:
             return buildClipboardResults(query: trimmed)
         case .windows:
@@ -3628,10 +3629,6 @@ final class LauncherViewModel {
             return buildSafariResults(query: trimmed)
         case .timer:
             return buildTimerResults(query: trimmed)
-        case .transform:
-            return activeTransformSubcommand == nil
-                ? buildTransformSubcommandResults(query: trimmed)
-                : []
         case .translator:
             return []
         case .dictation:
@@ -4650,60 +4647,34 @@ final class LauncherViewModel {
         return scored
     }
 
-    private func buildTransformSubcommandResults(query trimmed: String) -> [SearchResult] {
+    private func buildDeveloperToolsSubcommandResults(query trimmed: String) -> [SearchResult] {
         if trimmed.isEmpty {
-            return TransformSubcommand.allCases.enumerated().map { idx, sub in
-                SearchResult(
-                    id: "transform-sub-\(sub.id)",
-                    title: sub.title,
-                    subtitle: sub.subtitle,
-                    category: .transform,
-                    symbolName: sub.symbolName,
-                    appIcon: nil,
-                    kind: .transformSubcommand(sub),
-                    score: 10_000 - idx
-                )
-            }
-        }
-
-        var scored: [SearchResult] = []
-        for sub in TransformSubcommand.allCases {
-            if let s = FuzzyMatcher.bestScore(query: trimmed, primary: sub.title, keywords: sub.keywords) {
-                scored.append(
-                    SearchResult(
-                        id: "transform-sub-\(sub.id)",
-                        title: sub.title,
-                        subtitle: sub.subtitle,
-                        category: .transform,
-                        symbolName: sub.symbolName,
-                        appIcon: nil,
-                        kind: .transformSubcommand(sub),
-                        score: s
-                    )
-                )
-            }
-        }
-        scored.sort { lhs, rhs in
-            if lhs.score != rhs.score { return lhs.score > rhs.score }
-            return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
-        }
-        return scored
-    }
-
-    private func buildGeneratorSubcommandResults(query trimmed: String) -> [SearchResult] {
-        if trimmed.isEmpty {
-            return GeneratorSubcommand.allCases.enumerated().map { idx, sub in
+            var all: [SearchResult] = GeneratorSubcommand.allCases.map { sub in
                 SearchResult(
                     id: "gen-sub-\(sub.id)",
                     title: sub.title,
                     subtitle: subcommandSubtitle(sub),
-                    category: .generator,
+                    category: .developerTools,
                     symbolName: sub.symbolName,
                     appIcon: nil,
                     kind: .generatorSubcommand(sub),
-                    score: 10_000 - idx
+                    score: 10_000
                 )
             }
+            all.append(contentsOf: TransformSubcommand.allCases.map { sub in
+                SearchResult(
+                    id: "transform-sub-\(sub.id)",
+                    title: sub.title,
+                    subtitle: sub.subtitle,
+                    category: .developerTools,
+                    symbolName: sub.symbolName,
+                    appIcon: nil,
+                    kind: .transformSubcommand(sub),
+                    score: 10_000
+                )
+            })
+            all.sort { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+            return all
         }
 
         var scored: [SearchResult] = []
@@ -4714,10 +4685,26 @@ final class LauncherViewModel {
                         id: "gen-sub-\(sub.id)",
                         title: sub.title,
                         subtitle: subcommandSubtitle(sub),
-                        category: .generator,
+                        category: .developerTools,
                         symbolName: sub.symbolName,
                         appIcon: nil,
                         kind: .generatorSubcommand(sub),
+                        score: s
+                    )
+                )
+            }
+        }
+        for sub in TransformSubcommand.allCases {
+            if let s = FuzzyMatcher.bestScore(query: trimmed, primary: sub.title, keywords: sub.keywords) {
+                scored.append(
+                    SearchResult(
+                        id: "transform-sub-\(sub.id)",
+                        title: sub.title,
+                        subtitle: sub.subtitle,
+                        category: .developerTools,
+                        symbolName: sub.symbolName,
+                        appIcon: nil,
+                        kind: .transformSubcommand(sub),
                         score: s
                     )
                 )

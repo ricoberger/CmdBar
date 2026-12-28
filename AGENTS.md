@@ -11,18 +11,17 @@ Core features:
 - **Root Navigation & Unified Search**: Floating `NSPanel` toggled via a global
   hotkey (default `⌘Space`). Opening with an empty query shows only the enabled
   root commands in alphabetical order with **Settings** last (**AI**, **Apps**,
-  **Calendar**, **Clipboard**, **Dictation**, **Emoji**, **Files**,
-  **Generator**, **Menu Bar**, **Notes**, **Quicklinks**, **Reminders**,
-  **Safari**, **Scripts**, **Stocks**, **System**, **Timer**, **Transform**,
-  **Translator**, **Windows**, **Settings**), plus any active timers or
-  available update at the top. Searching from root searches enabled root
-  commands, subcommands, custom script sources, quicklinks (including inline
-  `<alias> <arg>` triggers), apps, window layouts, and inline
-  calculator/converter expressions (with **Ask AI** and fallback-enabled
-  **Quicklinks** when nothing matches locally) while excluding individual files,
-  clipboard entries, open windows, menu bar items, emojis, and Safari
-  tabs/bookmarks. Pressing `⎋` inside a sub-view navigates back one level; `⌫`
-  only deletes text.
+  **Calendar**, **Clipboard**, **Developer Tools**, **Dictation**, **Emoji**,
+  **Files**, **Menu Bar**, **Notes**, **Quicklinks**, **Reminders**, **Safari**,
+  **Scripts**, **Stocks**, **System**, **Timer**, **Translator**, **Windows**,
+  **Settings**), plus any active timers or available update at the top.
+  Searching from root searches enabled root commands, subcommands, custom script
+  sources, quicklinks (including inline `<alias> <arg>` triggers), apps, window
+  layouts, and inline calculator/converter expressions (with **Ask AI** and
+  fallback-enabled **Quicklinks** when nothing matches locally) while excluding
+  individual files, clipboard entries, open windows, menu bar items, emojis, and
+  Safari tabs/bookmarks. Pressing `⎋` inside a sub-view navigates back one
+  level; `⌫` only deletes text.
 - **AI & MCP**: Native AI Chat, Quick Actions, and SQLite chat history
   (`Features/AI/`, `~/Library/Application Support/CmdBar/ai-chats.sqlite`)
   supporting on-device **Apple Intelligence** (`FoundationModels`) and HTTP API
@@ -73,15 +72,19 @@ Core features:
   (shows cached results immediately while refreshing in the background on
   entry), `↩` Open / `⌘↩` Reveal in Finder, and optional direct global shortcut
   in **Settings → Files**.
-- **Generator**: Cryptographically secure (`SecRandomCopyBytes` with rejection
-  sampling) subcommands (**Generator: String**, **Generator: PIN**, **Generator:
-  UUID**, **Generator: Hex**, **Generator: Lorem Ipsum**). Selecting a
-  subcommand shows the generated value as a standard search result; numeric-only
-  input adjusts length live for String, PIN, Hex (`1–256`), and Lorem Ipsum word
-  count (`1–650`), while UUID disables input and supports switching between v4
-  and RFC 9562 v7 via `⇥` / `⇧⇥` or the inline search-bar menu. Default lengths
-  (String `32`, PIN `6`, Hex `32`, Lorem Ipsum `50` words) and character sets
-  are configurable in **Settings → Generator**.
+- **Developer Tools**: Umbrella container (`Features/DeveloperTools/`) combining
+  cryptographically secure generators (`Generator.swift`, `SecRandomCopyBytes`
+  with rejection sampling: **Generate String**, **Generate PIN**, **Generate
+  UUID**, **Generate Hex**, **Lorem Ipsum**; live numeric length override for
+  String/PIN/Hex `1–256` and Lorem Ipsum `1–650`, UUID v4/v7 switching via `⇥` /
+  `⇧⇥` or search-bar menu) and dual-pane text transforms (`Transform.swift`,
+  `Foundation` + `CryptoKit`: **Base64**, **URL Encode / Decode**, **MD5 Hash**,
+  **SHA-256 Hash**, **JWT Decode**; Encode/Decode via `⇥` / `⇧⇥`, tolerant
+  standard + Base64URL + unpadded decode, RFC 3986 component URL encode, JWT
+  `Bearer ` stripping + sorted pretty JSON + `exp` caption, `↩` Paste / `⌘↩`
+  Copy / `⇧↩` Newline). Configurable in **Settings → Developer Tools** (optional
+  global shortcut, `AXSelectedText` auto-fill, default generator lengths, and
+  random string character sets).
 - **Menu Bar**: Indexes enabled leaf menu bar items of the frontmost app
   (`previousApp`) via Accessibility (`AXUIElement`) in `MenuBar.swift`
   (excluding Apple menu, separators, disabled items, and non-leaf submenu
@@ -132,15 +135,6 @@ Core features:
   active timer controls in both the **Timer** view and root overview (`↩`
   Pause/Resume, `⌘⌫` Cancel), optional direct global shortcut in **Settings →
   Timer**, and macOS notification + sound on completion.
-- **Transform**: Dual-pane text encoder/decoder/hasher (`Transform.swift`,
-  `Foundation` + `CryptoKit`) with 5 subcommands (**Transform: Base64**,
-  **Transform: URL**, **Transform: MD5**, **Transform: SHA-256**, **Transform:
-  JWT Decode**). Base64 & URL switch between **Encode** and **Decode** via `⇥` /
-  `⇧⇥` or the inline search-bar menu (tolerant standard + Base64URL + unpadded
-  decode, RFC 3986 component URL encode), JWT Decode strips optional `Bearer `
-  and outputs sorted pretty JSON plus an `exp` expiry caption, optional
-  `AXSelectedText` pre-fill in **Settings → Transform**, and `↩` Paste / `⌘↩`
-  Copy / `⇧↩` Newline.
 - **Translator**: On-device Apple `Translation` framework dual-pane translator
   (`Translator.swift`) with `NaturalLanguage` auto-detection and bilingual smart
   fallback flipping (configurable Default & Fallback target languages), optional
@@ -237,10 +231,12 @@ CmdBar/
 │   │   ├── EpochConverter.swift        # Offline Unix timestamp ↔ ISO datetime converter
 │   │   ├── TimeZoneConverter.swift     # Offline world clock (`time in <place>`) & 24h timezone conversion
 │   │   └── UnitConverter.swift         # Inline physical/digital unit converter & unified converter orchestration
+│   ├── DeveloperTools/
+│   │   ├── Generator.swift         # Secure Generator & GeneratorSubcommand (String, PIN, UUID, Hex, Lorem Ipsum)
+│   │   └── Transform.swift         # Dual-pane Base64/URL encode & decode, MD5/SHA-256 hashes & JWT decoder
 │   ├── Dictation.swift             # SpeechAnalyzer/SpeechTranscriber on-device dictation & AVCaptureSession capture
 │   ├── Emoji.swift                 # Bundled Unicode emoji catalog, skin-tone rendering & search
 │   ├── Files.swift                 # mmap-backed UTF-8 file/folder index (files.index), exclusions & open/reveal
-│   ├── Generator.swift             # Secure Generator & GeneratorSubcommand (String, PIN, UUID, Hex, Lorem Ipsum)
 │   ├── MenuBar.swift               # AXUIElement menu bar indexing, shortcut decoding & item triggering
 │   ├── Notes.swift                 # Read-only NoteStore.sqlite search, applenotes:// open & AppleScript creation
 │   ├── Quicklinks.swift            # Parameterized URL/deep-link/folder shortcuts, alias triggers & fallbacks
@@ -250,7 +246,6 @@ CmdBar/
 │   ├── Stocks.swift                # Watchlist quotes, chart ranges & live ticker search
 │   ├── SystemCommands.swift        # Native macOS system actions, NSAlert confirmations & CoreAudio switchers
 │   ├── Timer.swift                 # Countdown TimerManager, duration parser, notifications & sound
-│   ├── Transform.swift             # Dual-pane Base64/URL encode & decode, MD5/SHA-256 hashes & JWT decoder
 │   ├── Translator.swift            # Apple Translation on-device translator, language packs & AXSelectedText
 │   └── Windows.swift               # AXUIElement layouts, geometry helpers, open window search
 └── UI/
@@ -318,9 +313,9 @@ prettier --write AGENTS.md README.md "docs/**/*.md"
   showing `FloatingPanel` (`LauncherViewModel.prepareForShow`), preserving
   `previousApp` when switching scopes while CmdBar is already frontmost.
   **Auto-paste on Enter** lives in **Settings → General**, defaults to `true`,
-  and applies uniformly to Clipboard, Generator, Emoji, and Calculator (`⌘↩`
-  always copies only). `pasteIntoPreviousApp` always re-activates `previousApp`
-  even on copy-only so the user can immediately press `⌘V`.
+  and applies uniformly to Clipboard, Developer Tools, Emoji, and Calculator
+  (`⌘↩` always copies only). `pasteIntoPreviousApp` always re-activates
+  `previousApp` even on copy-only so the user can immediately press `⌘V`.
 - **Coordinate systems**: `NSScreen.visibleFrame` uses Cocoa bottom-left
   coordinates, whereas `AXUIElement` uses Quartz top-left coordinates relative
   to the primary screen height. Convert via
@@ -365,7 +360,7 @@ prettier --write AGENTS.md README.md "docs/**/*.md"
     `.onChange(of: viewModel.isSearchInputDisabled)`.
   - **Search ranking & keywords**: In root search, specific subcommands (`+480`)
     intentionally rank above parent root commands (`+420`) on keyword matches
-    (e.g. `"uuid"` → **Generator: UUID**, `"tabs"` → **Safari: Tabs**), while
+    (e.g. `"uuid"` → **Generate UUID**, `"tabs"` → **Safari: Tabs**), while
     exact root titles still rank root commands first. Avoid overly generic
     keywords (like `"open"`) that cause false matches.
   - **Settings**: Use `NavigationSplitView` (with mutable `columnVisibility` so

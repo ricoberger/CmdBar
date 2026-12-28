@@ -1,0 +1,67 @@
+# Developer Tools
+
+Built-in developer utilities for generating secure random values and encoding,
+decoding, hashing, and inspecting text.
+
+## Subcommands
+
+All subcommands are searchable directly from root search or under **Developer
+Tools** (keywords: `dev`, `dev tools`, `developer`, `generator`, `transform`):
+
+### Generators
+
+Powered by `SecRandomCopyBytes` with rejection sampling:
+
+- **Generate String** — Random string (default `32` characters; configurable
+  lowercase, uppercase, digits, symbols, and exclude-ambiguous option).
+- **Generate PIN** — Random numeric PIN (default `6` digits).
+- **Generate UUID** — UUID v4 (random) or RFC 9562 UUID v7 (time-sortable);
+  press `⇥` / `⇧⇥` or use the search-bar menu to switch versions.
+- **Generate Hex** — Random hexadecimal string (default `32` characters).
+- **Lorem Ipsum** — Placeholder text by word count (default `50` words).
+
+Inside **Generate String**, **Generate PIN**, **Generate Hex** (`1–256`), and
+**Lorem Ipsum** (`1–650`), type a number in the search field to adjust the
+generated length or word count live.
+
+### Text Transforms
+
+Dual-pane text encoder, decoder, hasher, and JWT inspector powered by
+`Foundation` and `CryptoKit`:
+
+- **Base64** — Encode UTF-8 text to standard Base64 or decode standard and
+  URL-safe (`-`/`_`, unpadded) Base64 strings. Press `⇥` / `⇧⇥` or use the
+  search-bar menu to switch between **Encode** and **Decode**.
+- **URL Encode / Decode** — Percent-encode URL components (RFC 3986 unreserved
+  characters) or decode percent-encoded strings. Press `⇥` / `⇧⇥` or use the
+  search-bar menu to switch between **Encode** and **Decode**.
+- **MD5 Hash** — Compute the lowercase hexadecimal MD5 digest of the input text.
+- **SHA-256 Hash** — Compute the lowercase hexadecimal SHA-256 digest of the
+  input text.
+- **JWT Decode** — Decode a JWT (with optional leading `Bearer ` prefix) into
+  pretty-printed JSON (`{ "header": ..., "payload": ... }`) and show
+  human-readable `exp` status when present.
+
+## Shortcuts
+
+| Shortcut   | Action                                                            |
+| ---------- | ----------------------------------------------------------------- |
+| `↩`        | Copy and auto-paste generated or transformed output               |
+| `⌘↩`       | Copy output only                                                  |
+| `⇧↩`       | Insert newline in the input pane (text transforms)                |
+| `⇥` / `⇧⇥` | Switch UUID version (`v4` / `v7`) or **Encode** / **Decode** mode |
+| `⌘R`       | Regenerate a new value (generators)                               |
+| `⎋`        | Navigate back                                                     |
+
+## Settings (`Settings → Developer Tools`)
+
+- **Enable Developer Tools** — Show or hide Developer Tools in root overview and
+  search
+- **Toggle Developer Tools** — Optional global shortcut to open Developer Tools
+  directly
+- **Auto-fill selected text** — Pre-fill text transform input panes with
+  selected text from the frontmost app via Accessibility (`AXSelectedText`)
+- **Generator** — Default lengths for String, PIN, Hex, and Lorem Ipsum word
+  count
+- **Random String** — Character set toggles (lowercase, uppercase, digits,
+  symbols, exclude ambiguous characters) and live sample preview
