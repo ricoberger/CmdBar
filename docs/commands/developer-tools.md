@@ -12,8 +12,12 @@ Tools** (keywords: `dev`, `dev tools`, `developer`, `generator`, `transform`):
 
 Powered by `SecRandomCopyBytes` with rejection sampling:
 
-- **Generate String** — Random string (default `32` characters; configurable
-  lowercase, uppercase, digits, symbols, and exclude-ambiguous option).
+- **Generate String** — Random string (default `32` characters; configured in
+  **Settings → Developer Tools → Generate String**). Click the inline
+  **Options** popover in the search bar to temporarily toggle lowercase,
+  uppercase, digits, symbols, **Exclude ambiguous characters** (`0`, `O`, `o`,
+  `1`, `l`, `I`, `|`), or **Exclude shell-unsafe symbols** (restricting symbols
+  to `@-_=+:,.`) for the current session without changing your defaults.
 - **Generate PIN** — Random numeric PIN (default `6` digits).
 - **Generate UUID** — UUID v4 (random) or RFC 9562 UUID v7 (time-sortable);
   press `⇥` / `⇧⇥` or use the search-bar menu to switch versions.
@@ -61,7 +65,7 @@ Dual-pane text encoder, decoder, hasher, and JWT inspector powered by
   directly
 - **Auto-fill selected text** — Pre-fill text transform input panes with
   selected text from the frontmost app via Accessibility (`AXSelectedText`)
-- **Generator** — Default lengths for String, PIN, Hex, and Lorem Ipsum word
-  count
-- **Random String** — Character set toggles (lowercase, uppercase, digits,
-  symbols, exclude ambiguous characters) and live sample preview
+- **Generators** — Default lengths for PIN, Hex, and Lorem Ipsum word count
+- **Generate String** — Default length, character set toggles (lowercase,
+  uppercase, digits, symbols, exclude ambiguous characters, exclude shell-unsafe
+  symbols), and live sample preview
