@@ -28,6 +28,21 @@ Inside **Generate String**, **Generate PIN**, **Generate Hex** (`1–256`), and
 **Lorem Ipsum** (`1–650`), type a number in the search field to adjust the
 generated length or word count live.
 
+### Case Converter
+
+- **Case Converter** — Convert text into 13 common identifier and prose cases at
+  once: **camelCase**, **PascalCase**, **snake_case**, **SCREAMING_SNAKE_CASE**,
+  **kebab-case**, **Train-Case**, **dot.case**, **path/case**, **Title Case**,
+  **Title Case (APA)** (lowercases minor articles, short conjunctions, and short
+  prepositions except the first and last word, e.g. `this is a test` →
+  `This Is a Test`), **Sentence case**, **UPPERCASE**, and **lowercase**. Splits
+  words across separators, camelCase/PascalCase boundaries, acronyms
+  (`HTTPServer` → `http_server`), and `digit → Uppercase` transitions
+  (`base64Encode` → `base64_encode`), while **UPPERCASE** and **lowercase**
+  transform the raw trimmed input directly. When **Auto-fill selected text** is
+  enabled, selected text from the frontmost app (up to 500 characters, with
+  newlines collapsed to spaces) is pre-filled automatically.
+
 ### Color Converter
 
 - **Color Converter** — Convert colors between **HEX** (`#RGB`, `#RGBA`,

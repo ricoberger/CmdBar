@@ -85,7 +85,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .ai: return ["ai", "chat", "llm", "apple intelligence", "openai", "anthropic", "claude", "gemini", "openrouter", "ollama", "api", "key", "model", "quick actions", "grammar", "rewrite", "summarize", "history", "system prompt", "shortcut", "hotkey"]
         case .apps: return ["app", "apps", "applications", "index", "refresh", "paths", "folders", "shortcut", "hotkey"]
         case .calendar: return ["calendar", "events", "meetings", "schedule", "range", "today", "shortcut", "hotkey"]
-        case .developerTools: return ["developer", "dev", "dev tools", "tools", "generator", "generate", "random", "string", "password", "hex", "pin", "lorem", "ipsum", "words", "lowercase", "uppercase", "digits", "symbols", "ambiguous", "shell", "terminal", "length", "transform", "encode", "decode", "base64", "b64", "url", "hash", "md5", "sha256", "jwt", "auto-fill", "shortcut", "hotkey"]
+        case .developerTools: return ["developer", "dev", "dev tools", "tools", "generator", "generate", "random", "string", "password", "hex", "pin", "lorem", "ipsum", "words", "lowercase", "uppercase", "digits", "symbols", "ambiguous", "shell", "terminal", "length", "transform", "encode", "decode", "base64", "b64", "url", "hash", "md5", "sha256", "jwt", "case", "camel", "snake", "kebab", "pascal", "auto-fill", "shortcut", "hotkey"]
         case .files: return ["files", "file", "folder", "folders", "find", "fzf", "fd", "paths", "exclude", "exclusions", "index", "refresh", "shortcut", "hotkey"]
         case .menuBar: return ["menu", "menubar", "actions", "commands", "app", "shortcut", "hotkey"]
         case .notes: return ["notes", "note", "memo", "apple notes", "shortcut", "hotkey"]
@@ -2007,6 +2007,9 @@ struct SettingsView: View {
             }
             if value == "color" {
                 return ColorConverter.title
+            }
+            if value == "case" {
+                return CaseConverter.title
             }
             return value
         case "safari":

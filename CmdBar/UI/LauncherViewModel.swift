@@ -76,6 +76,7 @@ final class LauncherViewModel {
     private(set) var regexFocusToggleToken: Int = 0
     private(set) var isShowingColorConverter: Bool = false
     private(set) var colorOutput: ColorConversionOutput?
+    private(set) var isShowingCaseConverter: Bool = false
     var activeTransformDirection: TransformDirection = .encode {
         didSet {
             guard activeTransformDirection != oldValue, activeTransformSubcommand != nil else { return }
@@ -120,6 +121,7 @@ final class LauncherViewModel {
     private var enteredCronParserFromRootSearch: Bool = false
     private var enteredRegexTesterFromRootSearch: Bool = false
     private var enteredColorConverterFromRootSearch: Bool = false
+    private var enteredCaseConverterFromRootSearch: Bool = false
     private var enteredSystemAudioFromRootSearch: Bool = false
     private var enteredSystemVolumeFromRootSearch: Bool = false
     private var enteredSystemSettingsFromRootSearch: Bool = false
@@ -426,6 +428,7 @@ final class LauncherViewModel {
             || isShowingCronParser
             || isShowingRegexTester
             || isShowingColorConverter
+            || isShowingCaseConverter
             || activeSafariSubcommand != nil
             || activeSystemAudioDirection != nil
             || isSettingSystemVolume
@@ -515,6 +518,9 @@ final class LauncherViewModel {
         }
         if isShowingColorConverter {
             return ColorConverter.title
+        }
+        if isShowingCaseConverter {
+            return CaseConverter.title
         }
         if let safariSub = activeSafariSubcommand {
             return safariSub.title
@@ -737,7 +743,7 @@ final class LauncherViewModel {
 
         if let selected = selectedResult {
             switch selected.kind {
-            case .rootCommand, .aiSubcommand, .generatorSubcommand, .transformSubcommand, .timestampConverterSubcommand, .cronParserSubcommand, .regexTesterSubcommand, .colorConverterSubcommand, .windowSwitcher, .safariSubcommand, .scriptSource, .quicklink:
+            case .rootCommand, .aiSubcommand, .generatorSubcommand, .transformSubcommand, .timestampConverterSubcommand, .cronParserSubcommand, .regexTesterSubcommand, .colorConverterSubcommand, .caseConverterSubcommand, .windowSwitcher, .safariSubcommand, .scriptSource, .quicklink:
                 hints.append(FooterShortcutHint(key: "↩", label: "Select"))
             case .aiAskFallback:
                 hints.append(FooterShortcutHint(key: "↩", label: "Ask AI"))
@@ -827,7 +833,7 @@ final class LauncherViewModel {
                     hints.append(FooterShortcutHint(key: "↩", label: "Copy"))
                 }
                 hints.append(FooterShortcutHint(key: "⌘R", label: "Refresh"))
-            case .colorValue:
+            case .colorValue, .caseValue:
                 if settings.autoPasteOnSelect {
                     hints.append(FooterShortcutHint(key: "↩", label: "Paste"))
                     hints.append(FooterShortcutHint(key: "⌘↩", label: "Copy"))
@@ -967,6 +973,9 @@ final class LauncherViewModel {
         if isShowingColorConverter {
             return ColorConverter.searchPlaceholder
         }
+        if isShowingCaseConverter {
+            return CaseConverter.searchPlaceholder
+        }
         if let safariSub = activeSafariSubcommand {
             return safariSub.searchPlaceholder
         }
@@ -1044,6 +1053,8 @@ final class LauncherViewModel {
         self.isShowingColorConverter = false
         self.enteredColorConverterFromRootSearch = false
         self.colorOutput = nil
+        self.isShowingCaseConverter = false
+        self.enteredCaseConverterFromRootSearch = false
         self.activeSafariSubcommand = (effectiveRoot == .safari) ? initialSafariSubcommand : nil
         self.activeSystemAudioDirection = (effectiveRoot == .system) ? initialSystemAudioDirection : nil
         self.activeScriptSource = nil
@@ -1187,6 +1198,8 @@ final class LauncherViewModel {
         isShowingColorConverter = false
         enteredColorConverterFromRootSearch = false
         colorOutput = nil
+        isShowingCaseConverter = false
+        enteredCaseConverterFromRootSearch = false
         activeSafariSubcommand = nil
         activeSystemAudioDirection = nil
         audioDevices = []
@@ -1300,6 +1313,7 @@ final class LauncherViewModel {
         activeRootCommand = .developerTools
         activeGeneratorSubcommand = nil
         clearTransformState()
+        isShowingCaseConverter = false
         isShowingTimestampConverter = true
         statusMessage = nil
 
@@ -1442,6 +1456,7 @@ final class LauncherViewModel {
         isShowingCronParser = false
         isShowingRegexTester = false
         isShowingColorConverter = true
+        isShowingCaseConverter = false
         statusMessage = nil
 
         var prefill = ""
@@ -1452,6 +1467,36 @@ final class LauncherViewModel {
             if ColorConverter.parse(trimmed) != nil {
                 prefill = trimmed
             }
+        }
+
+        if query == prefill {
+            selectedIndex = 0
+            rebuildResults()
+        } else {
+            query = prefill
+            selectedIndex = 0
+        }
+    }
+
+    func enterCaseConverter() {
+        enteredCaseConverterFromRootSearch = (activeRootCommand == nil)
+        activeRootCommand = .developerTools
+        activeGeneratorSubcommand = nil
+        clearTransformState()
+        isShowingTimestampConverter = false
+        isShowingCronParser = false
+        isShowingRegexTester = false
+        isShowingColorConverter = false
+        colorOutput = nil
+        isShowingCaseConverter = true
+        statusMessage = nil
+
+        var prefill = ""
+        if settings.developerToolsAutoFillSelectedText,
+           let selected = TranslatorManager.readSelectedText(from: previousApp),
+           let sanitized = CaseConverter.sanitizedAutoFill(selected)
+        {
+            prefill = sanitized
         }
 
         if query == prefill {
@@ -2473,6 +2518,23 @@ final class LauncherViewModel {
             return
         }
 
+        if isShowingCaseConverter {
+            isShowingCaseConverter = false
+            emptyStateMessage = nil
+            if enteredCaseConverterFromRootSearch {
+                activeRootCommand = nil
+                enteredCaseConverterFromRootSearch = false
+            }
+            if query.isEmpty {
+                selectedIndex = 0
+                rebuildResults()
+            } else {
+                query = ""
+                selectedIndex = 0
+            }
+            return
+        }
+
         if isShowingColorConverter {
             isShowingColorConverter = false
             colorOutput = nil
@@ -2675,6 +2737,8 @@ final class LauncherViewModel {
         isShowingColorConverter = false
         enteredColorConverterFromRootSearch = false
         colorOutput = nil
+        isShowingCaseConverter = false
+        enteredCaseConverterFromRootSearch = false
         activeSafariSubcommand = nil
         activeSystemAudioDirection = nil
         enteredSystemAudioFromRootSearch = false
@@ -3065,6 +3129,9 @@ final class LauncherViewModel {
         case .colorConverterSubcommand:
             enterColorConverter()
 
+        case .caseConverterSubcommand:
+            enterCaseConverter()
+
         case .windowSwitcher:
             enterWindowSwitcher()
 
@@ -3263,6 +3330,18 @@ final class LauncherViewModel {
             onDismiss?()
             clipboardMonitor.pasteIntoPreviousApp(previousApp: target, autoPaste: shouldPaste)
 
+        case .caseValue(let item):
+            clipboardMonitor.copyToPasteboard(item.value, trackInHistory: true)
+            clipboardStore.addText(
+                item.value,
+                sourceApp: "CmdBar",
+                retentionDays: settings.clipboardRetentionDays
+            )
+            let shouldPaste = !copyOnly && settings.autoPasteOnSelect
+            let target = previousApp
+            onDismiss?()
+            clipboardMonitor.pasteIntoPreviousApp(previousApp: target, autoPaste: shouldPaste)
+
         case .updateAvailable(let update):
             onDismiss?()
             NSWorkspace.shared.open(update.releaseURL)
@@ -3424,6 +3503,35 @@ final class LauncherViewModel {
             emptyStateMessage = nil
             emptyStateActionTitle = nil
             selectedIndex = 0
+            return
+        }
+
+        if isShowingCaseConverter {
+            let items = CaseConverter.convert(trimmed)
+            results = items.enumerated().map { idx, item in
+                SearchResult(
+                    id: item.id,
+                    title: item.value,
+                    subtitle: item.label,
+                    category: .developerTools,
+                    symbolName: CaseConverter.symbolName,
+                    badge: "",
+                    appIcon: nil,
+                    kind: .caseValue(item),
+                    score: 10_000 - idx
+                )
+            }
+            if items.isEmpty {
+                emptyStateMessage = trimmed.isEmpty
+                    ? "Enter text to convert between cases"
+                    : "Enter text with letters or numbers to convert"
+            } else {
+                emptyStateMessage = nil
+            }
+            emptyStateActionTitle = nil
+            if selectedIndex >= results.count {
+                selectedIndex = max(0, results.count - 1)
+            }
             return
         }
 
@@ -3696,6 +3804,17 @@ final class LauncherViewModel {
                     symbolName: ColorConverter.symbolName,
                     appIcon: nil,
                     kind: .colorConverterSubcommand,
+                    score: score
+                )
+            } else if value == "case" {
+                base = SearchResult(
+                    id: "dev-sub-case",
+                    title: CaseConverter.title,
+                    subtitle: CaseConverter.subtitle,
+                    category: .developerTools,
+                    symbolName: CaseConverter.symbolName,
+                    appIcon: nil,
+                    kind: .caseConverterSubcommand,
                     score: score
                 )
             } else {
@@ -4068,6 +4187,25 @@ final class LauncherViewModel {
                         symbolName: ColorConverter.symbolName,
                         appIcon: nil,
                         kind: .colorConverterSubcommand,
+                        score: s + 480
+                    )
+                )
+            }
+
+            if let s = FuzzyMatcher.bestScore(
+                query: trimmed,
+                primary: CaseConverter.title,
+                keywords: CaseConverter.keywords
+            ) {
+                scored.append(
+                    SearchResult(
+                        id: "dev-sub-case",
+                        title: CaseConverter.title,
+                        subtitle: CaseConverter.subtitle,
+                        category: .developerTools,
+                        symbolName: CaseConverter.symbolName,
+                        appIcon: nil,
+                        kind: .caseConverterSubcommand,
                         score: s + 480
                     )
                 )
@@ -5375,6 +5513,18 @@ final class LauncherViewModel {
                     score: 10_000
                 )
             )
+            all.append(
+                SearchResult(
+                    id: "dev-sub-case",
+                    title: CaseConverter.title,
+                    subtitle: CaseConverter.subtitle,
+                    category: .developerTools,
+                    symbolName: CaseConverter.symbolName,
+                    appIcon: nil,
+                    kind: .caseConverterSubcommand,
+                    score: 10_000
+                )
+            )
             all.sort { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
             return all
         }
@@ -5480,6 +5630,24 @@ final class LauncherViewModel {
                     symbolName: ColorConverter.symbolName,
                     appIcon: nil,
                     kind: .colorConverterSubcommand,
+                    score: s
+                )
+            )
+        }
+        if let s = FuzzyMatcher.bestScore(
+            query: trimmed,
+            primary: CaseConverter.title,
+            keywords: CaseConverter.keywords
+        ) {
+            scored.append(
+                SearchResult(
+                    id: "dev-sub-case",
+                    title: CaseConverter.title,
+                    subtitle: CaseConverter.subtitle,
+                    category: .developerTools,
+                    symbolName: CaseConverter.symbolName,
+                    appIcon: nil,
+                    kind: .caseConverterSubcommand,
                     score: s
                 )
             )
