@@ -112,7 +112,7 @@ struct CmdBarTests {
             return true
         })
 
-        // Entering Developer Tools shows all 10 subcommands alphabetically
+        // Entering Developer Tools shows all 11 subcommands alphabetically
         vm.enterRootCommand(.developerTools)
         #expect(vm.results.map(\.title) == [
             "Base64",
@@ -124,6 +124,7 @@ struct CmdBarTests {
             "Lorem Ipsum",
             "MD5 Hash",
             "SHA-256 Hash",
+            "Timestamp Converter",
             "URL Encode / Decode",
         ])
 
@@ -833,7 +834,7 @@ struct CmdBarTests {
         vm.query = "jwt"
         #expect(vm.results.first?.title == "JWT Decode")
 
-        // Entering Developer Tools shows all 10 subcommands alphabetically
+        // Entering Developer Tools shows all 11 subcommands alphabetically
         vm.enterRootCommand(.developerTools)
         #expect(vm.results.map(\.title) == [
             "Base64",
@@ -845,6 +846,7 @@ struct CmdBarTests {
             "Lorem Ipsum",
             "MD5 Hash",
             "SHA-256 Hash",
+            "Timestamp Converter",
             "URL Encode / Decode",
         ])
 
@@ -880,6 +882,96 @@ struct CmdBarTests {
         #expect(destSettings.developerToolsAutoFillSelectedText == true)
         try destSettings.importSettingsData(data)
         #expect(destSettings.developerToolsAutoFillSelectedText == false)
+    }
+
+    // MARK: - Timestamp Converter
+
+    @Test func timestampConverterParsesAndFormatsAllUnits() {
+        let utc = TimeZone(secondsFromGMT: 0)!
+        let cet = TimeZone(secondsFromGMT: 3_600)!
+        let fixedNow = Date(timeIntervalSince1970: 1_700_003_600) // 1h after 1_700_000_000
+
+        // Empty input shows `now` with 8 rows (no Relative row)
+        let nowItems = TimestampConverter.convert("", now: fixedNow, timeZone: cet)
+        #expect(nowItems.count == 8)
+        #expect(nowItems.map(\.label) == [
+            "Local",
+            "ISO 8601 (UTC)",
+            "ISO 8601 (Local)",
+            "Unix Seconds",
+            "Unix Milliseconds",
+            "Unix Microseconds",
+            "Unix Nanoseconds",
+            "RFC 2822",
+        ])
+        #expect(nowItems.first { $0.label == "Unix Seconds" }?.value == "1700003600")
+
+        // Bare Unix seconds shows 9 rows including Relative
+        let secItems = TimestampConverter.convert("1700000000", now: fixedNow, timeZone: utc)
+        #expect(secItems.count == 9)
+        #expect(secItems.first { $0.label == "ISO 8601 (UTC)" }?.value == "2023-11-14T22:13:20Z")
+        #expect(secItems.first { $0.label == "Unix Milliseconds" }?.value == "1700000000000")
+        #expect(secItems.first { $0.label == "RFC 2822" }?.value == "Tue, 14 Nov 2023 22:13:20 GMT")
+        #expect(secItems.first { $0.label == "Relative" }?.value == "1h ago")
+
+        // Zero, negative, ISO 8601, and RFC 2822 inputs parse cleanly
+        let epochZero = TimestampConverter.convert("0", now: fixedNow, timeZone: utc)
+        #expect(epochZero.first { $0.label == "ISO 8601 (UTC)" }?.value == "1970-01-01T00:00:00Z")
+
+        let isoItems = TimestampConverter.convert("2023-11-14T22:13:20Z", now: fixedNow, timeZone: utc)
+        #expect(isoItems.first { $0.label == "Unix Seconds" }?.value == "1700000000")
+
+        let rfcItems = TimestampConverter.convert("Tue, 14 Nov 2023 22:13:20 GMT", now: fixedNow, timeZone: utc)
+        #expect(rfcItems.first { $0.label == "Unix Seconds" }?.value == "1700000000")
+
+        // Unrecognized input returns empty
+        #expect(TimestampConverter.convert("not a date", now: fixedNow, timeZone: utc).isEmpty)
+        #expect(TimestampConverter.parse("not a date") == nil)
+    }
+
+    @Test @MainActor func timestampConverterViewModelNavigationAndSearch() {
+        let suiteName = "cmdbar.test.timestamp.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        settings.developerToolsAutoFillSelectedText = false
+        let clipboardStore = ClipboardStore(databasePath: ":memory:", retentionDays: 30)
+        let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
+        let vm = LauncherViewModel(
+            settings: settings,
+            apps: Apps(searchPaths: []),
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor
+        )
+
+        // Root search finds Timestamp Converter
+        vm.query = "timestamp"
+        #expect(vm.results.first?.title == "Timestamp Converter")
+        #expect(RecentCommandID.identifier(for: .timestampConverterSubcommand) == "developer-tools:timestamp")
+
+        // Entering from Developer Tools shows 8 `now` rows and Refresh footer hint
+        vm.enterRootCommand(.developerTools)
+        vm.enterTimestampConverter()
+        #expect(vm.isShowingTimestampConverter == true)
+        #expect(vm.breadcrumbTitle == "Timestamp Converter")
+        #expect(vm.results.count == 8)
+        #expect(vm.emptyStateMessage == nil)
+        #expect(vm.footerHints.contains(FooterShortcutHint(key: "⌘R", label: "Refresh")))
+
+        // Typing a timestamp updates rows live; invalid input shows empty state
+        vm.query = "1700000000"
+        #expect(vm.results.count == 9)
+        #expect(vm.results.first { $0.subtitle == "ISO 8601 (UTC)" }?.title == "2023-11-14T22:13:20Z")
+
+        vm.query = "invalid"
+        #expect(vm.results.isEmpty)
+        #expect(vm.emptyStateMessage != nil)
+
+        // Back navigates to Developer Tools
+        vm.navigateBack()
+        #expect(vm.isShowingTimestampConverter == false)
+        #expect(vm.activeRootCommand == .developerTools)
     }
 
     // MARK: - Apps Settings & Custom Search Paths

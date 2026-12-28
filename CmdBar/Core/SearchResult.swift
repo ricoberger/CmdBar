@@ -183,6 +183,8 @@ enum RecentCommandID {
             return "developer-tools:generator-\(sub.rawValue)"
         case .transformSubcommand(let sub):
             return "developer-tools:transform-\(sub.rawValue)"
+        case .timestampConverterSubcommand:
+            return "developer-tools:timestamp"
         case .safariSubcommand(let sub):
             return "safari:\(sub.rawValue)"
         case .windowSwitcher:
@@ -205,8 +207,8 @@ enum RecentCommandID {
         case .updateAvailable, .aiAskFallback, .aiHistoryItem, .safariTab,
              .safariBookmark, .safariReadingListItem, .calculator,
              .unitConversion, .calendarEvent, .menuBarItem, .note, .reminder,
-             .file, .openWindow, .clipboard, .generatorValue, .startTimer,
-             .activeTimer, .emoji, .scriptItem, .stockWatchlist,
+             .file, .openWindow, .clipboard, .generatorValue, .timestampValue,
+             .startTimer, .activeTimer, .emoji, .scriptItem, .stockWatchlist,
              .stockSearchMatch, .audioDevice, .setVolume:
             return nil
         }
@@ -263,6 +265,7 @@ enum SearchResultKind {
     case aiHistoryItem(AIConversationSummary)
     case generatorSubcommand(GeneratorSubcommand)
     case transformSubcommand(TransformSubcommand)
+    case timestampConverterSubcommand
     case windowSwitcher
     case safariSubcommand(SafariSubcommand)
     case safariTab(SafariTab)
@@ -280,6 +283,7 @@ enum SearchResultKind {
     case openWindow(OpenWindowItem)
     case clipboard(ClipboardEntry)
     case generatorValue(GeneratorPreview)
+    case timestampValue(TimestampFormatItem)
     case startTimer(TimerDraft)
     case activeTimer(TimerItem)
     case emoji(EmojiItem, String)
