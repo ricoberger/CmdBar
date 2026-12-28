@@ -1120,6 +1120,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
             case kVK_Return, kVK_ANSI_KeypadEnter:
                 let copyOnly = mods.contains(.command)
+                if self.viewModel.isShowingCronParser {
+                    self.viewModel.copyCronExpression(copyOnly: copyOnly)
+                    return nil
+                }
                 self.viewModel.executeSelected(copyOnly: copyOnly)
                 return nil
 
@@ -1133,6 +1137,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             case kVK_Tab where mods.isEmpty || mods == .shift:
                 if self.viewModel.activeGeneratorSubcommand == .uuid {
                     self.viewModel.cycleUUIDVersion(by: mods == .shift ? -1 : 1)
+                    return nil
+                }
+                if self.viewModel.isShowingCronParser {
+                    self.viewModel.cycleCronTimeZoneMode(by: mods == .shift ? -1 : 1)
                     return nil
                 }
                 if self.viewModel.activeRootCommand == .calendar && !self.viewModel.isCreatingCalendarEvent {

@@ -41,6 +41,8 @@ struct LauncherView: View {
                 translatorView
             } else if viewModel.activeTransformSubcommand != nil {
                 transformView
+            } else if viewModel.isShowingCronParser {
+                cronParserView
             } else if viewModel.activeRootCommand == .dictation {
                 dictationView
             } else if viewModel.isShowingAIChat {
@@ -192,16 +194,6 @@ struct LauncherView: View {
                 .onSubmit {
                     viewModel.executeSelected()
                 }
-
-                if !viewModel.query.isEmpty {
-                    Button {
-                        viewModel.query = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                }
             }
 
             if viewModel.isShowingAIChat {
@@ -329,6 +321,29 @@ struct LauncherView: View {
                     }
                 } label: {
                     Text(viewModel.activeTransformDirection.title)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.primary)
+                }
+                .menuStyle(.borderlessButton)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Color.primary.opacity(0.08), in: Capsule())
+                .fixedSize()
+            } else if viewModel.isShowingCronParser {
+                Menu {
+                    ForEach(CronTimeZoneMode.allCases) { mode in
+                        Button {
+                            viewModel.activeCronTimeZoneMode = mode
+                        } label: {
+                            if viewModel.activeCronTimeZoneMode == mode {
+                                Label(mode.title, systemImage: "checkmark")
+                            } else {
+                                Text(mode.title)
+                            }
+                        }
+                    }
+                } label: {
+                    Text(viewModel.activeCronTimeZoneMode.title)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(.primary)
                 }
@@ -1616,6 +1631,209 @@ struct LauncherView: View {
                 isTranslatorInputFocused = true
             }
         }
+    }
+
+    private var cronParserView: some View {
+        let trimmed = viewModel.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let result = viewModel.cronResult
+
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                if trimmed.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Common Schedules")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.secondary)
+
+                        LazyVGrid(
+                            columns: [
+                                GridItem(.flexible(), spacing: 8),
+                                GridItem(.flexible(), spacing: 8),
+                            ],
+                            spacing: 8
+                        ) {
+                            ForEach(CronParser.presets) { preset in
+                                Button {
+                                    viewModel.selectCronPreset(preset)
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        Text(preset.expression)
+                                            .font(.system(size: 12, weight: .medium, design: .monospaced))
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(1)
+                                        Spacer(minLength: 4)
+                                        Text(preset.label)
+                                            .font(.system(size: 11))
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                            .truncationMode(.tail)
+                                    }
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 7)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Field Reference")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.secondary)
+
+                        HStack(spacing: 6) {
+                            ForEach(
+                                [
+                                    ("Minute", "0–59"),
+                                    ("Hour", "0–23"),
+                                    ("Day (Mo)", "1–31"),
+                                    ("Month", "1–12"),
+                                    ("Day (Wk)", "0–6"),
+                                ],
+                                id: \.0
+                            ) { name, range in
+                                VStack(spacing: 2) {
+                                    Text(name)
+                                        .font(.system(size: 11, weight: .medium))
+                                        .foregroundStyle(.primary)
+                                    Text(range)
+                                        .font(.system(size: 11, design: .monospaced))
+                                        .foregroundStyle(.secondary)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 6)
+                                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 7))
+                            }
+                        }
+
+                        Text("Operators")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(.top, 4)
+
+                        HStack(spacing: 6) {
+                            ForEach(
+                                [
+                                    ("*", "Any"),
+                                    (",", "List"),
+                                    ("-", "Range"),
+                                    ("/", "Step"),
+                                    ("@", "Macros"),
+                                ],
+                                id: \.0
+                            ) { symbol, label in
+                                VStack(spacing: 2) {
+                                    Text(symbol)
+                                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                                        .foregroundStyle(.primary)
+                                    Text(label)
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(.secondary)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 6)
+                                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 7))
+                            }
+                        }
+                    }
+                } else {
+                    // Description or error banner
+                    VStack(alignment: .leading, spacing: 4) {
+                        if let description = result.description {
+                            Text("“\(description)”")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(.primary)
+                                .textSelection(.enabled)
+                        } else if let error = result.errorMessage {
+                            Label(error, systemImage: "exclamationmark.triangle")
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(.red)
+                        }
+
+                        if let expanded = result.expandedExpression {
+                            Text("\(result.expression) → \(expanded)")
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .background(
+                        (result.errorMessage != nil ? Color.red.opacity(0.08) : Color.primary.opacity(0.06)),
+                        in: RoundedRectangle(cornerRadius: 8)
+                    )
+
+                    // 5-field breakdown
+                    if !result.fields.isEmpty {
+                        HStack(spacing: 6) {
+                            ForEach(result.fields) { field in
+                                let hasError = field.errorMessage != nil
+                                VStack(spacing: 3) {
+                                    Text(field.name)
+                                        .font(.system(size: 10, weight: .medium))
+                                        .foregroundStyle(hasError ? .red : .secondary)
+                                        .lineLimit(1)
+                                    Text(field.rawToken)
+                                        .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                                        .foregroundStyle(hasError ? .red : .primary)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                    Text(field.summary)
+                                        .font(.system(size: 10))
+                                        .foregroundStyle(hasError ? .red : .secondary)
+                                        .lineLimit(1)
+                                        .truncationMode(.tail)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 7)
+                                .background(
+                                    hasError ? Color.red.opacity(0.10) : Color.primary.opacity(0.05),
+                                    in: RoundedRectangle(cornerRadius: 7)
+                                )
+                            }
+                        }
+                    }
+
+                    // Next 5 runs
+                    if result.isValid {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Next Runs (\(viewModel.activeCronTimeZoneMode.title))")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(.secondary)
+
+                            if result.nextRuns.isEmpty {
+                                Text("No upcoming runs found within the next 10 years.")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                VStack(spacing: 4) {
+                                    ForEach(result.nextRuns) { run in
+                                        HStack {
+                                            Text(run.formatted)
+                                                .font(.system(size: 12, design: .monospaced))
+                                                .foregroundStyle(.primary)
+                                                .textSelection(.enabled)
+                                            Spacer()
+                                            Text(run.relative)
+                                                .font(.system(size: 11))
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 5)
+                                        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(14)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var transformView: some View {

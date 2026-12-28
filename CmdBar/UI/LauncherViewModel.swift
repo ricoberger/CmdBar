@@ -51,6 +51,14 @@ final class LauncherViewModel {
     private(set) var activeGeneratorSubcommand: GeneratorSubcommand?
     private(set) var activeTransformSubcommand: TransformSubcommand?
     private(set) var isShowingTimestampConverter: Bool = false
+    private(set) var isShowingCronParser: Bool = false
+    var activeCronTimeZoneMode: CronTimeZoneMode = .local {
+        didSet {
+            guard activeCronTimeZoneMode != oldValue, isShowingCronParser else { return }
+            recomputeCronResult()
+        }
+    }
+    private(set) var cronResult: CronParseResult = CronParser.parse("")
     var activeTransformDirection: TransformDirection = .encode {
         didSet {
             guard activeTransformDirection != oldValue, activeTransformSubcommand != nil else { return }
@@ -92,6 +100,7 @@ final class LauncherViewModel {
     private var enteredGeneratorSubcommandFromRootSearch: Bool = false
     private var enteredTransformSubcommandFromRootSearch: Bool = false
     private var enteredTimestampConverterFromRootSearch: Bool = false
+    private var enteredCronParserFromRootSearch: Bool = false
     private var enteredSystemAudioFromRootSearch: Bool = false
     private var enteredSystemVolumeFromRootSearch: Bool = false
     private var enteredSystemSettingsFromRootSearch: Bool = false
@@ -395,6 +404,7 @@ final class LauncherViewModel {
             || activeGeneratorSubcommand != nil
             || activeTransformSubcommand != nil
             || isShowingTimestampConverter
+            || isShowingCronParser
             || activeSafariSubcommand != nil
             || activeSystemAudioDirection != nil
             || isSettingSystemVolume
@@ -475,6 +485,9 @@ final class LauncherViewModel {
         }
         if isShowingTimestampConverter {
             return TimestampConverter.title
+        }
+        if isShowingCronParser {
+            return CronParser.title
         }
         if let safariSub = activeSafariSubcommand {
             return safariSub.title
@@ -661,9 +674,27 @@ final class LauncherViewModel {
             return hints
         }
 
+        if isShowingCronParser {
+            if cronResult.isValid {
+                hints.append(FooterShortcutHint(
+                    key: "↩",
+                    label: settings.autoPasteOnSelect ? "Paste" : "Copy"
+                ))
+                if settings.autoPasteOnSelect {
+                    hints.append(FooterShortcutHint(key: "⌘↩", label: "Copy"))
+                }
+            }
+            hints.append(FooterShortcutHint(key: "⇥", label: "Timezone"))
+            if cronResult.isValid {
+                hints.append(FooterShortcutHint(key: "⌘R", label: "Refresh"))
+            }
+            hints.append(FooterShortcutHint(key: "⎋", label: "Back"))
+            return hints
+        }
+
         if let selected = selectedResult {
             switch selected.kind {
-            case .rootCommand, .aiSubcommand, .generatorSubcommand, .transformSubcommand, .timestampConverterSubcommand, .windowSwitcher, .safariSubcommand, .scriptSource, .quicklink:
+            case .rootCommand, .aiSubcommand, .generatorSubcommand, .transformSubcommand, .timestampConverterSubcommand, .cronParserSubcommand, .windowSwitcher, .safariSubcommand, .scriptSource, .quicklink:
                 hints.append(FooterShortcutHint(key: "↩", label: "Select"))
             case .aiAskFallback:
                 hints.append(FooterShortcutHint(key: "↩", label: "Ask AI"))
@@ -873,6 +904,9 @@ final class LauncherViewModel {
         if isShowingTimestampConverter {
             return TimestampConverter.searchPlaceholder
         }
+        if isShowingCronParser {
+            return CronParser.searchPlaceholder
+        }
         if let safariSub = activeSafariSubcommand {
             return safariSub.searchPlaceholder
         }
@@ -939,6 +973,9 @@ final class LauncherViewModel {
         self.activeGeneratorSubcommand = nil
         self.isShowingTimestampConverter = false
         self.enteredTimestampConverterFromRootSearch = false
+        self.isShowingCronParser = false
+        self.enteredCronParserFromRootSearch = false
+        self.cronResult = CronParser.parse("")
         self.activeSafariSubcommand = (effectiveRoot == .safari) ? initialSafariSubcommand : nil
         self.activeSystemAudioDirection = (effectiveRoot == .system) ? initialSystemAudioDirection : nil
         self.activeScriptSource = nil
@@ -1071,6 +1108,9 @@ final class LauncherViewModel {
         activeGeneratorSubcommand = nil
         isShowingTimestampConverter = false
         enteredTimestampConverterFromRootSearch = false
+        isShowingCronParser = false
+        enteredCronParserFromRootSearch = false
+        cronResult = CronParser.parse("")
         activeSafariSubcommand = nil
         activeSystemAudioDirection = nil
         audioDevices = []
@@ -1204,6 +1244,65 @@ final class LauncherViewModel {
             query = prefill
             selectedIndex = 0
         }
+    }
+
+    func enterCronParser() {
+        enteredCronParserFromRootSearch = (activeRootCommand == nil)
+        activeRootCommand = .developerTools
+        activeGeneratorSubcommand = nil
+        clearTransformState()
+        isShowingTimestampConverter = false
+        isShowingCronParser = true
+        statusMessage = nil
+
+        var prefill = ""
+        if settings.developerToolsAutoFillSelectedText,
+           let selected = TranslatorManager.readSelectedText(from: previousApp)
+        {
+            let trimmed = selected.trimmingCharacters(in: .whitespacesAndNewlines)
+            if CronParser.isValidExpression(trimmed) {
+                prefill = trimmed
+            }
+        }
+
+        if query == prefill {
+            selectedIndex = 0
+            rebuildResults()
+        } else {
+            query = prefill
+            selectedIndex = 0
+        }
+    }
+
+    func selectCronPreset(_ preset: CronPreset) {
+        query = preset.expression
+    }
+
+    func cycleCronTimeZoneMode(by delta: Int) {
+        guard isShowingCronParser else { return }
+        let all = CronTimeZoneMode.allCases
+        let currentIndex = all.firstIndex(of: activeCronTimeZoneMode) ?? 0
+        let nextIndex = (currentIndex + delta + all.count) % all.count
+        activeCronTimeZoneMode = all[nextIndex]
+    }
+
+    func copyCronExpression(copyOnly: Bool) {
+        guard isShowingCronParser, cronResult.isValid else { return }
+        let value = cronResult.expression
+        clipboardMonitor.copyToPasteboard(value, trackInHistory: true)
+        clipboardStore.addText(
+            value,
+            sourceApp: "CmdBar",
+            retentionDays: settings.clipboardRetentionDays
+        )
+        let shouldPaste = !copyOnly && settings.autoPasteOnSelect
+        let target = previousApp
+        onDismiss?()
+        clipboardMonitor.pasteIntoPreviousApp(previousApp: target, autoPaste: shouldPaste)
+    }
+
+    private func recomputeCronResult() {
+        cronResult = CronParser.parse(query, timeZone: activeCronTimeZoneMode.timeZone)
     }
 
     func cycleTransformDirection(by delta: Int) {
@@ -2199,6 +2298,23 @@ final class LauncherViewModel {
             return
         }
 
+        if isShowingCronParser {
+            isShowingCronParser = false
+            cronResult = CronParser.parse("")
+            if enteredCronParserFromRootSearch {
+                activeRootCommand = nil
+                enteredCronParserFromRootSearch = false
+            }
+            if query.isEmpty {
+                selectedIndex = 0
+                rebuildResults()
+            } else {
+                query = ""
+                selectedIndex = 0
+            }
+            return
+        }
+
         if isShowingTimestampConverter {
             isShowingTimestampConverter = false
             emptyStateMessage = nil
@@ -2336,6 +2452,9 @@ final class LauncherViewModel {
         activeGeneratorSubcommand = nil
         isShowingTimestampConverter = false
         enteredTimestampConverterFromRootSearch = false
+        isShowingCronParser = false
+        enteredCronParserFromRootSearch = false
+        cronResult = CronParser.parse("")
         activeSafariSubcommand = nil
         activeSystemAudioDirection = nil
         enteredSystemAudioFromRootSearch = false
@@ -2405,7 +2524,8 @@ final class LauncherViewModel {
               activeGeneratorPreview == nil,
               activeRootCommand != .translator,
               activeRootCommand != .dictation,
-              activeTransformSubcommand == nil
+              activeTransformSubcommand == nil,
+              !isShowingCronParser
         else { return false }
         return selectedResult?.supportsPreview == true
     }
@@ -2563,6 +2683,10 @@ final class LauncherViewModel {
             rebuildResults()
             return
         }
+        if isShowingCronParser {
+            recomputeCronResult()
+            return
+        }
         guard activeGeneratorSubcommand?.supportsRegenerate == true else { return }
         rebuildResults()
     }
@@ -2710,6 +2834,9 @@ final class LauncherViewModel {
 
         case .timestampConverterSubcommand:
             enterTimestampConverter()
+
+        case .cronParserSubcommand:
+            enterCronParser()
 
         case .windowSwitcher:
             enterWindowSwitcher()
@@ -3011,6 +3138,15 @@ final class LauncherViewModel {
 
         activeGeneratorPreview = nil
 
+        if isShowingCronParser {
+            recomputeCronResult()
+            results = []
+            emptyStateMessage = nil
+            emptyStateActionTitle = nil
+            selectedIndex = 0
+            return
+        }
+
         if isShowingTimestampConverter {
             let items = TimestampConverter.convert(trimmed)
             results = items.enumerated().map { idx, item in
@@ -3246,6 +3382,17 @@ final class LauncherViewModel {
                     symbolName: TimestampConverter.symbolName,
                     appIcon: nil,
                     kind: .timestampConverterSubcommand,
+                    score: score
+                )
+            } else if value == "cron" {
+                base = SearchResult(
+                    id: "dev-sub-cron",
+                    title: CronParser.title,
+                    subtitle: CronParser.subtitle,
+                    category: .developerTools,
+                    symbolName: CronParser.symbolName,
+                    appIcon: nil,
+                    kind: .cronParserSubcommand,
                     score: score
                 )
             } else {
@@ -3561,6 +3708,25 @@ final class LauncherViewModel {
                         symbolName: TimestampConverter.symbolName,
                         appIcon: nil,
                         kind: .timestampConverterSubcommand,
+                        score: s + 480
+                    )
+                )
+            }
+
+            if let s = FuzzyMatcher.bestScore(
+                query: trimmed,
+                primary: CronParser.title,
+                keywords: CronParser.keywords
+            ) {
+                scored.append(
+                    SearchResult(
+                        id: "dev-sub-cron",
+                        title: CronParser.title,
+                        subtitle: CronParser.subtitle,
+                        category: .developerTools,
+                        symbolName: CronParser.symbolName,
+                        appIcon: nil,
+                        kind: .cronParserSubcommand,
                         score: s + 480
                     )
                 )
@@ -4832,6 +4998,18 @@ final class LauncherViewModel {
                     score: 10_000
                 )
             )
+            all.append(
+                SearchResult(
+                    id: "dev-sub-cron",
+                    title: CronParser.title,
+                    subtitle: CronParser.subtitle,
+                    category: .developerTools,
+                    symbolName: CronParser.symbolName,
+                    appIcon: nil,
+                    kind: .cronParserSubcommand,
+                    score: 10_000
+                )
+            )
             all.sort { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
             return all
         }
@@ -4883,6 +5061,24 @@ final class LauncherViewModel {
                     symbolName: TimestampConverter.symbolName,
                     appIcon: nil,
                     kind: .timestampConverterSubcommand,
+                    score: s
+                )
+            )
+        }
+        if let s = FuzzyMatcher.bestScore(
+            query: trimmed,
+            primary: CronParser.title,
+            keywords: CronParser.keywords
+        ) {
+            scored.append(
+                SearchResult(
+                    id: "dev-sub-cron",
+                    title: CronParser.title,
+                    subtitle: CronParser.subtitle,
+                    category: .developerTools,
+                    symbolName: CronParser.symbolName,
+                    appIcon: nil,
+                    kind: .cronParserSubcommand,
                     score: s
                 )
             )

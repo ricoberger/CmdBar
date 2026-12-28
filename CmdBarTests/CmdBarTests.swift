@@ -112,10 +112,11 @@ struct CmdBarTests {
             return true
         })
 
-        // Entering Developer Tools shows all 11 subcommands alphabetically
+        // Entering Developer Tools shows all 12 subcommands alphabetically
         vm.enterRootCommand(.developerTools)
         #expect(vm.results.map(\.title) == [
             "Base64",
+            "Cron Parser",
             "Generate Hex",
             "Generate PIN",
             "Generate String",
@@ -834,10 +835,11 @@ struct CmdBarTests {
         vm.query = "jwt"
         #expect(vm.results.first?.title == "JWT Decode")
 
-        // Entering Developer Tools shows all 11 subcommands alphabetically
+        // Entering Developer Tools shows all 12 subcommands alphabetically
         vm.enterRootCommand(.developerTools)
         #expect(vm.results.map(\.title) == [
             "Base64",
+            "Cron Parser",
             "Generate Hex",
             "Generate PIN",
             "Generate String",
@@ -971,6 +973,117 @@ struct CmdBarTests {
         // Back navigates to Developer Tools
         vm.navigateBack()
         #expect(vm.isShowingTimestampConverter == false)
+        #expect(vm.activeRootCommand == .developerTools)
+    }
+
+    // MARK: - Cron Parser
+
+    @Test func cronParserHandlesStandardExpressionsMacrosAndErrors() {
+        let utc = TimeZone(secondsFromGMT: 0)!
+        // 2026-01-01 00:00:00 UTC (Thursday)
+        let fixedNow = Date(timeIntervalSince1970: 1_767_225_600)
+
+        let every5 = CronParser.parse("*/5 * * * *", now: fixedNow, timeZone: utc)
+        #expect(every5.isValid)
+        #expect(every5.description == "Every 5 minutes.")
+        #expect(every5.fields.count == 5)
+        #expect(every5.nextRuns.count == 5)
+        #expect(every5.nextRuns[0].date == Date(timeIntervalSince1970: 1_767_225_900)) // 00:05
+        #expect(every5.nextRuns[1].date == Date(timeIntervalSince1970: 1_767_226_200)) // 00:10
+
+        let weekdays = CronParser.parse("0 9 * * MON-FRI", now: fixedNow, timeZone: utc)
+        #expect(weekdays.isValid)
+        #expect(weekdays.description == "At 09:00 on every day-of-week from Monday through Friday.")
+        #expect(weekdays.nextRuns.count == 5)
+        #expect(weekdays.nextRuns[0].formatted.contains("2026-01-01 09:00"))
+
+        // Sunday as 7 and range 5-7
+        let sun7 = CronParser.parse("5 4 * * 7", now: fixedNow, timeZone: utc)
+        #expect(sun7.isValid)
+        #expect(sun7.description == "At 04:05 on Sunday.")
+        #expect(sun7.nextRuns[0].formatted.contains("2026-01-04 04:05"))
+
+        // Macro expansion
+        let daily = CronParser.parse("@daily", now: fixedNow, timeZone: utc)
+        #expect(daily.isValid)
+        #expect(daily.expandedExpression == "0 0 * * *")
+        #expect(daily.description == "At 00:00.")
+        #expect(daily.nextRuns[0].formatted.contains("2026-01-02 00:00"))
+
+        // Vixie OR semantics when both dom and dow are restricted
+        let vixieOr = CronParser.parse("0 0 15 * MON", now: fixedNow, timeZone: utc)
+        #expect(vixieOr.isValid)
+        #expect(vixieOr.description == "At 00:00 on day-of-month 15 and on Monday.")
+        // Jan 5 is Monday (before Jan 15)
+        #expect(vixieOr.nextRuns[0].formatted.contains("2026-01-05 00:00"))
+
+        // Impossible date (Feb 31) terminates cleanly with 0 runs
+        let impossible = CronParser.parse("0 0 31 2 *", now: fixedNow, timeZone: utc)
+        #expect(impossible.isValid)
+        #expect(impossible.nextRuns.isEmpty)
+
+        // Validation errors
+        let badFieldCount = CronParser.parse("* * * *")
+        #expect(!badFieldCount.isValid)
+        #expect(badFieldCount.errorMessage?.contains("Expected 5 fields") == true)
+
+        let badMinute = CronParser.parse("99 * * * *")
+        #expect(!badMinute.isValid)
+        #expect(badMinute.fields[0].errorMessage != nil)
+        #expect(badMinute.fields[1].errorMessage == nil)
+
+        let badMacro = CronParser.parse("@every5m")
+        #expect(!badMacro.isValid)
+        #expect(badMacro.errorMessage?.contains("Unknown cron macro") == true)
+    }
+
+    @Test @MainActor func cronParserViewModelNavigationAndTimezoneCycling() {
+        let suiteName = "cmdbar.test.cron.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        settings.developerToolsAutoFillSelectedText = false
+        let clipboardStore = ClipboardStore(databasePath: ":memory:", retentionDays: 30)
+        let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
+        let vm = LauncherViewModel(
+            settings: settings,
+            apps: Apps(searchPaths: []),
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor
+        )
+
+        // Root search finds Cron Parser
+        vm.query = "crontab"
+        #expect(vm.results.first?.title == "Cron Parser")
+        #expect(RecentCommandID.identifier(for: .cronParserSubcommand) == "developer-tools:cron")
+
+        // Enter from Developer Tools
+        vm.enterRootCommand(.developerTools)
+        vm.enterCronParser()
+        #expect(vm.isShowingCronParser == true)
+        #expect(vm.breadcrumbTitle == "Cron Parser")
+        #expect(vm.activeCronTimeZoneMode == .local)
+        #expect(!vm.cronResult.isValid)
+
+        // Selecting a preset populates query and computes runs
+        vm.selectCronPreset(CronParser.presets[0])
+        #expect(vm.query == "*/5 * * * *")
+        #expect(vm.cronResult.isValid)
+        #expect(vm.cronResult.nextRuns.count == 5)
+        #expect(vm.footerHints.contains(FooterShortcutHint(key: "⇥", label: "Timezone")))
+        #expect(vm.footerHints.contains(FooterShortcutHint(key: "⌘R", label: "Refresh")))
+
+        // Tab cycles Local -> UTC -> Local
+        vm.cycleCronTimeZoneMode(by: 1)
+        #expect(vm.activeCronTimeZoneMode == .utc)
+        #expect(vm.cronResult.nextRuns.first?.formatted.hasSuffix("GMT") == true || vm.cronResult.nextRuns.first?.formatted.hasSuffix("UTC") == true)
+        vm.cycleCronTimeZoneMode(by: 1)
+        #expect(vm.activeCronTimeZoneMode == .local)
+
+        // Back returns to Developer Tools
+        vm.navigateBack()
+        #expect(vm.isShowingCronParser == false)
         #expect(vm.activeRootCommand == .developerTools)
     }
 

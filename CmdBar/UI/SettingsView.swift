@@ -1999,6 +1999,9 @@ struct SettingsView: View {
             if value == "timestamp" {
                 return TimestampConverter.title
             }
+            if value == "cron" {
+                return CronParser.title
+            }
             return value
         case "safari":
             return SafariSubcommand(rawValue: value)?.title ?? value

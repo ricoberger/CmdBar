@@ -28,6 +28,20 @@ Inside **Generate String**, **Generate PIN**, **Generate Hex** (`1–256`), and
 **Lorem Ipsum** (`1–650`), type a number in the search field to adjust the
 generated length or word count live.
 
+### Cron Parser
+
+- **Cron Parser** — Explain standard 5-field Vixie/POSIX cron expressions
+  (`minute hour day-of-month month day-of-week`, supporting `*`, `,`, `-`, `/`,
+  `JAN–DEC`, `SUN–SAT`, and `0`/`7` for Sunday) and `@` macros (`@hourly`,
+  `@daily`, `@midnight`, `@weekly`, `@monthly`, `@yearly`, `@annually`). Shows a
+  human-readable schedule summary, a 5-field breakdown strip highlighting any
+  syntax error per field, and the next 5 scheduled run times in **Local** or
+  **UTC** (`⇥` / `⇧⇥` or search-bar menu). Opening with an empty query shows
+  clickable common schedules and a field/operator reference; pressing `↩` / `⌘↩`
+  pastes/copies the cron expression, and `⌘R` refreshes upcoming run times. When
+  **Auto-fill selected text** is enabled, valid cron expressions selected in the
+  frontmost app are pre-filled automatically.
+
 ### Timestamp Converter
 
 - **Timestamp Converter** — Convert Unix timestamps (`s`, `ms`, `µs`, `ns`,
@@ -60,14 +74,14 @@ Dual-pane text encoder, decoder, hasher, and JWT inspector powered by
 
 ## Shortcuts
 
-| Shortcut   | Action                                                                         |
-| ---------- | ------------------------------------------------------------------------------ |
-| `↩`        | Copy and auto-paste generated or transformed output                            |
-| `⌘↩`       | Copy output only                                                               |
-| `⇧↩`       | Insert newline in the input pane (text transforms)                             |
-| `⇥` / `⇧⇥` | Switch UUID version (`v4` / `v7`) or **Encode** / **Decode** mode              |
-| `⌘R`       | Regenerate a new value (generators) or refresh `now` (**Timestamp Converter**) |
-| `⎋`        | Navigate back                                                                  |
+| Shortcut   | Action                                                                                                    |
+| ---------- | --------------------------------------------------------------------------------------------------------- |
+| `↩`        | Copy and auto-paste generated or transformed output                                                       |
+| `⌘↩`       | Copy output only                                                                                          |
+| `⇧↩`       | Insert newline in the input pane (text transforms)                                                        |
+| `⇥` / `⇧⇥` | Switch UUID version (`v4` / `v7`), **Encode** / **Decode** mode, or **Local** / **UTC** (**Cron Parser**) |
+| `⌘R`       | Regenerate a new value (generators) or refresh `now` (**Timestamp Converter** / **Cron Parser**)          |
+| `⎋`        | Navigate back                                                                                             |
 
 ## Settings (`Settings → Developer Tools`)
 

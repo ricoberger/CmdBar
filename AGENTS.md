@@ -81,14 +81,18 @@ Core features:
   `⇧⇥` or search-bar menu), a multi-format **Timestamp Converter**
   (`TimestampConverter.swift`: Local, ISO 8601 UTC/Local, Unix s/ms/µs/ns, RFC
   2822, Relative; opens to `now`, refreshes on `⌘R`, pre-fills valid
-  `AXSelectedText`), and dual-pane text transforms (`Transform.swift`,
-  `Foundation` + `CryptoKit`: **Base64**, **URL Encode / Decode**, **MD5 Hash**,
-  **SHA-256 Hash**, **JWT Decode**; Encode/Decode via `⇥` / `⇧⇥`, tolerant
-  standard + Base64URL + unpadded decode, RFC 3986 component URL encode, JWT
-  `Bearer ` stripping + sorted pretty JSON + `exp` caption, `↩` Paste / `⌘↩`
-  Copy / `⇧↩` Newline). Configurable in **Settings → Developer Tools** (optional
-  global shortcut, `AXSelectedText` auto-fill, default generator lengths, and
-  random string character sets).
+  `AXSelectedText`), a `crontab.guru`-style **Cron Parser** (`CronParser.swift`:
+  standard 5-field Vixie/POSIX cron + `@` macros, human description, 5-field
+  breakdown with per-field errors, next 5 runs in Local/UTC via `⇥` / `⇧⇥`,
+  clickable presets + syntax reference when empty, valid `AXSelectedText`
+  pre-fill, `↩` Paste / `⌘↩` Copy expression), and dual-pane text transforms
+  (`Transform.swift`, `Foundation` + `CryptoKit`: **Base64**, **URL Encode /
+  Decode**, **MD5 Hash**, **SHA-256 Hash**, **JWT Decode**; Encode/Decode via
+  `⇥` / `⇧⇥`, tolerant standard + Base64URL + unpadded decode, RFC 3986
+  component URL encode, JWT `Bearer ` stripping + sorted pretty JSON + `exp`
+  caption, `↩` Paste / `⌘↩` Copy / `⇧↩` Newline). Configurable in **Settings →
+  Developer Tools** (optional global shortcut, `AXSelectedText` auto-fill,
+  default generator lengths, and random string character sets).
 - **Menu Bar**: Indexes enabled leaf menu bar items of the frontmost app
   (`previousApp`) via Accessibility (`AXUIElement`) in `MenuBar.swift`
   (excluding Apple menu, separators, disabled items, and non-leaf submenu
@@ -236,6 +240,7 @@ CmdBar/
 │   │   ├── TimeZoneConverter.swift     # Offline world clock (`time in <place>`) & 24h timezone conversion
 │   │   └── UnitConverter.swift         # Inline physical/digital unit converter & unified converter orchestration
 │   ├── DeveloperTools/
+│   │   ├── CronParser.swift        # 5-field POSIX/Vixie cron + @macro parser, description & next-run calculator
 │   │   ├── Generator.swift         # Secure Generator & GeneratorSubcommand (String, PIN, UUID, Hex, Lorem Ipsum)
 │   │   ├── TimestampConverter.swift # Multi-format Unix/ISO 8601/RFC 2822 timestamp converter
 │   │   └── Transform.swift         # Dual-pane Base64/URL encode & decode, MD5/SHA-256 hashes & JWT decoder
