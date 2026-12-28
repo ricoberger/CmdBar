@@ -59,6 +59,21 @@ final class LauncherViewModel {
         }
     }
     private(set) var cronResult: CronParseResult = CronParser.parse("")
+    private(set) var isShowingRegexTester: Bool = false
+    var regexTestText: String = "" {
+        didSet {
+            guard regexTestText != oldValue, isShowingRegexTester else { return }
+            recomputeRegexResult()
+        }
+    }
+    var regexFlags: RegexFlags = RegexFlags() {
+        didSet {
+            guard regexFlags != oldValue, isShowingRegexTester else { return }
+            recomputeRegexResult()
+        }
+    }
+    private(set) var regexResult: RegexTestResult = .empty
+    private(set) var regexFocusToggleToken: Int = 0
     var activeTransformDirection: TransformDirection = .encode {
         didSet {
             guard activeTransformDirection != oldValue, activeTransformSubcommand != nil else { return }
@@ -101,6 +116,7 @@ final class LauncherViewModel {
     private var enteredTransformSubcommandFromRootSearch: Bool = false
     private var enteredTimestampConverterFromRootSearch: Bool = false
     private var enteredCronParserFromRootSearch: Bool = false
+    private var enteredRegexTesterFromRootSearch: Bool = false
     private var enteredSystemAudioFromRootSearch: Bool = false
     private var enteredSystemVolumeFromRootSearch: Bool = false
     private var enteredSystemSettingsFromRootSearch: Bool = false
@@ -405,6 +421,7 @@ final class LauncherViewModel {
             || activeTransformSubcommand != nil
             || isShowingTimestampConverter
             || isShowingCronParser
+            || isShowingRegexTester
             || activeSafariSubcommand != nil
             || activeSystemAudioDirection != nil
             || isSettingSystemVolume
@@ -488,6 +505,9 @@ final class LauncherViewModel {
         }
         if isShowingCronParser {
             return CronParser.title
+        }
+        if isShowingRegexTester {
+            return RegexTester.title
         }
         if let safariSub = activeSafariSubcommand {
             return safariSub.title
@@ -692,9 +712,25 @@ final class LauncherViewModel {
             return hints
         }
 
+        if isShowingRegexTester {
+            if !query.isEmpty && regexResult.errorMessage == nil {
+                hints.append(FooterShortcutHint(
+                    key: "↩",
+                    label: settings.autoPasteOnSelect ? "Paste" : "Copy"
+                ))
+                if settings.autoPasteOnSelect {
+                    hints.append(FooterShortcutHint(key: "⌘↩", label: "Copy"))
+                }
+            }
+            hints.append(FooterShortcutHint(key: "⇥", label: "Switch Field"))
+            hints.append(FooterShortcutHint(key: "⇧↩", label: "Newline"))
+            hints.append(FooterShortcutHint(key: "⎋", label: "Back"))
+            return hints
+        }
+
         if let selected = selectedResult {
             switch selected.kind {
-            case .rootCommand, .aiSubcommand, .generatorSubcommand, .transformSubcommand, .timestampConverterSubcommand, .cronParserSubcommand, .windowSwitcher, .safariSubcommand, .scriptSource, .quicklink:
+            case .rootCommand, .aiSubcommand, .generatorSubcommand, .transformSubcommand, .timestampConverterSubcommand, .cronParserSubcommand, .regexTesterSubcommand, .windowSwitcher, .safariSubcommand, .scriptSource, .quicklink:
                 hints.append(FooterShortcutHint(key: "↩", label: "Select"))
             case .aiAskFallback:
                 hints.append(FooterShortcutHint(key: "↩", label: "Ask AI"))
@@ -907,6 +943,9 @@ final class LauncherViewModel {
         if isShowingCronParser {
             return CronParser.searchPlaceholder
         }
+        if isShowingRegexTester {
+            return RegexTester.searchPlaceholder
+        }
         if let safariSub = activeSafariSubcommand {
             return safariSub.searchPlaceholder
         }
@@ -976,6 +1015,11 @@ final class LauncherViewModel {
         self.isShowingCronParser = false
         self.enteredCronParserFromRootSearch = false
         self.cronResult = CronParser.parse("")
+        self.isShowingRegexTester = false
+        self.enteredRegexTesterFromRootSearch = false
+        self.regexTestText = ""
+        self.regexFlags = RegexFlags()
+        self.regexResult = .empty
         self.activeSafariSubcommand = (effectiveRoot == .safari) ? initialSafariSubcommand : nil
         self.activeSystemAudioDirection = (effectiveRoot == .system) ? initialSystemAudioDirection : nil
         self.activeScriptSource = nil
@@ -1111,6 +1155,11 @@ final class LauncherViewModel {
         isShowingCronParser = false
         enteredCronParserFromRootSearch = false
         cronResult = CronParser.parse("")
+        isShowingRegexTester = false
+        enteredRegexTesterFromRootSearch = false
+        regexTestText = ""
+        regexFlags = RegexFlags()
+        regexResult = .empty
         activeSafariSubcommand = nil
         activeSystemAudioDirection = nil
         audioDevices = []
@@ -1303,6 +1352,58 @@ final class LauncherViewModel {
 
     private func recomputeCronResult() {
         cronResult = CronParser.parse(query, timeZone: activeCronTimeZoneMode.timeZone)
+    }
+
+    func enterRegexTester() {
+        enteredRegexTesterFromRootSearch = (activeRootCommand == nil)
+        activeRootCommand = .developerTools
+        activeGeneratorSubcommand = nil
+        clearTransformState()
+        isShowingTimestampConverter = false
+        isShowingCronParser = false
+        isShowingRegexTester = true
+        regexFlags = RegexFlags()
+        statusMessage = nil
+
+        if settings.developerToolsAutoFillSelectedText,
+           let selected = TranslatorManager.readSelectedText(from: previousApp)
+        {
+            regexTestText = selected
+        } else {
+            regexTestText = ""
+        }
+
+        if query.isEmpty {
+            selectedIndex = 0
+            rebuildResults()
+        } else {
+            query = ""
+            selectedIndex = 0
+        }
+    }
+
+    func toggleRegexFocus() {
+        guard isShowingRegexTester else { return }
+        regexFocusToggleToken &+= 1
+    }
+
+    func copyRegexPattern(copyOnly: Bool) {
+        guard isShowingRegexTester, !query.isEmpty, regexResult.errorMessage == nil else { return }
+        let value = query
+        clipboardMonitor.copyToPasteboard(value, trackInHistory: true)
+        clipboardStore.addText(
+            value,
+            sourceApp: "CmdBar",
+            retentionDays: settings.clipboardRetentionDays
+        )
+        let shouldPaste = !copyOnly && settings.autoPasteOnSelect
+        let target = previousApp
+        onDismiss?()
+        clipboardMonitor.pasteIntoPreviousApp(previousApp: target, autoPaste: shouldPaste)
+    }
+
+    private func recomputeRegexResult() {
+        regexResult = RegexTester.evaluate(pattern: query, text: regexTestText, flags: regexFlags)
     }
 
     func cycleTransformDirection(by delta: Int) {
@@ -2298,6 +2399,25 @@ final class LauncherViewModel {
             return
         }
 
+        if isShowingRegexTester {
+            isShowingRegexTester = false
+            regexTestText = ""
+            regexFlags = RegexFlags()
+            regexResult = .empty
+            if enteredRegexTesterFromRootSearch {
+                activeRootCommand = nil
+                enteredRegexTesterFromRootSearch = false
+            }
+            if query.isEmpty {
+                selectedIndex = 0
+                rebuildResults()
+            } else {
+                query = ""
+                selectedIndex = 0
+            }
+            return
+        }
+
         if isShowingCronParser {
             isShowingCronParser = false
             cronResult = CronParser.parse("")
@@ -2455,6 +2575,11 @@ final class LauncherViewModel {
         isShowingCronParser = false
         enteredCronParserFromRootSearch = false
         cronResult = CronParser.parse("")
+        isShowingRegexTester = false
+        enteredRegexTesterFromRootSearch = false
+        regexTestText = ""
+        regexFlags = RegexFlags()
+        regexResult = .empty
         activeSafariSubcommand = nil
         activeSystemAudioDirection = nil
         enteredSystemAudioFromRootSearch = false
@@ -2525,7 +2650,8 @@ final class LauncherViewModel {
               activeRootCommand != .translator,
               activeRootCommand != .dictation,
               activeTransformSubcommand == nil,
-              !isShowingCronParser
+              !isShowingCronParser,
+              !isShowingRegexTester
         else { return false }
         return selectedResult?.supportsPreview == true
     }
@@ -2838,6 +2964,9 @@ final class LauncherViewModel {
         case .cronParserSubcommand:
             enterCronParser()
 
+        case .regexTesterSubcommand:
+            enterRegexTester()
+
         case .windowSwitcher:
             enterWindowSwitcher()
 
@@ -3138,6 +3267,15 @@ final class LauncherViewModel {
 
         activeGeneratorPreview = nil
 
+        if isShowingRegexTester {
+            recomputeRegexResult()
+            results = []
+            emptyStateMessage = nil
+            emptyStateActionTitle = nil
+            selectedIndex = 0
+            return
+        }
+
         if isShowingCronParser {
             recomputeCronResult()
             results = []
@@ -3393,6 +3531,17 @@ final class LauncherViewModel {
                     symbolName: CronParser.symbolName,
                     appIcon: nil,
                     kind: .cronParserSubcommand,
+                    score: score
+                )
+            } else if value == "regex" {
+                base = SearchResult(
+                    id: "dev-sub-regex",
+                    title: RegexTester.title,
+                    subtitle: RegexTester.subtitle,
+                    category: .developerTools,
+                    symbolName: RegexTester.symbolName,
+                    appIcon: nil,
+                    kind: .regexTesterSubcommand,
                     score: score
                 )
             } else {
@@ -3727,6 +3876,25 @@ final class LauncherViewModel {
                         symbolName: CronParser.symbolName,
                         appIcon: nil,
                         kind: .cronParserSubcommand,
+                        score: s + 480
+                    )
+                )
+            }
+
+            if let s = FuzzyMatcher.bestScore(
+                query: trimmed,
+                primary: RegexTester.title,
+                keywords: RegexTester.keywords
+            ) {
+                scored.append(
+                    SearchResult(
+                        id: "dev-sub-regex",
+                        title: RegexTester.title,
+                        subtitle: RegexTester.subtitle,
+                        category: .developerTools,
+                        symbolName: RegexTester.symbolName,
+                        appIcon: nil,
+                        kind: .regexTesterSubcommand,
                         score: s + 480
                     )
                 )
@@ -5010,6 +5178,18 @@ final class LauncherViewModel {
                     score: 10_000
                 )
             )
+            all.append(
+                SearchResult(
+                    id: "dev-sub-regex",
+                    title: RegexTester.title,
+                    subtitle: RegexTester.subtitle,
+                    category: .developerTools,
+                    symbolName: RegexTester.symbolName,
+                    appIcon: nil,
+                    kind: .regexTesterSubcommand,
+                    score: 10_000
+                )
+            )
             all.sort { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
             return all
         }
@@ -5079,6 +5259,24 @@ final class LauncherViewModel {
                     symbolName: CronParser.symbolName,
                     appIcon: nil,
                     kind: .cronParserSubcommand,
+                    score: s
+                )
+            )
+        }
+        if let s = FuzzyMatcher.bestScore(
+            query: trimmed,
+            primary: RegexTester.title,
+            keywords: RegexTester.keywords
+        ) {
+            scored.append(
+                SearchResult(
+                    id: "dev-sub-regex",
+                    title: RegexTester.title,
+                    subtitle: RegexTester.subtitle,
+                    category: .developerTools,
+                    symbolName: RegexTester.symbolName,
+                    appIcon: nil,
+                    kind: .regexTesterSubcommand,
                     score: s
                 )
             )
