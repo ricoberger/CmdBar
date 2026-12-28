@@ -11,6 +11,7 @@ struct LauncherView: View {
     @FocusState private var focusedScriptFormFieldID: String?
     @FocusState private var isTranslatorInputFocused: Bool
     @FocusState private var isTransformInputFocused: Bool
+    @FocusState private var isRegexTestInputFocused: Bool
     @State private var aiChatScrollPosition = ScrollPosition(edge: .bottom)
     @State private var aiChatScrollOffsetY: CGFloat = 0
     @State private var aiChatMaxScrollY: CGFloat = 0
@@ -19,6 +20,7 @@ struct LauncherView: View {
     @State private var aiQuickActionMaxScrollY: CGFloat = 0
     @State private var isAIChatDropTargeted: Bool = false
     @State private var isShowingStringOptionsPopover: Bool = false
+    @State private var isShowingRegexFlagsPopover: Bool = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -43,6 +45,8 @@ struct LauncherView: View {
                 transformView
             } else if viewModel.isShowingCronParser {
                 cronParserView
+            } else if viewModel.isShowingRegexTester {
+                regexTesterView
             } else if viewModel.activeRootCommand == .dictation {
                 dictationView
             } else if viewModel.isShowingAIChat {
@@ -126,6 +130,22 @@ struct LauncherView: View {
         }
         .onChange(of: viewModel.dictationManager.combinedTranscript) { _, _ in
             viewModel.syncAIChatDictationTranscript()
+        }
+        .onChange(of: viewModel.regexFocusToggleToken) { _, _ in
+            guard viewModel.isShowingRegexTester else { return }
+            if isRegexTestInputFocused {
+                isRegexTestInputFocused = false
+                isSearchFocused = true
+            } else {
+                isSearchFocused = false
+                isRegexTestInputFocused = true
+            }
+        }
+        .onChange(of: viewModel.isShowingRegexTester) { _, isShowing in
+            if !isShowing {
+                isShowingRegexFlagsPopover = false
+                isRegexTestInputFocused = false
+            }
         }
     }
 
@@ -329,6 +349,40 @@ struct LauncherView: View {
                 .padding(.vertical, 4)
                 .background(Color.primary.opacity(0.08), in: Capsule())
                 .fixedSize()
+            } else if viewModel.isShowingRegexTester {
+                Button {
+                    isShowingRegexFlagsPopover.toggle()
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(viewModel.regexFlags.badgeTitle)
+                            .font(.system(
+                                size: 12,
+                                weight: .medium,
+                                design: viewModel.regexFlags.shortCode.isEmpty ? .default : .monospaced
+                            ))
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.primary.opacity(0.08), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .fixedSize()
+                .popover(isPresented: $isShowingRegexFlagsPopover, arrowEdge: .bottom) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Toggle("i — Case insensitive", isOn: $viewModel.regexFlags.caseInsensitive)
+                        Toggle("m — Multiline (^ and $)", isOn: $viewModel.regexFlags.multiline)
+                        Toggle("s — Dot matches newline", isOn: $viewModel.regexFlags.dotMatchesNewline)
+                        Toggle("x — Ignore whitespace & comments", isOn: $viewModel.regexFlags.ignoreWhitespace)
+                    }
+                    .toggleStyle(.checkbox)
+                    .font(.system(size: 13))
+                    .padding(12)
+                    .fixedSize()
+                }
             } else if viewModel.isShowingCronParser {
                 Menu {
                     ForEach(CronTimeZoneMode.allCases) { mode in
@@ -1834,6 +1888,202 @@ struct LauncherView: View {
             .padding(14)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var regexTesterView: some View {
+        let pattern = viewModel.query
+        let testText = viewModel.regexTestText
+        let result = viewModel.regexResult
+
+        return HStack(spacing: 12) {
+            // Left pane: Test String editor
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Test String")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+
+                ZStack(alignment: .topLeading) {
+                    TextEditor(text: $viewModel.regexTestText)
+                        .font(.system(size: 13, design: .monospaced))
+                        .scrollContentBackground(.hidden)
+                        .focused($isRegexTestInputFocused)
+                        .padding(10)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                    if testText.isEmpty {
+                        Text("Paste or type text to test against…")
+                            .font(.system(size: 13, design: .monospaced))
+                            .foregroundStyle(.tertiary)
+                            .padding(.horizontal, 15)
+                            .padding(.vertical, 10)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(.primary.opacity(0.04))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(.primary.opacity(0.10), lineWidth: 1)
+                )
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            // Right pane: Match Result & Groups (or Quick Reference when pattern is empty)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(pattern.isEmpty ? "Quick Reference" : "Match Result")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    if !pattern.isEmpty && result.errorMessage == nil {
+                        let count = result.matches.count
+                        let label = count == 0
+                            ? "No matches"
+                            : "\(count)\(result.truncated ? "+" : "") \(count == 1 ? "match" : "matches")"
+                        Text(label)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(count > 0 ? Color.accentColor : Color.secondary)
+                    }
+                }
+
+                Group {
+                    if pattern.isEmpty {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 10) {
+                                ForEach(RegexTester.quickReferenceSections) { section in
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(section.title)
+                                            .font(.system(size: 10, weight: .semibold))
+                                            .foregroundStyle(.secondary)
+                                            .padding(.horizontal, 2)
+
+                                        VStack(spacing: 3) {
+                                            ForEach(section.items) { item in
+                                                HStack(spacing: 8) {
+                                                    Text(item.token)
+                                                        .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                                                        .foregroundStyle(.primary)
+                                                        .fixedSize(horizontal: true, vertical: false)
+                                                    Spacer(minLength: 8)
+                                                    Text(item.description)
+                                                        .font(.system(size: 11.5))
+                                                        .foregroundStyle(.secondary)
+                                                        .multilineTextAlignment(.trailing)
+                                                }
+                                                .padding(.horizontal, 8)
+                                                .padding(.vertical, 5)
+                                                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            .padding(10)
+                        }
+                    } else if let error = result.errorMessage {
+                        VStack(spacing: 8) {
+                            Spacer()
+                            Image(systemName: "exclamationmark.triangle")
+                                .font(.system(size: 20))
+                                .foregroundStyle(.red)
+                            Text(error)
+                                .font(.system(size: 12))
+                                .foregroundStyle(.red)
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 12)
+                            Spacer()
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else if testText.isEmpty {
+                        VStack {
+                            Spacer()
+                            Text("Enter a test string on the left")
+                                .font(.system(size: 12))
+                                .foregroundStyle(.tertiary)
+                            Spacer()
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text(highlightedRegexAttributedString(text: testText, matches: result.matches))
+                                    .font(.system(size: 13, design: .monospaced))
+                                    .textSelection(.enabled)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                                if result.hasCaptureGroups {
+                                    Divider()
+                                        .opacity(0.35)
+
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        Text("Match Groups")
+                                            .font(.system(size: 11, weight: .semibold))
+                                            .foregroundStyle(.secondary)
+
+                                        ForEach(result.matches) { match in
+                                            if !match.groups.isEmpty {
+                                                VStack(alignment: .leading, spacing: 3) {
+                                                    Text("Match \(match.id + 1)")
+                                                        .font(.system(size: 11, weight: .semibold))
+                                                        .foregroundStyle(.secondary)
+                                                    ForEach(match.groups) { group in
+                                                        HStack(alignment: .top, spacing: 6) {
+                                                            Text(group.displayLabel)
+                                                                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                                                .foregroundStyle(.secondary)
+                                                                .frame(minWidth: 28, alignment: .leading)
+                                                            Text(group.value ?? "—")
+                                                                .font(.system(size: 12, design: .monospaced))
+                                                                .foregroundStyle(group.value != nil ? .primary : .tertiary)
+                                                                .textSelection(.enabled)
+                                                        }
+                                                    }
+                                                }
+                                                .padding(8)
+                                                .frame(maxWidth: .infinity, alignment: .leading)
+                                                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            .padding(10)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(.primary.opacity(0.04))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(.primary.opacity(0.10), lineWidth: 1)
+                )
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func highlightedRegexAttributedString(
+        text: String,
+        matches: [RegexMatchItem]
+    ) -> AttributedString {
+        var attributed = AttributedString(text)
+        for match in matches where match.range.length > 0 {
+            guard let swiftRange = Range(match.range, in: text),
+                  let start = AttributedString.Index(swiftRange.lowerBound, within: attributed),
+                  let end = AttributedString.Index(swiftRange.upperBound, within: attributed)
+            else {
+                continue
+            }
+            attributed[start..<end].backgroundColor = Color.accentColor.opacity(0.28)
+        }
+        return attributed
     }
 
     private var transformView: some View {

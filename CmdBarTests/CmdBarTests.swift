@@ -112,7 +112,7 @@ struct CmdBarTests {
             return true
         })
 
-        // Entering Developer Tools shows all 12 subcommands alphabetically
+        // Entering Developer Tools shows all 13 subcommands alphabetically
         vm.enterRootCommand(.developerTools)
         #expect(vm.results.map(\.title) == [
             "Base64",
@@ -124,6 +124,7 @@ struct CmdBarTests {
             "JWT Decode",
             "Lorem Ipsum",
             "MD5 Hash",
+            "Regex Tester",
             "SHA-256 Hash",
             "Timestamp Converter",
             "URL Encode / Decode",
@@ -835,7 +836,7 @@ struct CmdBarTests {
         vm.query = "jwt"
         #expect(vm.results.first?.title == "JWT Decode")
 
-        // Entering Developer Tools shows all 12 subcommands alphabetically
+        // Entering Developer Tools shows all 13 subcommands alphabetically
         vm.enterRootCommand(.developerTools)
         #expect(vm.results.map(\.title) == [
             "Base64",
@@ -847,6 +848,7 @@ struct CmdBarTests {
             "JWT Decode",
             "Lorem Ipsum",
             "MD5 Hash",
+            "Regex Tester",
             "SHA-256 Hash",
             "Timestamp Converter",
             "URL Encode / Decode",
@@ -1084,6 +1086,96 @@ struct CmdBarTests {
         // Back returns to Developer Tools
         vm.navigateBack()
         #expect(vm.isShowingCronParser == false)
+        #expect(vm.activeRootCommand == .developerTools)
+    }
+
+    // MARK: - Regex Tester
+
+    @Test func regexTesterMatchesFlagsNamedGroupsAndErrors() {
+        // Basic matching & numbered/named capture groups
+        let groupResult = RegexTester.evaluate(
+            pattern: #"(?<user>[a-z]+)@(\w+)\.com"#,
+            text: "Contact alice@example.com or bob@test.com"
+        )
+        #expect(groupResult.errorMessage == nil)
+        #expect(groupResult.matches.count == 2)
+        #expect(groupResult.matches[0].value == "alice@example.com")
+        #expect(groupResult.matches[0].groups.count == 2)
+        #expect(groupResult.matches[0].groups[0].displayLabel == "1: user")
+        #expect(groupResult.matches[0].groups[0].value == "alice")
+        #expect(groupResult.matches[0].groups[1].displayLabel == "2")
+        #expect(groupResult.matches[0].groups[1].value == "example")
+
+        // Case-insensitive flag (multiline `m` is on by default like Rubular)
+        let noFlags = RegexTester.evaluate(pattern: "hello", text: "HELLO")
+        #expect(noFlags.matches.isEmpty)
+        var ciFlags = RegexFlags()
+        ciFlags.caseInsensitive = true
+        #expect(ciFlags.badgeTitle == "/im")
+        let ciResult = RegexTester.evaluate(pattern: "hello", text: "HELLO", flags: ciFlags)
+        #expect(ciResult.matches.count == 1)
+
+        // Multiline is enabled by default so ^ and $ match each line like Rubular
+        let multiDefault = RegexTester.evaluate(pattern: #"^\w+$"#, text: "one\ntwo")
+        #expect(multiDefault.matches.map(\.value) == ["one", "two"])
+
+        // Disabling multiline restricts ^ and $ to whole-string boundaries
+        var singleLineFlags = RegexFlags()
+        singleLineFlags.multiline = false
+        let singleLineResult = RegexTester.evaluate(pattern: #"^\w+$"#, text: "one\ntwo", flags: singleLineFlags)
+        #expect(singleLineResult.matches.isEmpty)
+
+        // Invalid regex reports error
+        let invalid = RegexTester.evaluate(pattern: "[unclosed", text: "abc")
+        #expect(invalid.errorMessage != nil)
+        #expect(invalid.matches.isEmpty)
+    }
+
+    @Test @MainActor func regexTesterViewModelNavigationAndFlags() {
+        let suiteName = "cmdbar.test.regex.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        settings.developerToolsAutoFillSelectedText = false
+        let clipboardStore = ClipboardStore(databasePath: ":memory:", retentionDays: 30)
+        let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
+        let vm = LauncherViewModel(
+            settings: settings,
+            apps: Apps(searchPaths: []),
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor
+        )
+
+        // Root search finds Regex Tester
+        vm.query = "rubular"
+        #expect(vm.results.first?.title == "Regex Tester")
+        #expect(RecentCommandID.identifier(for: .regexTesterSubcommand) == "developer-tools:regex")
+
+        // Enter from Developer Tools
+        vm.enterRootCommand(.developerTools)
+        vm.enterRegexTester()
+        #expect(vm.isShowingRegexTester == true)
+        #expect(vm.breadcrumbTitle == "Regex Tester")
+        #expect(vm.regexFlags.badgeTitle == "/m")
+
+        // Live evaluation on pattern, test text, and flag updates
+        vm.regexTestText = "Foo bar FOO"
+        vm.query = "foo"
+        #expect(vm.regexResult.matches.isEmpty)
+        vm.regexFlags.caseInsensitive = true
+        #expect(vm.regexResult.matches.count == 2)
+        #expect(vm.footerHints.contains(FooterShortcutHint(key: "⇥", label: "Switch Field")))
+
+        // Focus toggle increments token
+        let tokenBefore = vm.regexFocusToggleToken
+        vm.toggleRegexFocus()
+        #expect(vm.regexFocusToggleToken == tokenBefore + 1)
+
+        // Back returns to Developer Tools and clears state
+        vm.navigateBack()
+        #expect(vm.isShowingRegexTester == false)
+        #expect(vm.regexTestText.isEmpty)
         #expect(vm.activeRootCommand == .developerTools)
     }
 

@@ -42,6 +42,20 @@ generated length or word count live.
   **Auto-fill selected text** is enabled, valid cron expressions selected in the
   frontmost app are pre-filled automatically.
 
+### Regex Tester
+
+- **Regex Tester** — Test ICU / PCRE-style regular expressions
+  (`NSRegularExpression`) against a multi-line **Test String** with live match
+  highlighting, match counts, numbered & named (`(?<name>…)`) capture group
+  breakdowns, and inline syntax errors. Click the search-bar **Flags** popover
+  to toggle `i` (case insensitive), `m` (multiline `^`/`$`, enabled by default),
+  `s` (dot matches newline), and `x` (ignore whitespace & comments). Opening
+  with an empty pattern displays a Rubular-style quick reference; press `⇥` /
+  `⇧⇥` to switch focus between Pattern and Test String, `⇧↩` for newlines in
+  Test String, and `↩` / `⌘↩` to paste/copy the regex pattern. When **Auto-fill
+  selected text** is enabled, the frontmost app's selection pre-fills **Test
+  String**.
+
 ### Timestamp Converter
 
 - **Timestamp Converter** — Convert Unix timestamps (`s`, `ms`, `µs`, `ns`,
@@ -74,14 +88,14 @@ Dual-pane text encoder, decoder, hasher, and JWT inspector powered by
 
 ## Shortcuts
 
-| Shortcut   | Action                                                                                                    |
-| ---------- | --------------------------------------------------------------------------------------------------------- |
-| `↩`        | Copy and auto-paste generated or transformed output                                                       |
-| `⌘↩`       | Copy output only                                                                                          |
-| `⇧↩`       | Insert newline in the input pane (text transforms)                                                        |
-| `⇥` / `⇧⇥` | Switch UUID version (`v4` / `v7`), **Encode** / **Decode** mode, or **Local** / **UTC** (**Cron Parser**) |
-| `⌘R`       | Regenerate a new value (generators) or refresh `now` (**Timestamp Converter** / **Cron Parser**)          |
-| `⎋`        | Navigate back                                                                                             |
+| Shortcut   | Action                                                                                              |
+| ---------- | --------------------------------------------------------------------------------------------------- |
+| `↩`        | Copy and auto-paste generated or transformed output                                                 |
+| `⌘↩`       | Copy output only                                                                                    |
+| `⇧↩`       | Insert newline in the input pane (text transforms & **Regex Tester**)                               |
+| `⇥` / `⇧⇥` | Switch UUID version (`v4` / `v7`), **Encode** / **Decode**, **Local** / **UTC**, or **Regex** field |
+| `⌘R`       | Regenerate a new value (generators) or refresh `now` (**Timestamp Converter** / **Cron Parser**)    |
+| `⎋`        | Navigate back                                                                                       |
 
 ## Settings (`Settings → Developer Tools`)
 

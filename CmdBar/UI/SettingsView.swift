@@ -2002,6 +2002,9 @@ struct SettingsView: View {
             if value == "cron" {
                 return CronParser.title
             }
+            if value == "regex" {
+                return RegexTester.title
+            }
             return value
         case "safari":
             return SafariSubcommand(rawValue: value)?.title ?? value

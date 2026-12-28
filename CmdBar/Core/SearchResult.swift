@@ -187,6 +187,8 @@ enum RecentCommandID {
             return "developer-tools:timestamp"
         case .cronParserSubcommand:
             return "developer-tools:cron"
+        case .regexTesterSubcommand:
+            return "developer-tools:regex"
         case .safariSubcommand(let sub):
             return "safari:\(sub.rawValue)"
         case .windowSwitcher:
@@ -269,6 +271,7 @@ enum SearchResultKind {
     case transformSubcommand(TransformSubcommand)
     case timestampConverterSubcommand
     case cronParserSubcommand
+    case regexTesterSubcommand
     case windowSwitcher
     case safariSubcommand(SafariSubcommand)
     case safariTab(SafariTab)

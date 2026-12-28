@@ -85,14 +85,19 @@ Core features:
   standard 5-field Vixie/POSIX cron + `@` macros, human description, 5-field
   breakdown with per-field errors, next 5 runs in Local/UTC via `⇥` / `⇧⇥`,
   clickable presets + syntax reference when empty, valid `AXSelectedText`
-  pre-fill, `↩` Paste / `⌘↩` Copy expression), and dual-pane text transforms
-  (`Transform.swift`, `Foundation` + `CryptoKit`: **Base64**, **URL Encode /
-  Decode**, **MD5 Hash**, **SHA-256 Hash**, **JWT Decode**; Encode/Decode via
-  `⇥` / `⇧⇥`, tolerant standard + Base64URL + unpadded decode, RFC 3986
-  component URL encode, JWT `Bearer ` stripping + sorted pretty JSON + `exp`
-  caption, `↩` Paste / `⌘↩` Copy / `⇧↩` Newline). Configurable in **Settings →
-  Developer Tools** (optional global shortcut, `AXSelectedText` auto-fill,
-  default generator lengths, and random string character sets).
+  pre-fill, `↩` Paste / `⌘↩` Copy expression), a Rubular-style **Regex Tester**
+  (`RegexTester.swift`: `NSRegularExpression` live match highlighting, numbered
+  & `(?<name>…)` named capture groups, session-only **Flags** popover for
+  `i`/`m`/`s`/`x`, quick reference when empty, `⇥` field focus toggle,
+  `AXSelectedText` pre-fill into Test String, `↩` Paste / `⌘↩` Copy pattern),
+  and dual-pane text transforms (`Transform.swift`, `Foundation` + `CryptoKit`:
+  **Base64**, **URL Encode / Decode**, **MD5 Hash**, **SHA-256 Hash**, **JWT
+  Decode**; Encode/Decode via `⇥` / `⇧⇥`, tolerant standard + Base64URL +
+  unpadded decode, RFC 3986 component URL encode, JWT `Bearer ` stripping +
+  sorted pretty JSON + `exp` caption, `↩` Paste / `⌘↩` Copy / `⇧↩` Newline).
+  Configurable in **Settings → Developer Tools** (optional global shortcut,
+  `AXSelectedText` auto-fill, default generator lengths, and random string
+  character sets).
 - **Menu Bar**: Indexes enabled leaf menu bar items of the frontmost app
   (`previousApp`) via Accessibility (`AXUIElement`) in `MenuBar.swift`
   (excluding Apple menu, separators, disabled items, and non-leaf submenu
@@ -242,6 +247,7 @@ CmdBar/
 │   ├── DeveloperTools/
 │   │   ├── CronParser.swift        # 5-field POSIX/Vixie cron + @macro parser, description & next-run calculator
 │   │   ├── Generator.swift         # Secure Generator & GeneratorSubcommand (String, PIN, UUID, Hex, Lorem Ipsum)
+│   │   ├── RegexTester.swift       # Rubular-style NSRegularExpression tester, flags & capture group inspector
 │   │   ├── TimestampConverter.swift # Multi-format Unix/ISO 8601/RFC 2822 timestamp converter
 │   │   └── Transform.swift         # Dual-pane Base64/URL encode & decode, MD5/SHA-256 hashes & JWT decoder
 │   ├── Dictation.swift             # SpeechAnalyzer/SpeechTranscriber on-device dictation & AVCaptureSession capture
