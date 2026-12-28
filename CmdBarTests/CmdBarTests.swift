@@ -112,10 +112,11 @@ struct CmdBarTests {
             return true
         })
 
-        // Entering Developer Tools shows all 14 subcommands alphabetically
+        // Entering Developer Tools shows all 15 subcommands alphabetically
         vm.enterRootCommand(.developerTools)
         #expect(vm.results.map(\.title) == [
             "Base64",
+            "Case Converter",
             "Color Converter",
             "Cron Parser",
             "Generate Hex",
@@ -837,10 +838,11 @@ struct CmdBarTests {
         vm.query = "jwt"
         #expect(vm.results.first?.title == "JWT Decode")
 
-        // Entering Developer Tools shows all 14 subcommands alphabetically
+        // Entering Developer Tools shows all 15 subcommands alphabetically
         vm.enterRootCommand(.developerTools)
         #expect(vm.results.map(\.title) == [
             "Base64",
+            "Case Converter",
             "Color Converter",
             "Cron Parser",
             "Generate Hex",
@@ -1269,6 +1271,138 @@ struct CmdBarTests {
         // Back returns to Developer Tools
         vm.navigateBack()
         #expect(vm.isShowingColorConverter == false)
+        #expect(vm.activeRootCommand == .developerTools)
+    }
+
+    @Test func caseConverterTokenizesAndConvertsAllFormats() {
+        let items = CaseConverter.convert("hello world example")
+        #expect(items.map(\.label) == [
+            "camelCase",
+            "PascalCase",
+            "snake_case",
+            "SCREAMING_SNAKE_CASE",
+            "kebab-case",
+            "Train-Case",
+            "dot.case",
+            "path/case",
+            "Title Case",
+            "Title Case (APA)",
+            "Sentence case",
+            "UPPERCASE",
+            "lowercase",
+        ])
+        let byId = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0.value) })
+        #expect(byId["case-camel"] == "helloWorldExample")
+        #expect(byId["case-pascal"] == "HelloWorldExample")
+        #expect(byId["case-snake"] == "hello_world_example")
+        #expect(byId["case-screaming-snake"] == "HELLO_WORLD_EXAMPLE")
+        #expect(byId["case-kebab"] == "hello-world-example")
+        #expect(byId["case-train"] == "Hello-World-Example")
+        #expect(byId["case-dot"] == "hello.world.example")
+        #expect(byId["case-path"] == "hello/world/example")
+        #expect(byId["case-title"] == "Hello World Example")
+        #expect(byId["case-title-apa"] == "Hello World Example")
+        #expect(byId["case-sentence"] == "Hello world example")
+        #expect(byId["case-upper"] == "HELLO WORLD EXAMPLE")
+        #expect(byId["case-lower"] == "hello world example")
+
+        // APA Title Case lowercases minor words except first and last
+        let apaTest = Dictionary(uniqueKeysWithValues: CaseConverter.convert("this is a test").map { ($0.id, $0.value) })
+        #expect(apaTest["case-title"] == "This Is A Test")
+        #expect(apaTest["case-title-apa"] == "This Is a Test")
+
+        let apaEdges = Dictionary(uniqueKeysWithValues: CaseConverter.convert("a tale of two cities to live for").map { ($0.id, $0.value) })
+        #expect(apaEdges["case-title-apa"] == "A Tale of Two Cities to Live For")
+
+        let apaFromSnake = Dictionary(uniqueKeysWithValues: CaseConverter.convert("the_lord_of_the_rings").map { ($0.id, $0.value) })
+        #expect(apaFromSnake["case-title-apa"] == "The Lord of the Rings")
+
+        // Acronyms
+        #expect(CaseConverter.tokenize("HTTPServer") == ["HTTP", "Server"])
+        #expect(CaseConverter.tokenize("getURLPath") == ["get", "URL", "Path"])
+        #expect(CaseConverter.tokenize("XMLHttpRequest") == ["XML", "Http", "Request"])
+        let httpItems = Dictionary(uniqueKeysWithValues: CaseConverter.convert("HTTPServer").map { ($0.id, $0.value) })
+        #expect(httpItems["case-camel"] == "httpServer")
+        #expect(httpItems["case-snake"] == "http_server")
+        #expect(httpItems["case-screaming-snake"] == "HTTP_SERVER")
+
+        // Digits attached to preceding letters, split on digit -> Uppercase
+        #expect(CaseConverter.tokenize("v2Api") == ["v2", "Api"])
+        #expect(CaseConverter.tokenize("base64Encode") == ["base64", "Encode"])
+        #expect(CaseConverter.tokenize("user2FA") == ["user2", "FA"])
+        #expect(CaseConverter.tokenize("HTML5Parser") == ["HTML5", "Parser"])
+        let digitItems = Dictionary(uniqueKeysWithValues: CaseConverter.convert("base64Encode").map { ($0.id, $0.value) })
+        #expect(digitItems["case-snake"] == "base64_encode")
+        #expect(digitItems["case-kebab"] == "base64-encode")
+
+        // Mixed separators & Unicode
+        #expect(CaseConverter.tokenize("foo_bar-baz.qux/quux") == ["foo", "bar", "baz", "qux", "quux"])
+        let unicodeItems = Dictionary(uniqueKeysWithValues: CaseConverter.convert("über_straße").map { ($0.id, $0.value) })
+        #expect(unicodeItems["case-camel"] == "überStraße")
+        #expect(unicodeItems["case-title"] == "Über Straße")
+
+        // UPPERCASE & lowercase preserve raw punctuation and separators
+        let punctItems = Dictionary(uniqueKeysWithValues: CaseConverter.convert("  Hello, World!  ").map { ($0.id, $0.value) })
+        #expect(punctItems["case-upper"] == "HELLO, WORLD!")
+        #expect(punctItems["case-lower"] == "hello, world!")
+        #expect(punctItems["case-snake"] == "hello_world")
+
+        // Empty & punctuation-only inputs return empty
+        #expect(CaseConverter.convert("").isEmpty)
+        #expect(CaseConverter.convert("   \n  ").isEmpty)
+        #expect(CaseConverter.convert("---!!!").isEmpty)
+
+        // Auto-fill sanitization
+        #expect(CaseConverter.sanitizedAutoFill("hello\n  world\t!") == "hello world !")
+        #expect(CaseConverter.sanitizedAutoFill("   \n  ") == nil)
+        #expect(CaseConverter.sanitizedAutoFill(String(repeating: "a", count: 500))?.count == 500)
+        #expect(CaseConverter.sanitizedAutoFill(String(repeating: "a", count: 501)) == nil)
+    }
+
+    @Test @MainActor func caseConverterViewModelNavigationAndSearch() {
+        let suiteName = "cmdbar.test.case.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        settings.developerToolsAutoFillSelectedText = false
+        let clipboardStore = ClipboardStore(databasePath: ":memory:", retentionDays: 30)
+        let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
+        let vm = LauncherViewModel(
+            settings: settings,
+            apps: Apps(searchPaths: []),
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor
+        )
+
+        // Root search finds Case Converter
+        vm.query = "case converter"
+        #expect(vm.results.first?.title == "Case Converter")
+        #expect(RecentCommandID.identifier(for: .caseConverterSubcommand) == "developer-tools:case")
+
+        // Enter from Developer Tools
+        vm.enterRootCommand(.developerTools)
+        vm.enterCaseConverter()
+        #expect(vm.isShowingCaseConverter == true)
+        #expect(vm.breadcrumbTitle == "Case Converter")
+        #expect(vm.results.isEmpty)
+        #expect(vm.emptyStateMessage == "Enter text to convert between cases")
+
+        // Entering text populates all 13 rows
+        vm.query = "hello_world"
+        #expect(vm.results.count == 13)
+        #expect(vm.results.first?.title == "helloWorld")
+        #expect(vm.results.first?.subtitle == "camelCase")
+        #expect(vm.emptyStateMessage == nil)
+
+        // Punctuation-only input shows empty state
+        vm.query = "---"
+        #expect(vm.results.isEmpty)
+        #expect(vm.emptyStateMessage == "Enter text with letters or numbers to convert")
+
+        // Back returns to Developer Tools
+        vm.navigateBack()
+        #expect(vm.isShowingCaseConverter == false)
         #expect(vm.activeRootCommand == .developerTools)
     }
 
