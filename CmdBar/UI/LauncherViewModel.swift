@@ -834,7 +834,6 @@ final class LauncherViewModel {
                 } else {
                     hints.append(FooterShortcutHint(key: "↩", label: "Copy"))
                 }
-                hints.append(FooterShortcutHint(key: "⌘P", label: "Pick Color"))
             case .clipboard:
                 if settings.autoPasteOnSelect {
                     hints.append(FooterShortcutHint(key: "↩", label: "Paste"))
@@ -898,6 +897,10 @@ final class LauncherViewModel {
             if remindersManager.accessState == .authorized {
                 hints.append(FooterShortcutHint(key: "⌘N", label: "New"))
             }
+        }
+
+        if isShowingColorConverter {
+            hints.append(FooterShortcutHint(key: "⌘P", label: "Pick Color"))
         }
 
         hints.append(FooterShortcutHint(key: "⎋", label: isInSubView ? "Back" : "Close"))
@@ -3396,7 +3399,7 @@ final class LauncherViewModel {
                 colorOutput = nil
                 results = []
                 emptyStateMessage = trimmed.isEmpty
-                    ? "Enter a color (e.g. #3B82F6, rgb(…), hsl(…), coral) or press ⌘P to pick"
+                    ? "Enter a color or pick one from the screen"
                     : "Unrecognized color format"
                 emptyStateActionTitle = nil
             }

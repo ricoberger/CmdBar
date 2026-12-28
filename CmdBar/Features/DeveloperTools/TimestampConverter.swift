@@ -10,7 +10,7 @@ nonisolated enum TimestampConverter {
     static let title = "Timestamp Converter"
     static let subtitle = "Convert Unix timestamps, ISO 8601, and RFC 2822 dates"
     static let symbolName = "clock"
-    static let searchPlaceholder = "Timestamp or date (empty for now)…"
+    static let searchPlaceholder = "Timestamp or date…"
     static let keywords = [
         "timestamp", "epoch", "unix", "date", "time",
         "iso", "iso8601", "rfc2822", "utc", "convert", "converter",

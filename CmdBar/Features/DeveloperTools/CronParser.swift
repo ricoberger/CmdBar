@@ -60,7 +60,7 @@ nonisolated enum CronParser {
     static let title = "Cron Parser"
     static let subtitle = "Explain cron schedules and preview upcoming run times"
     static let symbolName = "calendar.badge.clock"
-    static let searchPlaceholder = "Cron expression (e.g. */5 * * * *)…"
+    static let searchPlaceholder = "Cron expression…"
     static let keywords = [
         "cron", "crontab", "schedule", "guru", "timer", "job", "cronjob", "parser", "expression",
     ]

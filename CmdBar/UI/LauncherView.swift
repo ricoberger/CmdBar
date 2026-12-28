@@ -1883,7 +1883,7 @@ struct LauncherView: View {
                                 .foregroundStyle(.secondary)
 
                             if result.nextRuns.isEmpty {
-                                Text("No upcoming runs found within the next 10 years.")
+                                Text("No upcoming runs found within the next 10 years")
                                     .font(.system(size: 12))
                                     .foregroundStyle(.secondary)
                             } else {
@@ -1996,31 +1996,20 @@ struct LauncherView: View {
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.secondary)
 
-                ZStack(alignment: .topLeading) {
-                    TextEditor(text: $viewModel.regexTestText)
-                        .font(.system(size: 13, design: .monospaced))
-                        .scrollContentBackground(.hidden)
-                        .focused($isRegexTestInputFocused)
-                        .padding(10)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                    if testText.isEmpty {
-                        Text("Paste or type text to test against…")
-                            .font(.system(size: 13, design: .monospaced))
-                            .foregroundStyle(.tertiary)
-                            .padding(.horizontal, 15)
-                            .padding(.vertical, 10)
-                            .allowsHitTesting(false)
-                    }
-                }
-                .background(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(.primary.opacity(0.04))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(.primary.opacity(0.10), lineWidth: 1)
-                )
+                TextEditor(text: $viewModel.regexTestText)
+                    .font(.system(size: 13, design: .monospaced))
+                    .scrollContentBackground(.hidden)
+                    .focused($isRegexTestInputFocused)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(.primary.opacity(0.04))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(.primary.opacity(0.10), lineWidth: 1)
+                    )
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 

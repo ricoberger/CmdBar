@@ -218,7 +218,7 @@ nonisolated enum ColorConverter {
     static let title = "Color Converter"
     static let subtitle = "Convert HEX, RGB, HSL, HSB, OKLCH, CMYK, SwiftUI, and pick screen colors"
     static let symbolName = "paintpalette"
-    static let searchPlaceholder = "Color (e.g. #3B82F6, rgb(59, 130, 246), coral)…"
+    static let searchPlaceholder = "Enter a color…"
     static let keywords = [
         "color", "colour", "hex", "rgb", "rgba", "hsl", "hsla", "hsb", "hsv",
         "oklch", "cmyk", "picker", "eyedropper", "swatch", "wcag", "contrast",
