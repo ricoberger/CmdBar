@@ -57,6 +57,13 @@ struct LauncherView: View {
                 stockDetailView
             } else if let preview = viewModel.activeGeneratorPreview {
                 generatorPreviewView(preview: preview)
+            } else if viewModel.isShowingColorConverter, let output = viewModel.colorOutput {
+                VStack(spacing: 0) {
+                    colorSwatchBanner(output)
+                    Divider()
+                        .opacity(0.35)
+                    resultsList
+                }
             } else if viewModel.results.isEmpty {
                 emptyState
             } else if viewModel.isEmojiGridActive {
@@ -348,6 +355,23 @@ struct LauncherView: View {
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
                 .background(Color.primary.opacity(0.08), in: Capsule())
+                .fixedSize()
+            } else if viewModel.isShowingColorConverter {
+                Button {
+                    viewModel.pickScreenColor()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "eyedropper")
+                            .font(.system(size: 11, weight: .medium))
+                        Text("Pick")
+                            .font(.system(size: 12, weight: .medium))
+                    }
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.primary.opacity(0.08), in: Capsule())
+                }
+                .buttonStyle(.plain)
                 .fixedSize()
             } else if viewModel.isShowingRegexTester {
                 Button {
@@ -1888,6 +1912,76 @@ struct LauncherView: View {
             .padding(14)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func colorSwatchBanner(_ output: ColorConversionOutput) -> some View {
+        let c = output.color
+        let swatchColor = Color(red: c.red, green: c.green, blue: c.blue, opacity: c.alpha)
+        let onWhite = c.contrastOnWhite
+        let onBlack = c.contrastOnBlack
+
+        return HStack(spacing: 12) {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(swatchColor)
+                .frame(width: 34, height: 34)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.18), lineWidth: 1)
+                )
+
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(c.hexString)
+                        .font(.system(size: 14, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(.primary)
+                    if let name = output.cssName {
+                        Text(name)
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Text("Contrast vs. White / Black (WCAG 2.1)")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer()
+
+            HStack(spacing: 6) {
+                contrastChip(
+                    label: "W",
+                    ratio: onWhite,
+                    bg: .white,
+                    fg: .black
+                )
+                contrastChip(
+                    label: "B",
+                    ratio: onBlack,
+                    bg: .black,
+                    fg: .white
+                )
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+    }
+
+    private func contrastChip(label: String, ratio: Double, bg: Color, fg: Color) -> some View {
+        let badge = ParsedColor.wcagBadge(for: ratio)
+        return HStack(spacing: 5) {
+            Text(label)
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(fg)
+                .frame(width: 16, height: 16)
+                .background(bg, in: Circle())
+                .overlay(Circle().strokeBorder(Color.primary.opacity(0.2), lineWidth: 0.5))
+            Text(String(format: "%.1f:1 %@", ratio, badge))
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .foregroundStyle(.primary)
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 4)
+        .background(Color.primary.opacity(0.06), in: Capsule())
     }
 
     private var regexTesterView: some View {

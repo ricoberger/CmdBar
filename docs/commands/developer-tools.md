@@ -28,6 +28,19 @@ Inside **Generate String**, **Generate PIN**, **Generate Hex** (`1–256`), and
 **Lorem Ipsum** (`1–650`), type a number in the search field to adjust the
 generated length or word count live.
 
+### Color Converter
+
+- **Color Converter** — Convert colors between **HEX** (`#RGB`, `#RGBA`,
+  `#RRGGBB`, `#RRGGBBAA`), **RGB / RGBA**, **HSL / HSLA**, **HSB / HSV**,
+  **OKLCH**, **CMYK**, **SwiftUI** (`Color(red:green:blue:)`), **Flutter**
+  (`Color(0xAARRGGBB)`), and 148 CSS named colors (`rebeccapurple`, `coral`,
+  `cornflowerblue`, etc.). Displays a live color swatch banner with exact CSS
+  name (when matched) and WCAG 2.1 contrast ratios against White and Black
+  (`AAA`, `AA`, `AA Large`, `Fail`). Click the search-bar **Pick** button or
+  press `⌘P` to sample any pixel on screen via macOS's native `NSColorSampler`
+  eyedropper. When **Auto-fill selected text** is enabled, valid color strings
+  selected in the frontmost app are pre-filled automatically.
+
 ### Cron Parser
 
 - **Cron Parser** — Explain standard 5-field Vixie/POSIX cron expressions
@@ -95,6 +108,7 @@ Dual-pane text encoder, decoder, hasher, and JWT inspector powered by
 | `⇧↩`       | Insert newline in the input pane (text transforms & **Regex Tester**)                               |
 | `⇥` / `⇧⇥` | Switch UUID version (`v4` / `v7`), **Encode** / **Decode**, **Local** / **UTC**, or **Regex** field |
 | `⌘R`       | Regenerate a new value (generators) or refresh `now` (**Timestamp Converter** / **Cron Parser**)    |
+| `⌘P`       | Pick a color from the screen (**Color Converter**)                                                  |
 | `⎋`        | Navigate back                                                                                       |
 
 ## Settings (`Settings → Developer Tools`)

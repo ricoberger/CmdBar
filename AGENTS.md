@@ -89,15 +89,19 @@ Core features:
   (`RegexTester.swift`: `NSRegularExpression` live match highlighting, numbered
   & `(?<name>…)` named capture groups, session-only **Flags** popover for
   `i`/`m`/`s`/`x`, quick reference when empty, `⇥` field focus toggle,
-  `AXSelectedText` pre-fill into Test String, `↩` Paste / `⌘↩` Copy pattern),
-  and dual-pane text transforms (`Transform.swift`, `Foundation` + `CryptoKit`:
-  **Base64**, **URL Encode / Decode**, **MD5 Hash**, **SHA-256 Hash**, **JWT
-  Decode**; Encode/Decode via `⇥` / `⇧⇥`, tolerant standard + Base64URL +
-  unpadded decode, RFC 3986 component URL encode, JWT `Bearer ` stripping +
-  sorted pretty JSON + `exp` caption, `↩` Paste / `⌘↩` Copy / `⇧↩` Newline).
-  Configurable in **Settings → Developer Tools** (optional global shortcut,
-  `AXSelectedText` auto-fill, default generator lengths, and random string
-  character sets).
+  `AXSelectedText` pre-fill into Test String, `↩` Paste / `⌘↩` Copy pattern), a
+  **Color Converter** (`ColorConverter.swift`:
+  HEX/RGB/HSL/HSB/OKLCH/CMYK/SwiftUI
+  - 148 CSS named colors, live swatch banner with WCAG 2.1 contrast ratios vs.
+    White/Black, native `NSColorSampler` screen eyedropper via **Pick** / `⌘P`,
+    validated `AXSelectedText` pre-fill), and dual-pane text transforms
+    (`Transform.swift`, `Foundation` + `CryptoKit`: **Base64**, **URL Encode /
+    Decode**, **MD5 Hash**, **SHA-256 Hash**, **JWT Decode**; Encode/Decode via
+    `⇥` / `⇧⇥`, tolerant standard + Base64URL + unpadded decode, RFC 3986
+    component URL encode, JWT `Bearer ` stripping + sorted pretty JSON + `exp`
+    caption, `↩` Paste / `⌘↩` Copy / `⇧↩` Newline). Configurable in **Settings →
+    Developer Tools** (optional global shortcut, `AXSelectedText` auto-fill,
+    default generator lengths, and random string character sets).
 - **Menu Bar**: Indexes enabled leaf menu bar items of the frontmost app
   (`previousApp`) via Accessibility (`AXUIElement`) in `MenuBar.swift`
   (excluding Apple menu, separators, disabled items, and non-leaf submenu
@@ -245,6 +249,7 @@ CmdBar/
 │   │   ├── TimeZoneConverter.swift     # Offline world clock (`time in <place>`) & 24h timezone conversion
 │   │   └── UnitConverter.swift         # Inline physical/digital unit converter & unified converter orchestration
 │   ├── DeveloperTools/
+│   │   ├── ColorConverter.swift    # HEX/RGB/HSL/HSB/OKLCH/CMYK/SwiftUI converter, WCAG contrast & NSColorSampler
 │   │   ├── CronParser.swift        # 5-field POSIX/Vixie cron + @macro parser, description & next-run calculator
 │   │   ├── Generator.swift         # Secure Generator & GeneratorSubcommand (String, PIN, UUID, Hex, Lorem Ipsum)
 │   │   ├── RegexTester.swift       # Rubular-style NSRegularExpression tester, flags & capture group inspector

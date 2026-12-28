@@ -189,6 +189,8 @@ enum RecentCommandID {
             return "developer-tools:cron"
         case .regexTesterSubcommand:
             return "developer-tools:regex"
+        case .colorConverterSubcommand:
+            return "developer-tools:color"
         case .safariSubcommand(let sub):
             return "safari:\(sub.rawValue)"
         case .windowSwitcher:
@@ -212,8 +214,8 @@ enum RecentCommandID {
              .safariBookmark, .safariReadingListItem, .calculator,
              .unitConversion, .calendarEvent, .menuBarItem, .note, .reminder,
              .file, .openWindow, .clipboard, .generatorValue, .timestampValue,
-             .startTimer, .activeTimer, .emoji, .scriptItem, .stockWatchlist,
-             .stockSearchMatch, .audioDevice, .setVolume:
+             .colorValue, .startTimer, .activeTimer, .emoji, .scriptItem,
+             .stockWatchlist, .stockSearchMatch, .audioDevice, .setVolume:
             return nil
         }
     }
@@ -272,6 +274,7 @@ enum SearchResultKind {
     case timestampConverterSubcommand
     case cronParserSubcommand
     case regexTesterSubcommand
+    case colorConverterSubcommand
     case windowSwitcher
     case safariSubcommand(SafariSubcommand)
     case safariTab(SafariTab)
@@ -290,6 +293,7 @@ enum SearchResultKind {
     case clipboard(ClipboardEntry)
     case generatorValue(GeneratorPreview)
     case timestampValue(TimestampFormatItem)
+    case colorValue(ColorFormatItem)
     case startTimer(TimerDraft)
     case activeTimer(TimerItem)
     case emoji(EmojiItem, String)

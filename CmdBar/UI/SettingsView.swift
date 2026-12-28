@@ -2005,6 +2005,9 @@ struct SettingsView: View {
             if value == "regex" {
                 return RegexTester.title
             }
+            if value == "color" {
+                return ColorConverter.title
+            }
             return value
         case "safari":
             return SafariSubcommand(rawValue: value)?.title ?? value
