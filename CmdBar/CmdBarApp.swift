@@ -69,6 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         static let openStocks: UInt32 = 22
         static let openAINewChat: UInt32 = 23
         static let openAIHistory: UInt32 = 24
+        static let openDeveloperTools: UInt32 = 25
         static let windowLayoutBase: UInt32 = 100
         static let scriptSourceBase: UInt32 = 200
         static let systemActionBase: UInt32 = 300
@@ -305,6 +306,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         if settings.isCommandEnabled(.clipboard), let clipboardHotkey = settings.clipboardHotkey {
             hotkeyManager.register(id: HotkeyID.openClipboard, hotkey: clipboardHotkey) { [weak self] in
                 self?.toggleLauncher(rootCommand: .clipboard)
+            }
+        }
+
+        if settings.isCommandEnabled(.developerTools), let developerToolsHotkey = settings.developerToolsHotkey {
+            hotkeyManager.register(id: HotkeyID.openDeveloperTools, hotkey: developerToolsHotkey) { [weak self] in
+                self?.toggleLauncher(rootCommand: .developerTools)
             }
         }
 
@@ -949,7 +956,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                     return event
                 case kVK_ANSI_Comma where mods == .command:
                     self.hideLauncher()
-                    self.openSettings(section: .transform)
+                    self.openSettings(section: .developerTools)
                     return nil
                 default:
                     return event

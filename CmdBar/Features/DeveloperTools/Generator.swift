@@ -26,11 +26,11 @@ nonisolated enum GeneratorSubcommand: String, CaseIterable, Identifiable, Sendab
 
     var title: String {
         switch self {
-        case .string: return "Generator: String"
-        case .pin: return "Generator: PIN"
-        case .uuid: return "Generator: UUID"
-        case .hex: return "Generator: Hex"
-        case .lorem: return "Generator: Lorem Ipsum"
+        case .string: return "Generate String"
+        case .pin: return "Generate PIN"
+        case .uuid: return "Generate UUID"
+        case .hex: return "Generate Hex"
+        case .lorem: return "Lorem Ipsum"
         }
     }
 
@@ -56,11 +56,11 @@ nonisolated enum GeneratorSubcommand: String, CaseIterable, Identifiable, Sendab
 
     var keywords: [String] {
         switch self {
-        case .string: return ["random", "string", "password", "pw", "pass", "token", "rand", "generate"]
-        case .pin: return ["pin", "code", "digits", "number", "numeric", "generate"]
-        case .uuid: return ["uuid", "uuid4", "uuid7", "v4", "v7", "guid", "id", "generate"]
-        case .hex: return ["hex", "hexadecimal", "hash", "generate"]
-        case .lorem: return ["lorem", "ipsum", "text", "placeholder", "dummy", "words", "generate"]
+        case .string: return ["random", "string", "password", "pw", "pass", "token", "rand", "generate", "generator"]
+        case .pin: return ["pin", "code", "digits", "number", "numeric", "generate", "generator"]
+        case .uuid: return ["uuid", "uuid4", "uuid7", "v4", "v7", "guid", "id", "generate", "generator"]
+        case .hex: return ["hex", "hexadecimal", "hash", "generate", "generator"]
+        case .lorem: return ["lorem", "ipsum", "text", "placeholder", "dummy", "words", "generate", "generator"]
         }
     }
 

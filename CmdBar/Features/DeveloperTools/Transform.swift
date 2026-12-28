@@ -26,11 +26,11 @@ nonisolated enum TransformSubcommand: String, CaseIterable, Identifiable, Sendab
 
     var title: String {
         switch self {
-        case .base64: return "Transform: Base64"
-        case .url: return "Transform: URL"
-        case .md5: return "Transform: MD5"
-        case .sha256: return "Transform: SHA-256"
-        case .jwtDecode: return "Transform: JWT Decode"
+        case .base64: return "Base64"
+        case .url: return "URL Encode / Decode"
+        case .md5: return "MD5 Hash"
+        case .sha256: return "SHA-256 Hash"
+        case .jwtDecode: return "JWT Decode"
         }
     }
 

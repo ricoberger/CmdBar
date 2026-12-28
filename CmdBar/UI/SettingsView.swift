@@ -11,10 +11,10 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     case apps
     case calendar
     case clipboard
+    case developerTools
     case dictation
     case emoji
     case files
-    case generator
     case menuBar
     case notes
     case quicklinks
@@ -24,7 +24,6 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     case stocks
     case system
     case timer
-    case transform
     case translator
     case windows
 
@@ -36,8 +35,8 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .ai: return "AI"
         case .apps: return "Apps"
         case .calendar: return "Calendar"
+        case .developerTools: return "Developer Tools"
         case .files: return "Files"
-        case .generator: return "Generator"
         case .menuBar: return "Menu Bar"
         case .notes: return "Notes"
         case .reminders: return "Reminders"
@@ -46,7 +45,6 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .windows: return "Windows"
         case .safari: return "Safari"
         case .timer: return "Timer"
-        case .transform: return "Transform"
         case .translator: return "Translator"
         case .quicklinks: return "Quicklinks"
         case .emoji: return "Emoji"
@@ -62,8 +60,8 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .ai: return "sparkles"
         case .apps: return "square.grid.2x2"
         case .calendar: return "calendar"
+        case .developerTools: return "wrench.and.screwdriver"
         case .files: return "folder"
-        case .generator: return "key"
         case .menuBar: return "menubar.rectangle"
         case .notes: return "note.text"
         case .reminders: return "checklist"
@@ -72,7 +70,6 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .windows: return "macwindow.on.rectangle"
         case .safari: return "safari"
         case .timer: return "timer"
-        case .transform: return "arrow.left.arrow.right"
         case .translator: return "translate"
         case .quicklinks: return "link"
         case .emoji: return "face.smiling"
@@ -88,8 +85,8 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .ai: return ["ai", "chat", "llm", "apple intelligence", "openai", "anthropic", "claude", "gemini", "openrouter", "ollama", "api", "key", "model", "quick actions", "grammar", "rewrite", "summarize", "history", "system prompt", "shortcut", "hotkey"]
         case .apps: return ["app", "apps", "applications", "index", "refresh", "paths", "folders", "shortcut", "hotkey"]
         case .calendar: return ["calendar", "events", "meetings", "schedule", "range", "today", "shortcut", "hotkey"]
+        case .developerTools: return ["developer", "dev", "dev tools", "tools", "generator", "generate", "random", "string", "password", "hex", "pin", "lorem", "ipsum", "words", "lowercase", "uppercase", "digits", "symbols", "ambiguous", "length", "transform", "encode", "decode", "base64", "b64", "url", "hash", "md5", "sha256", "jwt", "auto-fill", "shortcut", "hotkey"]
         case .files: return ["files", "file", "folder", "folders", "find", "fzf", "fd", "paths", "exclude", "exclusions", "index", "refresh", "shortcut", "hotkey"]
-        case .generator: return ["generator", "generate", "random", "string", "password", "hex", "pin", "lorem", "ipsum", "words", "lowercase", "uppercase", "digits", "symbols", "ambiguous", "length"]
         case .menuBar: return ["menu", "menubar", "actions", "commands", "app", "shortcut", "hotkey"]
         case .notes: return ["notes", "note", "memo", "apple notes", "shortcut", "hotkey"]
         case .reminders: return ["reminders", "reminder", "tasks", "todo", "checklist", "filter", "shortcut", "hotkey", "menu bar"]
@@ -98,7 +95,6 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .windows: return ["window", "windows", "switch", "switcher", "layout", "tile", "snap", "center", "width", "height", "half", "third", "maximize", "shortcut", "hotkey"]
         case .safari: return ["safari", "tabs", "bookmarks", "reading list", "browser", "shortcut", "hotkey"]
         case .timer: return ["timer", "countdown", "alarm", "clock", "presets", "menu bar", "shortcut", "hotkey"]
-        case .transform: return ["transform", "encode", "decode", "base64", "b64", "url", "hash", "md5", "sha256", "jwt", "auto-fill"]
         case .translator: return ["translate", "translator", "translation", "language", "languages", "pack", "packs", "download", "shortcut", "hotkey"]
         case .quicklinks: return ["quicklinks", "quicklink", "links", "link", "web", "search", "google", "duckduckgo", "bing", "kagi", "github", "custom", "url", "folder", "alias", "fallback", "shortcut", "hotkey"]
         case .emoji: return ["emoji", "emojis", "smiley", "skin", "tone", "recent", "shortcut", "hotkey"]
@@ -230,10 +226,10 @@ struct SettingsView: View {
             appsPane
         case .calendar:
             calendarPane
+        case .developerTools:
+            developerToolsPane
         case .files:
             filesPane
-        case .generator:
-            generatorPane
         case .menuBar:
             menuBarPane
         case .notes:
@@ -250,8 +246,6 @@ struct SettingsView: View {
             safariPane
         case .timer:
             timerPane
-        case .transform:
-            transformPane
         case .translator:
             translatorPane
         case .emoji:
@@ -1862,17 +1856,17 @@ struct SettingsView: View {
             .help(help)
     }
 
-    private var transformPane: some View {
-        commandSettingsForm(.transform) {
+    private var developerToolsPane: some View {
+        commandSettingsForm(.developerTools) {
             Section {
-                Toggle("Auto-fill selected text", isOn: $settings.transformAutoFillSelectedText)
-            }
-        }
-    }
+                LabeledContent("Toggle Developer Tools") {
+                    OptionalHotkeyRecorderView(hotkey: $settings.developerToolsHotkey)
+                }
 
-    private var generatorPane: some View {
-        commandSettingsForm(.generator) {
-            Section {
+                Toggle("Auto-fill selected text", isOn: $settings.developerToolsAutoFillSelectedText)
+            }
+
+            Section("Generator") {
                 LabeledContent("String Length") {
                     HStack(spacing: 6) {
                         Text("\(settings.generatorOptions.stringLength)")
@@ -1921,7 +1915,7 @@ struct SettingsView: View {
                 }
             }
 
-            Section("String") {
+            Section("Random String") {
                 Toggle("Lowercase (a–z)", isOn: $settings.generatorOptions.includeLowercase)
                 Toggle("Uppercase (A–Z)", isOn: $settings.generatorOptions.includeUppercase)
                 Toggle("Digits (0–9)", isOn: $settings.generatorOptions.includeDigits)
@@ -1992,10 +1986,16 @@ struct SettingsView: View {
                 return "AI: \(action.name)"
             }
             return "AI Quick Action"
-        case "generator":
-            return GeneratorSubcommand(rawValue: value)?.title ?? value
-        case "transform":
-            return TransformSubcommand(rawValue: value)?.title ?? value
+        case "developer-tools":
+            if value.hasPrefix("generator-") {
+                let raw = String(value.dropFirst("generator-".count))
+                return GeneratorSubcommand(rawValue: raw)?.title ?? value
+            }
+            if value.hasPrefix("transform-") {
+                let raw = String(value.dropFirst("transform-".count))
+                return TransformSubcommand(rawValue: raw)?.title ?? value
+            }
+            return value
         case "safari":
             return SafariSubcommand(rawValue: value)?.title ?? value
         case "window":

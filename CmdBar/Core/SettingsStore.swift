@@ -230,6 +230,7 @@ nonisolated struct SettingsSnapshot: Codable, Equatable, Sendable {
     var notesHotkey: HotkeyCombo?
     var remindersHotkey: HotkeyCombo?
     var clipboardHotkey: HotkeyCombo?
+    var developerToolsHotkey: HotkeyCombo?
     var windowSwitcherHotkey: HotkeyCombo?
     var safariTabsHotkey: HotkeyCombo?
     var safariBookmarksHotkey: HotkeyCombo?
@@ -278,7 +279,7 @@ nonisolated struct SettingsSnapshot: Codable, Equatable, Sendable {
     var translatorFallbackTargetLanguage: String?
     var translatorQuickSwitchLanguages: [String]?
     var translatorAutoFillSelectedText: Bool?
-    var transformAutoFillSelectedText: Bool?
+    var developerToolsAutoFillSelectedText: Bool?
     var dictationMicrophoneUID: String?
     var dictationDefaultLanguage: String?
     var dictationQuickSwitchLanguages: [String]?
@@ -413,6 +414,10 @@ final class SettingsStore {
         didSet { saveOptionalCodable(clipboardHotkey, forKey: Keys.clipboardHotkey); onHotkeysChanged?() }
     }
 
+    var developerToolsHotkey: HotkeyCombo? {
+        didSet { saveOptionalCodable(developerToolsHotkey, forKey: Keys.developerToolsHotkey); onHotkeysChanged?() }
+    }
+
     var windowSwitcherHotkey: HotkeyCombo? {
         didSet { saveOptionalCodable(windowSwitcherHotkey, forKey: Keys.windowSwitcherHotkey); onHotkeysChanged?() }
     }
@@ -465,8 +470,8 @@ final class SettingsStore {
         didSet { defaults.set(translatorAutoFillSelectedText, forKey: Keys.translatorAutoFillSelectedText) }
     }
 
-    var transformAutoFillSelectedText: Bool {
-        didSet { defaults.set(transformAutoFillSelectedText, forKey: Keys.transformAutoFillSelectedText) }
+    var developerToolsAutoFillSelectedText: Bool {
+        didSet { defaults.set(developerToolsAutoFillSelectedText, forKey: Keys.developerToolsAutoFillSelectedText) }
     }
 
     var dictationHotkey: HotkeyCombo? {
@@ -730,6 +735,7 @@ final class SettingsStore {
         static let remindersFilter = "cmdbar.remindersFilter"
         static let showRemindersInMenuBar = "cmdbar.showRemindersInMenuBar"
         static let clipboardHotkey = "cmdbar.clipboardHotkey"
+        static let developerToolsHotkey = "cmdbar.developerToolsHotkey"
         static let windowSwitcherHotkey = "cmdbar.windowSwitcherHotkey"
         static let safariTabsHotkey = "cmdbar.safariTabsHotkey"
         static let safariBookmarksHotkey = "cmdbar.safariBookmarksHotkey"
@@ -743,7 +749,7 @@ final class SettingsStore {
         static let translatorFallbackTargetLanguage = "cmdbar.translatorFallbackTargetLanguage"
         static let translatorQuickSwitchLanguages = "cmdbar.translatorQuickSwitchLanguages"
         static let translatorAutoFillSelectedText = "cmdbar.translatorAutoFillSelectedText"
-        static let transformAutoFillSelectedText = "cmdbar.transformAutoFillSelectedText"
+        static let developerToolsAutoFillSelectedText = "cmdbar.developerToolsAutoFillSelectedText"
         static let dictationHotkey = "cmdbar.dictationHotkey"
         static let dictationMicrophoneUID = "cmdbar.dictationMicrophoneUID"
         static let dictationDefaultLanguage = "cmdbar.dictationDefaultLanguage"
@@ -835,6 +841,7 @@ final class SettingsStore {
         self.remindersFilter = defaults.string(forKey: Keys.remindersFilter).flatMap(ReminderFilter.init(rawValue:)) ?? .all
         self.showRemindersInMenuBar = defaults.object(forKey: Keys.showRemindersInMenuBar) as? Bool ?? false
         self.clipboardHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.clipboardHotkey)
+        self.developerToolsHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.developerToolsHotkey)
         self.windowSwitcherHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.windowSwitcherHotkey)
         self.safariTabsHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.safariTabsHotkey)
         self.safariBookmarksHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.safariBookmarksHotkey)
@@ -870,10 +877,10 @@ final class SettingsStore {
         } else {
             self.translatorAutoFillSelectedText = true
         }
-        if defaults.object(forKey: Keys.transformAutoFillSelectedText) != nil {
-            self.transformAutoFillSelectedText = defaults.bool(forKey: Keys.transformAutoFillSelectedText)
+        if defaults.object(forKey: Keys.developerToolsAutoFillSelectedText) != nil {
+            self.developerToolsAutoFillSelectedText = defaults.bool(forKey: Keys.developerToolsAutoFillSelectedText)
         } else {
-            self.transformAutoFillSelectedText = true
+            self.developerToolsAutoFillSelectedText = true
         }
         self.dictationHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.dictationHotkey)
         self.dictationMicrophoneUID = defaults.string(forKey: Keys.dictationMicrophoneUID) ?? ""
@@ -1142,6 +1149,7 @@ final class SettingsStore {
             notesHotkey: notesHotkey,
             remindersHotkey: remindersHotkey,
             clipboardHotkey: clipboardHotkey,
+            developerToolsHotkey: developerToolsHotkey,
             windowSwitcherHotkey: windowSwitcherHotkey,
             safariTabsHotkey: safariTabsHotkey,
             safariBookmarksHotkey: safariBookmarksHotkey,
@@ -1186,7 +1194,7 @@ final class SettingsStore {
             translatorFallbackTargetLanguage: translatorFallbackTargetLanguage,
             translatorQuickSwitchLanguages: translatorQuickSwitchLanguages,
             translatorAutoFillSelectedText: translatorAutoFillSelectedText,
-            transformAutoFillSelectedText: transformAutoFillSelectedText,
+            developerToolsAutoFillSelectedText: developerToolsAutoFillSelectedText,
             dictationMicrophoneUID: dictationMicrophoneUID,
             dictationDefaultLanguage: dictationDefaultLanguage,
             dictationQuickSwitchLanguages: dictationQuickSwitchLanguages,
@@ -1224,6 +1232,7 @@ final class SettingsStore {
         notesHotkey = snapshot.notesHotkey
         remindersHotkey = snapshot.remindersHotkey
         clipboardHotkey = snapshot.clipboardHotkey
+        developerToolsHotkey = snapshot.developerToolsHotkey
         windowSwitcherHotkey = snapshot.windowSwitcherHotkey
         safariTabsHotkey = snapshot.safariTabsHotkey
         safariBookmarksHotkey = snapshot.safariBookmarksHotkey
@@ -1294,8 +1303,8 @@ final class SettingsStore {
         if let v = snapshot.translatorAutoFillSelectedText {
             translatorAutoFillSelectedText = v
         }
-        if let v = snapshot.transformAutoFillSelectedText {
-            transformAutoFillSelectedText = v
+        if let v = snapshot.developerToolsAutoFillSelectedText {
+            developerToolsAutoFillSelectedText = v
         }
         if let v = snapshot.dictationMicrophoneUID {
             dictationMicrophoneUID = v
