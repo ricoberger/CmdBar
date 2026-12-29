@@ -238,6 +238,7 @@ nonisolated struct SettingsSnapshot: Codable, Equatable, Sendable {
     var appsHotkey: HotkeyCombo?
     var calendarHotkey: HotkeyCombo?
     var mailHotkey: HotkeyCombo?
+    var mapsHotkey: HotkeyCombo?
     var menuBarHotkey: HotkeyCombo?
     var musicHotkey: HotkeyCombo?
     var notesHotkey: HotkeyCombo?
@@ -290,6 +291,8 @@ nonisolated struct SettingsSnapshot: Codable, Equatable, Sendable {
     var quicklinks: [Quicklink]?
     var calendarRange: CalendarRange?
     var mailFilter: MailFilter?
+    var mapsDefaultView: MapsViewMode?
+    var mapsDefaultTransport: MapsTransportMode?
     var musicFilter: MusicFilter?
     var podcastsFilter: PodcastsFilter?
     var remindersFilter: ReminderFilter?
@@ -442,6 +445,18 @@ final class SettingsStore {
             defaults.set(showMailInMenuBar, forKey: Keys.showMailInMenuBar)
             onMailDisplayChanged?()
         }
+    }
+
+    var mapsHotkey: HotkeyCombo? {
+        didSet { saveOptionalCodable(mapsHotkey, forKey: Keys.mapsHotkey); onHotkeysChanged?() }
+    }
+
+    var mapsDefaultView: MapsViewMode {
+        didSet { defaults.set(mapsDefaultView.rawValue, forKey: Keys.mapsDefaultView) }
+    }
+
+    var mapsDefaultTransport: MapsTransportMode {
+        didSet { defaults.set(mapsDefaultTransport.rawValue, forKey: Keys.mapsDefaultTransport) }
     }
 
     var notesHotkey: HotkeyCombo? {
@@ -783,6 +798,9 @@ final class SettingsStore {
         static let mailHotkey = "cmdbar.mailHotkey"
         static let mailFilter = "cmdbar.mailFilter"
         static let showMailInMenuBar = "cmdbar.showMailInMenuBar"
+        static let mapsHotkey = "cmdbar.mapsHotkey"
+        static let mapsDefaultView = "cmdbar.mapsDefaultView"
+        static let mapsDefaultTransport = "cmdbar.mapsDefaultTransport"
         static let menuBarHotkey = "cmdbar.menuBarHotkey"
         static let musicHotkey = "cmdbar.musicHotkey"
         static let musicFilter = "cmdbar.musicFilter"
@@ -896,6 +914,9 @@ final class SettingsStore {
         self.mailHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.mailHotkey)
         self.mailFilter = defaults.string(forKey: Keys.mailFilter).flatMap(MailFilter.init(rawValue:)) ?? .inbox
         self.showMailInMenuBar = defaults.object(forKey: Keys.showMailInMenuBar) as? Bool ?? false
+        self.mapsHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.mapsHotkey)
+        self.mapsDefaultView = defaults.string(forKey: Keys.mapsDefaultView).flatMap(MapsViewMode.init(rawValue:)) ?? .places
+        self.mapsDefaultTransport = defaults.string(forKey: Keys.mapsDefaultTransport).flatMap(MapsTransportMode.init(rawValue:)) ?? .driving
         self.menuBarHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.menuBarHotkey)
         self.musicHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.musicHotkey)
         self.musicFilter = defaults.string(forKey: Keys.musicFilter).flatMap(MusicFilter.init(rawValue:)) ?? .playlists
@@ -1210,6 +1231,7 @@ final class SettingsStore {
             appsHotkey: appsHotkey,
             calendarHotkey: calendarHotkey,
             mailHotkey: mailHotkey,
+            mapsHotkey: mapsHotkey,
             menuBarHotkey: menuBarHotkey,
             musicHotkey: musicHotkey,
             notesHotkey: notesHotkey,
@@ -1258,6 +1280,8 @@ final class SettingsStore {
             quicklinks: quicklinks,
             calendarRange: calendarRange,
             mailFilter: mailFilter,
+            mapsDefaultView: mapsDefaultView,
+            mapsDefaultTransport: mapsDefaultTransport,
             musicFilter: musicFilter,
             podcastsFilter: podcastsFilter,
             remindersFilter: remindersFilter,
@@ -1300,6 +1324,7 @@ final class SettingsStore {
         appsHotkey = snapshot.appsHotkey
         calendarHotkey = snapshot.calendarHotkey
         mailHotkey = snapshot.mailHotkey
+        mapsHotkey = snapshot.mapsHotkey
         menuBarHotkey = snapshot.menuBarHotkey
         musicHotkey = snapshot.musicHotkey
         notesHotkey = snapshot.notesHotkey
@@ -1366,6 +1391,8 @@ final class SettingsStore {
         if let v = snapshot.quicklinks { quicklinks = v }
         if let v = snapshot.calendarRange { calendarRange = v }
         if let v = snapshot.mailFilter { mailFilter = v }
+        if let v = snapshot.mapsDefaultView { mapsDefaultView = v }
+        if let v = snapshot.mapsDefaultTransport { mapsDefaultTransport = v }
         if let v = snapshot.musicFilter { musicFilter = v }
         if let v = snapshot.podcastsFilter { podcastsFilter = v }
         if let v = snapshot.remindersFilter { remindersFilter = v }

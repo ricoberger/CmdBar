@@ -16,6 +16,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     case emoji
     case files
     case mail
+    case maps
     case menuBar
     case music
     case notes
@@ -41,6 +42,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .developerTools: return "Developer Tools"
         case .files: return "Files"
         case .mail: return "Mail"
+        case .maps: return "Maps"
         case .menuBar: return "Menu Bar"
         case .music: return "Music"
         case .notes: return "Notes"
@@ -69,6 +71,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .developerTools: return "wrench.and.screwdriver"
         case .files: return "folder"
         case .mail: return "envelope"
+        case .maps: return "map"
         case .menuBar: return "menubar.rectangle"
         case .music: return "music.note"
         case .notes: return "note.text"
@@ -97,6 +100,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .developerTools: return ["developer", "dev", "dev tools", "tools", "generator", "generate", "random", "string", "password", "hex", "pin", "lorem", "ipsum", "words", "lowercase", "uppercase", "digits", "symbols", "ambiguous", "shell", "terminal", "length", "transform", "encode", "decode", "base64", "b64", "url", "hash", "md5", "sha256", "jwt", "case", "camel", "snake", "kebab", "pascal", "auto-fill", "shortcut", "hotkey"]
         case .files: return ["files", "file", "folder", "folders", "find", "fzf", "fd", "paths", "exclude", "exclusions", "index", "refresh", "shortcut", "hotkey"]
         case .mail: return ["mail", "email", "emails", "inbox", "unread", "flagged", "apple mail", "filter", "menu bar", "shortcut", "hotkey"]
+        case .maps: return ["maps", "map", "places", "directions", "route", "transport", "driving", "walking", "transit", "cycling", "location", "shortcut", "hotkey"]
         case .menuBar: return ["menu", "menubar", "actions", "commands", "app", "shortcut", "hotkey"]
         case .music: return ["music", "apple music", "songs", "tracks", "playlists", "albums", "artists", "library", "mediathek", "shortcut", "hotkey"]
         case .notes: return ["notes", "note", "memo", "apple notes", "shortcut", "hotkey"]
@@ -131,6 +135,7 @@ struct SettingsView: View {
     let clipboardStore: ClipboardStore
     let updateCheckService: UpdateCheckService
     let calendarManager: CalendarManager
+    let mapsManager: MapsManager
     let remindersManager: RemindersManager
     let translatorManager: TranslatorManager
     let dictationManager: DictationManager
@@ -161,6 +166,7 @@ struct SettingsView: View {
     @State private var remindersAccessState: CalendarAccessState = RemindersManager.currentAccessState()
     @State private var microphoneAccessState: DictationPermissionStatus = DictationManager.microphonePermissionStatus()
     @State private var speechAccessState: DictationPermissionStatus = DictationManager.speechRecognitionPermissionStatus()
+    @State private var locationAccessState: LocationAccessState = MapsManager.currentLocationAccessState()
     @State private var backupStatusMessage: String?
     @State private var backupStatusIsError: Bool = false
 
@@ -203,6 +209,7 @@ struct SettingsView: View {
         remindersAccessState = RemindersManager.currentAccessState()
         microphoneAccessState = DictationManager.microphonePermissionStatus()
         speechAccessState = DictationManager.speechRecognitionPermissionStatus()
+        locationAccessState = MapsManager.currentLocationAccessState()
     }
 
     // MARK: - Sidebar
@@ -244,6 +251,8 @@ struct SettingsView: View {
             filesPane
         case .mail:
             mailPane
+        case .maps:
+            mapsPane
         case .menuBar:
             menuBarPane
         case .music:
@@ -335,6 +344,28 @@ struct SettingsView: View {
                 }
 
                 Toggle("Show in menu bar", isOn: $settings.showMailInMenuBar)
+            }
+        }
+    }
+
+    private var mapsPane: some View {
+        commandSettingsForm(.maps) {
+            Section {
+                LabeledContent("Toggle Maps") {
+                    OptionalHotkeyRecorderView(hotkey: $settings.mapsHotkey)
+                }
+
+                Picker("Default View", selection: $settings.mapsDefaultView) {
+                    ForEach(MapsViewMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+
+                Picker("Default Transport", selection: $settings.mapsDefaultTransport) {
+                    ForEach(MapsTransportMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
             }
         }
     }
@@ -1892,6 +1923,31 @@ struct SettingsView: View {
                         }
                         Button("Recheck") {
                             speechAccessState = DictationManager.speechRecognitionPermissionStatus()
+                        }
+                    }
+                }
+
+                LabeledContent("Location") {
+                    HStack(spacing: 8) {
+                        let granted = locationAccessState == .authorized
+                        Image(systemName: granted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                            .foregroundStyle(granted ? .green : .orange)
+                        Text(granted ? "Granted" : "Not Granted")
+                            .foregroundStyle(granted ? .secondary : .primary)
+                        if locationAccessState == .notDetermined {
+                            Button("Request Access") {
+                                mapsManager.requestLocationAccess()
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                                    locationAccessState = MapsManager.currentLocationAccessState()
+                                }
+                            }
+                        } else {
+                            Button("Open Settings") {
+                                MapsManager.openLocationPrivacySettings()
+                            }
+                        }
+                        Button("Recheck") {
+                            locationAccessState = MapsManager.currentLocationAccessState()
                         }
                     }
                 }

@@ -54,6 +54,8 @@
         "INFOPLIST_KEY_NSAppleMusicUsageDescription": "CmdBar needs Media & Apple Music access to browse your music library and playlists.",
         "INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription": "CmdBar needs Calendar access to display upcoming events and create new events.",
         "INFOPLIST_KEY_NSHumanReadableCopyright": "",
+        "INFOPLIST_KEY_NSLocationUsageDescription": "CmdBar optionally uses your location to bias nearby Maps searches and calculate directions from your current location.",
+        "INFOPLIST_KEY_NSLocationWhenInUseUsageDescription": "CmdBar optionally uses your location to bias nearby Maps searches and calculate directions from your current location.",
         "INFOPLIST_KEY_NSMicrophoneUsageDescription": "CmdBar needs Microphone access to transcribe your speech on-device.",
         "INFOPLIST_KEY_NSRemindersFullAccessUsageDescription": "CmdBar needs Reminders access to display, complete, and create reminders.",
         "INFOPLIST_KEY_NSSpeechRecognitionUsageDescription": "CmdBar needs Speech Recognition access to transcribe your speech on-device.",

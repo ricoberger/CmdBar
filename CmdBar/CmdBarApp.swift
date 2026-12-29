@@ -31,6 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private let timerManager = TimerManager()
     private let calendarManager = CalendarManager()
     private let mailManager = MailManager()
+    private let mapsManager = MapsManager()
     private let musicManager = MusicManager()
     private let notesManager = NotesManager()
     private let podcastsManager = PodcastsManager()
@@ -78,6 +79,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         static let openMail: UInt32 = 26
         static let openMusic: UInt32 = 27
         static let openPodcasts: UInt32 = 28
+        static let openMaps: UInt32 = 29
         static let windowLayoutBase: UInt32 = 100
         static let scriptSourceBase: UInt32 = 200
         static let systemActionBase: UInt32 = 300
@@ -104,6 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             settings: settings,
             calendarManager: calendarManager,
             mailManager: mailManager,
+            mapsManager: mapsManager,
             remindersManager: remindersManager,
             notesManager: notesManager,
             timerManager: timerManager,
@@ -126,6 +129,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             timerManager: timerManager,
             calendarManager: calendarManager,
             mailManager: mailManager,
+            mapsManager: mapsManager,
             musicManager: musicManager,
             notesManager: notesManager,
             podcastsManager: podcastsManager,
@@ -314,6 +318,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         if settings.isCommandEnabled(.mail), let mailHotkey = settings.mailHotkey {
             hotkeyManager.register(id: HotkeyID.openMail, hotkey: mailHotkey) { [weak self] in
                 self?.toggleLauncher(rootCommand: .mail)
+            }
+        }
+
+        if settings.isCommandEnabled(.maps), let mapsHotkey = settings.mapsHotkey {
+            hotkeyManager.register(id: HotkeyID.openMaps, hotkey: mapsHotkey) { [weak self] in
+                self?.toggleLauncher(rootCommand: .maps)
             }
         }
 
@@ -1129,6 +1139,66 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 }
             }
 
+            // When in Maps Directions view, let Origin/Destination fields handle normal typing,
+            // while intercepting Esc, Up/Down (suggestions / fields), Return, Cmd+Return, Tab (mode), Cmd+S, Cmd+1..4, and Cmd+,.
+            if self.viewModel.isShowingMapsDirections {
+                switch Int(event.keyCode) {
+                case kVK_Escape:
+                    if !self.viewModel.mapsSuggestions.isEmpty {
+                        self.viewModel.dismissMapsSuggestions()
+                    } else {
+                        self.viewModel.navigateBack()
+                    }
+                    return nil
+                case kVK_DownArrow where mods.intersection([.command, .option, .control, .shift]).isEmpty:
+                    self.viewModel.moveMapsSuggestionSelection(delta: 1)
+                    return nil
+                case kVK_UpArrow where mods.intersection([.command, .option, .control, .shift]).isEmpty:
+                    self.viewModel.moveMapsSuggestionSelection(delta: -1)
+                    return nil
+                case kVK_ANSI_N where mods == .control:
+                    self.viewModel.moveMapsSuggestionSelection(delta: 1)
+                    return nil
+                case kVK_ANSI_P where mods == .control:
+                    self.viewModel.moveMapsSuggestionSelection(delta: -1)
+                    return nil
+                case kVK_Return, kVK_ANSI_KeypadEnter:
+                    if mods == .command {
+                        self.viewModel.copyMapsDirectionsSummary()
+                        return nil
+                    }
+                    if mods.isEmpty {
+                        self.viewModel.handleMapsDirectionsReturn()
+                        return nil
+                    }
+                    return event
+                case kVK_Tab where mods.isEmpty || mods == .shift:
+                    self.viewModel.cycleMapsViewMode(by: mods == .shift ? -1 : 1)
+                    return nil
+                case kVK_ANSI_S where mods == .command:
+                    self.viewModel.swapMapsDirectionsEndpoints()
+                    return nil
+                case kVK_ANSI_1 where mods == .command:
+                    self.viewModel.setMapsTransportMode(.driving)
+                    return nil
+                case kVK_ANSI_2 where mods == .command:
+                    self.viewModel.setMapsTransportMode(.walking)
+                    return nil
+                case kVK_ANSI_3 where mods == .command:
+                    self.viewModel.setMapsTransportMode(.transit)
+                    return nil
+                case kVK_ANSI_4 where mods == .command:
+                    self.viewModel.setMapsTransportMode(.cycling)
+                    return nil
+                case kVK_ANSI_Comma where mods == .command:
+                    self.hideLauncher()
+                    self.openSettings(section: .maps)
+                    return nil
+                default:
+                    return event
+                }
+            }
+
             // When in Translator view, let the source TextEditor handle normal typing, arrows, and
             // Shift+Return (newline), while intercepting Esc, Return, Cmd+Return, Tab/Shift+Tab, Cmd+S, and Cmd+,.
             if self.viewModel.activeRootCommand == .translator {
@@ -1350,6 +1420,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                     self.viewModel.cycleMailFilter(by: mods == .shift ? -1 : 1)
                     return nil
                 }
+                if self.viewModel.activeRootCommand == .maps && !self.viewModel.isShowingMapsDirections {
+                    self.viewModel.cycleMapsViewMode(by: mods == .shift ? -1 : 1)
+                    return nil
+                }
                 if self.viewModel.activeRootCommand == .music && !self.viewModel.isMusicDrilledIn {
                     self.viewModel.cycleMusicFilter(by: mods == .shift ? -1 : 1)
                     return nil
@@ -1393,6 +1467,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                     && self.viewModel.scriptForm != nil
                     && !self.viewModel.isShowingScriptForm {
                     self.viewModel.beginScriptForm()
+                    return nil
+                }
+                return event
+
+            case kVK_ANSI_D where mods == .command:
+                if self.viewModel.activeRootCommand == .maps && !self.viewModel.isShowingMapsDirections {
+                    self.viewModel.openDirectionsToSelectedPlace()
                     return nil
                 }
                 return event
@@ -1469,6 +1550,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 clipboardStore: clipboardStore,
                 updateCheckService: updateCheckService,
                 calendarManager: calendarManager,
+                mapsManager: mapsManager,
                 remindersManager: remindersManager,
                 translatorManager: translatorManager,
                 dictationManager: dictationManager,
