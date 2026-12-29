@@ -12,16 +12,17 @@ Core features:
   hotkey (default `⌘Space`). Opening with an empty query shows only the enabled
   root commands in alphabetical order with **Settings** last (**AI**, **Apps**,
   **Calendar**, **Clipboard**, **Developer Tools**, **Dictation**, **Emoji**,
-  **Files**, **Mail**, **Menu Bar**, **Notes**, **Quicklinks**, **Reminders**,
-  **Safari**, **Scripts**, **Stocks**, **System**, **Timer**, **Translator**,
-  **Windows**, **Settings**), plus any active timers or available update at the
-  top. Searching from root searches enabled root commands, subcommands, custom
-  script sources, quicklinks (including inline `<alias> <arg>` triggers), apps,
-  window layouts, and inline calculator/converter expressions (with **Ask AI**
-  and fallback-enabled **Quicklinks** when nothing matches locally) while
-  excluding individual files, clipboard entries, open windows, menu bar items,
-  emojis, and Safari tabs/bookmarks. Pressing `⎋` inside a sub-view navigates
-  back one level; `⌫` only deletes text.
+  **Files**, **Mail**, **Menu Bar**, **Music**, **Notes**, **Podcasts**,
+  **Quicklinks**, **Reminders**, **Safari**, **Scripts**, **Stocks**,
+  **System**, **Timer**, **Translator**, **Windows**, **Settings**), plus any
+  active timers or available update at the top. Searching from root searches
+  enabled root commands, subcommands, custom script sources, quicklinks
+  (including inline `<alias> <arg>` triggers), apps, window layouts, and inline
+  calculator/converter expressions (with **Ask AI** and fallback-enabled
+  **Quicklinks** when nothing matches locally) while excluding individual files,
+  clipboard entries, open windows, menu bar items, emojis, and Safari
+  tabs/bookmarks. Pressing `⎋` inside a sub-view navigates back one level; `⌫`
+  only deletes text.
 - **AI & MCP**: Native AI Chat, Quick Actions, and SQLite chat history
   (`Features/AI/`, `~/Library/Application Support/CmdBar/ai-chats.sqlite`)
   supporting on-device **Apple Intelligence** (`FoundationModels`) and HTTP API
@@ -137,6 +138,22 @@ Core features:
   activates `previousApp` and triggers `kAXPressAction` on `↩` (with path-rewalk
   fallback) and refreshes on `⌘R`, with an optional direct global shortcut in
   **Settings → Menu Bar**.
+- **Music**: Apple Music library and playlist browser (`Music.swift`) backed by
+  `iTunesLibrary.framework` (`ITLibrary`, read-only without launching Music.app)
+  and `Music.app` AppleScript playback. Features an inline search-bar view
+  dropdown (**Playlists**, **Songs**, **Albums**, **Artists**; `⇥` / `⇧⇥` cycles
+  views), playlist/album/artist playback and drill-down (`↩` Play immediately in
+  background, `⌘↩` Open tracks, `⎋` step back), track playback (`↩` Play in
+  background), `⌘R` Refresh, and **Settings → Music** (Enable Music, Toggle
+  Music shortcut, Default View).
+- **Podcasts**: Read-only SQLite Apple Podcasts browser (`Podcasts.swift`)
+  querying
+  `~/Library/Group Containers/243LU875E5.groups.com.apple.podcasts/Documents/MTLibrary.sqlite`
+  with an inline view dropdown (**Shows**, **Episodes**; `⇥` / `⇧⇥` cycles
+  views), show open and drill-down (`↩` Open show in Podcasts, `⌘↩` Episodes,
+  `⎋` step back), episode deep linking (`↩` Open in Apple Podcasts via
+  `podcasts://`), `⌘R` Refresh, and **Settings → Podcasts** (Enable Podcasts,
+  Toggle Podcasts shortcut, Default View).
 - **Clipboard**: SQLite-backed
   (`~/Library/Application Support/CmdBar/clipboard.sqlite`), text and copied
   file URLs, 30-day default retention, deduplication, manual deletion (`⌘⌫`),
@@ -290,7 +307,9 @@ CmdBar/
 │   ├── Files.swift                 # mmap-backed UTF-8 file/folder index (files.index), exclusions & open/reveal
 │   ├── Mail.swift                  # Read-only Envelope Index SQLite search, .emlx parser, message:// open & AppleScript triage/drafts
 │   ├── MenuBar.swift               # AXUIElement menu bar indexing, shortcut decoding & item triggering
+│   ├── Music.swift                 # iTunesLibrary browser (Playlists/Songs/Albums/Artists) & Music.app AppleScript playback
 │   ├── Notes.swift                 # Read-only NoteStore.sqlite search, applenotes:// open & AppleScript creation
+│   ├── Podcasts.swift              # Read-only MTLibrary.sqlite show/episode browser & podcasts:// deep links
 │   ├── Quicklinks.swift            # Parameterized URL/deep-link/folder shortcuts, alias triggers & fallbacks
 │   ├── Reminders.swift             # EventKit reminders list, toggle/delete, and in-panel reminder creation
 │   ├── Safari.swift                # AppleScript Safari tab listing/focus + Bookmarks.plist parser

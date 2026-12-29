@@ -239,7 +239,9 @@ nonisolated struct SettingsSnapshot: Codable, Equatable, Sendable {
     var calendarHotkey: HotkeyCombo?
     var mailHotkey: HotkeyCombo?
     var menuBarHotkey: HotkeyCombo?
+    var musicHotkey: HotkeyCombo?
     var notesHotkey: HotkeyCombo?
+    var podcastsHotkey: HotkeyCombo?
     var remindersHotkey: HotkeyCombo?
     var clipboardHotkey: HotkeyCombo?
     var developerToolsHotkey: HotkeyCombo?
@@ -288,6 +290,8 @@ nonisolated struct SettingsSnapshot: Codable, Equatable, Sendable {
     var quicklinks: [Quicklink]?
     var calendarRange: CalendarRange?
     var mailFilter: MailFilter?
+    var musicFilter: MusicFilter?
+    var podcastsFilter: PodcastsFilter?
     var remindersFilter: ReminderFilter?
     var translatorDefaultTargetLanguage: String?
     var translatorFallbackTargetLanguage: String?
@@ -407,6 +411,22 @@ final class SettingsStore {
 
     var menuBarHotkey: HotkeyCombo? {
         didSet { saveOptionalCodable(menuBarHotkey, forKey: Keys.menuBarHotkey); onHotkeysChanged?() }
+    }
+
+    var musicHotkey: HotkeyCombo? {
+        didSet { saveOptionalCodable(musicHotkey, forKey: Keys.musicHotkey); onHotkeysChanged?() }
+    }
+
+    var musicFilter: MusicFilter {
+        didSet { defaults.set(musicFilter.rawValue, forKey: Keys.musicFilter) }
+    }
+
+    var podcastsHotkey: HotkeyCombo? {
+        didSet { saveOptionalCodable(podcastsHotkey, forKey: Keys.podcastsHotkey); onHotkeysChanged?() }
+    }
+
+    var podcastsFilter: PodcastsFilter {
+        didSet { defaults.set(podcastsFilter.rawValue, forKey: Keys.podcastsFilter) }
     }
 
     var mailHotkey: HotkeyCombo? {
@@ -764,7 +784,11 @@ final class SettingsStore {
         static let mailFilter = "cmdbar.mailFilter"
         static let showMailInMenuBar = "cmdbar.showMailInMenuBar"
         static let menuBarHotkey = "cmdbar.menuBarHotkey"
+        static let musicHotkey = "cmdbar.musicHotkey"
+        static let musicFilter = "cmdbar.musicFilter"
         static let notesHotkey = "cmdbar.notesHotkey"
+        static let podcastsHotkey = "cmdbar.podcastsHotkey"
+        static let podcastsFilter = "cmdbar.podcastsFilter"
         static let remindersFilter = "cmdbar.remindersFilter"
         static let showRemindersInMenuBar = "cmdbar.showRemindersInMenuBar"
         static let clipboardHotkey = "cmdbar.clipboardHotkey"
@@ -873,7 +897,11 @@ final class SettingsStore {
         self.mailFilter = defaults.string(forKey: Keys.mailFilter).flatMap(MailFilter.init(rawValue:)) ?? .inbox
         self.showMailInMenuBar = defaults.object(forKey: Keys.showMailInMenuBar) as? Bool ?? false
         self.menuBarHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.menuBarHotkey)
+        self.musicHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.musicHotkey)
+        self.musicFilter = defaults.string(forKey: Keys.musicFilter).flatMap(MusicFilter.init(rawValue:)) ?? .playlists
         self.notesHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.notesHotkey)
+        self.podcastsHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.podcastsHotkey)
+        self.podcastsFilter = defaults.string(forKey: Keys.podcastsFilter).flatMap(PodcastsFilter.init(rawValue:)) ?? .shows
         self.remindersFilter = defaults.string(forKey: Keys.remindersFilter).flatMap(ReminderFilter.init(rawValue:)) ?? .all
         self.showRemindersInMenuBar = defaults.object(forKey: Keys.showRemindersInMenuBar) as? Bool ?? false
         self.clipboardHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.clipboardHotkey)
@@ -1183,7 +1211,9 @@ final class SettingsStore {
             calendarHotkey: calendarHotkey,
             mailHotkey: mailHotkey,
             menuBarHotkey: menuBarHotkey,
+            musicHotkey: musicHotkey,
             notesHotkey: notesHotkey,
+            podcastsHotkey: podcastsHotkey,
             remindersHotkey: remindersHotkey,
             clipboardHotkey: clipboardHotkey,
             developerToolsHotkey: developerToolsHotkey,
@@ -1228,6 +1258,8 @@ final class SettingsStore {
             quicklinks: quicklinks,
             calendarRange: calendarRange,
             mailFilter: mailFilter,
+            musicFilter: musicFilter,
+            podcastsFilter: podcastsFilter,
             remindersFilter: remindersFilter,
             translatorDefaultTargetLanguage: translatorDefaultTargetLanguage,
             translatorFallbackTargetLanguage: translatorFallbackTargetLanguage,
@@ -1269,7 +1301,9 @@ final class SettingsStore {
         calendarHotkey = snapshot.calendarHotkey
         mailHotkey = snapshot.mailHotkey
         menuBarHotkey = snapshot.menuBarHotkey
+        musicHotkey = snapshot.musicHotkey
         notesHotkey = snapshot.notesHotkey
+        podcastsHotkey = snapshot.podcastsHotkey
         remindersHotkey = snapshot.remindersHotkey
         clipboardHotkey = snapshot.clipboardHotkey
         developerToolsHotkey = snapshot.developerToolsHotkey
@@ -1332,6 +1366,8 @@ final class SettingsStore {
         if let v = snapshot.quicklinks { quicklinks = v }
         if let v = snapshot.calendarRange { calendarRange = v }
         if let v = snapshot.mailFilter { mailFilter = v }
+        if let v = snapshot.musicFilter { musicFilter = v }
+        if let v = snapshot.podcastsFilter { podcastsFilter = v }
         if let v = snapshot.remindersFilter { remindersFilter = v }
         if let v = snapshot.translatorDefaultTargetLanguage, !v.isEmpty {
             translatorDefaultTargetLanguage = v

@@ -17,7 +17,9 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     case files
     case mail
     case menuBar
+    case music
     case notes
+    case podcasts
     case quicklinks
     case reminders
     case safari
@@ -40,7 +42,9 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .files: return "Files"
         case .mail: return "Mail"
         case .menuBar: return "Menu Bar"
+        case .music: return "Music"
         case .notes: return "Notes"
+        case .podcasts: return "Podcasts"
         case .reminders: return "Reminders"
         case .clipboard: return "Clipboard"
         case .dictation: return "Dictation"
@@ -66,7 +70,9 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .files: return "folder"
         case .mail: return "envelope"
         case .menuBar: return "menubar.rectangle"
+        case .music: return "music.note"
         case .notes: return "note.text"
+        case .podcasts: return "antenna.radiowaves.left.and.right"
         case .reminders: return "checklist"
         case .clipboard: return "clipboard"
         case .dictation: return "microphone"
@@ -92,7 +98,9 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .files: return ["files", "file", "folder", "folders", "find", "fzf", "fd", "paths", "exclude", "exclusions", "index", "refresh", "shortcut", "hotkey"]
         case .mail: return ["mail", "email", "emails", "inbox", "unread", "flagged", "apple mail", "filter", "menu bar", "shortcut", "hotkey"]
         case .menuBar: return ["menu", "menubar", "actions", "commands", "app", "shortcut", "hotkey"]
+        case .music: return ["music", "apple music", "songs", "tracks", "playlists", "albums", "artists", "library", "mediathek", "shortcut", "hotkey"]
         case .notes: return ["notes", "note", "memo", "apple notes", "shortcut", "hotkey"]
+        case .podcasts: return ["podcasts", "podcast", "apple podcasts", "shows", "episodes", "shortcut", "hotkey"]
         case .reminders: return ["reminders", "reminder", "tasks", "todo", "checklist", "filter", "shortcut", "hotkey", "menu bar"]
         case .clipboard: return ["clipboard", "history", "retention", "database", "clear", "days", "shortcut", "hotkey"]
         case .dictation: return ["dictation", "dictate", "speech", "voice", "microphone", "mic", "transcribe", "language", "model", "download", "mute", "shortcut", "hotkey"]
@@ -238,8 +246,12 @@ struct SettingsView: View {
             mailPane
         case .menuBar:
             menuBarPane
+        case .music:
+            musicPane
         case .notes:
             notesPane
+        case .podcasts:
+            podcastsPane
         case .reminders:
             remindersPane
         case .clipboard:
@@ -337,11 +349,43 @@ struct SettingsView: View {
         }
     }
 
+    private var musicPane: some View {
+        commandSettingsForm(.music) {
+            Section {
+                LabeledContent("Toggle Music") {
+                    OptionalHotkeyRecorderView(hotkey: $settings.musicHotkey)
+                }
+
+                Picker("Default View", selection: $settings.musicFilter) {
+                    ForEach(MusicFilter.allCases) { filter in
+                        Text(filter.title).tag(filter)
+                    }
+                }
+            }
+        }
+    }
+
     private var notesPane: some View {
         commandSettingsForm(.notes) {
             Section {
                 LabeledContent("Toggle Notes") {
                     OptionalHotkeyRecorderView(hotkey: $settings.notesHotkey)
+                }
+            }
+        }
+    }
+
+    private var podcastsPane: some View {
+        commandSettingsForm(.podcasts) {
+            Section {
+                LabeledContent("Toggle Podcasts") {
+                    OptionalHotkeyRecorderView(hotkey: $settings.podcastsHotkey)
+                }
+
+                Picker("Default View", selection: $settings.podcastsFilter) {
+                    ForEach(PodcastsFilter.allCases) { filter in
+                        Text(filter.title).tag(filter)
+                    }
                 }
             }
         }
