@@ -212,7 +212,7 @@ nonisolated struct MapDirectionsResult: Equatable, Sendable {
     let routes: [MapRouteOption]
 }
 
-nonisolated struct CurrentLocationSnapshot: Equatable, Sendable {
+nonisolated struct CurrentLocationSnapshot: Codable, Equatable, Sendable {
     let latitude: Double
     let longitude: Double
     let formattedAddress: String?
@@ -453,6 +453,40 @@ final class MapsManager: NSObject {
 
     override init() {
         super.init()
+        if Self.currentLocationAccessState() == .authorized {
+            cachedLocation = Self.loadPersistedLocation()
+        }
+    }
+
+    private static func persistedLocationURL() -> URL? {
+        guard let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+            return nil
+        }
+        return appSupport
+            .appendingPathComponent("CmdBar", isDirectory: true)
+            .appendingPathComponent("last-location.json")
+    }
+
+    private static func loadPersistedLocation() -> CurrentLocationSnapshot? {
+        guard let url = persistedLocationURL(),
+              let data = try? Data(contentsOf: url),
+              let snapshot = try? JSONDecoder().decode(CurrentLocationSnapshot.self, from: data)
+        else { return nil }
+        return snapshot
+    }
+
+    private static func savePersistedLocation(_ snapshot: CurrentLocationSnapshot) {
+        guard let url = persistedLocationURL() else { return }
+        Task.detached(priority: .utility) {
+            do {
+                let dir = url.deletingLastPathComponent()
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                let data = try JSONEncoder().encode(snapshot)
+                try data.write(to: url, options: .atomic)
+            } catch {
+                // Best-effort cache write
+            }
+        }
     }
 
     // MARK: - Location Permissions
@@ -541,30 +575,25 @@ final class MapsManager: NSObject {
             capturedAt: Date()
         )
         cachedLocation = snapshot
+        Self.savePersistedLocation(snapshot)
         return snapshot
     }
 
     private func fetchSingleLiveLocation(fallbackManager: CLLocationManager) async -> CLLocation? {
-        await withTaskGroup(of: CLLocation?.self) { group in
-            group.addTask {
-                do {
-                    for try await update in CLLocationUpdate.liveUpdates(.default) {
-                        if let loc = update.location {
-                            return loc
-                        }
-                    }
-                } catch {
-                    return nil
+        await withCheckedContinuation { continuation in
+            let wasEmpty = pendingLocationContinuations.isEmpty
+            pendingLocationContinuations.append(continuation)
+
+            if wasEmpty {
+                fallbackManager.startUpdatingLocation()
+                locationTimeoutTask?.cancel()
+                locationTimeoutTask = Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(10))
+                    guard !Task.isCancelled, let self else { return }
+                    self.locationManager?.stopUpdatingLocation()
+                    self.resolvePendingLocations(with: self.locationManager?.location)
                 }
-                return nil
             }
-            group.addTask {
-                try? await Task.sleep(for: .seconds(6))
-                return nil
-            }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first ?? fallbackManager.location
         }
     }
 

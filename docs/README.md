@@ -37,4 +37,5 @@ Welcome to the **CmdBar** documentation.
 | [System](commands/system.md)                               | macOS system actions and CoreAudio input/output device switchers                                             |
 | [Timer](commands/timer.md)                                 | Countdown timers with menu bar display and notifications                                                     |
 | [Translator](commands/translator.md)                       | On-device dual-pane translator powered by Apple Translation                                                  |
+| [Weather](commands/weather.md)                             | Current conditions, 24-hour hourly, and 7-day forecasts powered by Open-Meteo with optional menu bar item    |
 | [Windows](commands/windows.md)                             | Window snapping layouts, multi-display movement, and open window switcher                                    |

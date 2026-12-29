@@ -1271,3 +1271,364 @@ private struct MailMenuItemRowView: View {
         }
     }
 }
+
+// MARK: - Weather Menu Bar Controller
+
+final class WeatherMenuBarController: NSObject, NSMenuDelegate {
+    private var statusItem: NSStatusItem?
+    private let menu = NSMenu()
+    private var isMenuOpen = false
+    private let settings: SettingsStore
+    private let weatherService: WeatherService
+    private let mapsManager: MapsManager
+    private let onOpenWeather: () -> Void
+    private var activeLocation: WeatherSavedLocation?
+    private var activeIsCurrentLocation = false
+    private var activeForecast: WeatherForecast?
+    private var isLoading = false
+    private var fetchTask: Task<Void, Never>?
+    private var refreshTimer: Timer?
+
+    init(
+        settings: SettingsStore,
+        weatherService: WeatherService,
+        mapsManager: MapsManager,
+        onOpenWeather: @escaping () -> Void
+    ) {
+        self.settings = settings
+        self.weatherService = weatherService
+        self.mapsManager = mapsManager
+        self.onOpenWeather = onOpenWeather
+        super.init()
+        menu.delegate = self
+    }
+
+    func update() {
+        guard settings.isCommandEnabled(.weather),
+              settings.showWeatherInMenuBar
+        else {
+            removeStatusItem()
+            return
+        }
+
+        ensureTimer()
+        _ = ensureStatusItem()
+        updateButtonAppearance()
+        refresh(force: false)
+    }
+
+    func refresh(force: Bool = false) {
+        guard settings.isCommandEnabled(.weather),
+              settings.showWeatherInMenuBar
+        else { return }
+
+        fetchTask?.cancel()
+        isLoading = true
+
+        // Seed immediately from cached/persisted location + cached forecast if available
+        if activeLocation == nil,
+           MapsManager.currentLocationAccessState() == .authorized,
+           let cachedSnapshot = mapsManager.cachedLocation {
+            let loc = WeatherSavedLocation.currentLocation(from: cachedSnapshot)
+            activeLocation = loc
+            activeIsCurrentLocation = true
+            if let cachedForecast = weatherService.cachedForecast(for: loc) {
+                activeForecast = cachedForecast
+                updateButtonAppearance()
+            }
+        }
+
+        fetchTask = Task { [weak self] in
+            guard let self else { return }
+            let resolved = await self.resolvePrimaryLocation()
+            guard !Task.isCancelled else { return }
+            self.activeLocation = resolved?.location
+            self.activeIsCurrentLocation = resolved?.isCurrent ?? false
+
+            guard let location = resolved?.location else {
+                self.isLoading = false
+                self.activeForecast = nil
+                self.updateButtonAppearance()
+                if self.isMenuOpen {
+                    self.populateMenu()
+                }
+                return
+            }
+
+            if let cached = self.weatherService.cachedForecast(for: location) {
+                self.activeForecast = cached
+                self.updateButtonAppearance()
+                if self.isMenuOpen {
+                    self.populateMenu()
+                }
+            }
+
+            if let fetched = try? await self.weatherService.fetchForecast(for: location, forceRefresh: force) {
+                guard !Task.isCancelled else { return }
+                self.activeForecast = fetched
+            }
+            self.isLoading = false
+            self.updateButtonAppearance()
+            if self.isMenuOpen {
+                self.populateMenu()
+            }
+        }
+    }
+
+    func removeStatusItem() {
+        fetchTask?.cancel()
+        fetchTask = nil
+        refreshTimer?.invalidate()
+        refreshTimer = nil
+        if let statusItem {
+            NSStatusBar.system.removeStatusItem(statusItem)
+            self.statusItem = nil
+        }
+    }
+
+    private func resolvePrimaryLocation() async -> (location: WeatherSavedLocation, isCurrent: Bool)? {
+        if MapsManager.currentLocationAccessState() == .authorized,
+           let snapshot = await mapsManager.fetchCurrentLocation() {
+            return (WeatherSavedLocation.currentLocation(from: snapshot), true)
+        }
+        if let first = settings.weatherLocations.first {
+            return (first, false)
+        }
+        return nil
+    }
+
+    private func ensureStatusItem() -> NSStatusItem {
+        if let statusItem {
+            return statusItem
+        }
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        item.menu = menu
+        self.statusItem = item
+        return item
+    }
+
+    private func ensureTimer() {
+        if refreshTimer == nil {
+            refreshTimer = Timer.scheduledTimer(withTimeInterval: 30 * 60, repeats: true) { [weak self] _ in
+                Task { @MainActor in
+                    self?.refresh(force: true)
+                }
+            }
+        }
+    }
+
+    private func updateButtonAppearance() {
+        guard let item = statusItem, let button = item.button else { return }
+        let config = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium, scale: .medium)
+        let units = settings.weatherUnits
+
+        if let forecast = activeForecast {
+            let symbolName = forecast.current.condition.symbolName
+            let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "Weather")?
+                .withSymbolConfiguration(config)
+            image?.isTemplate = true
+            button.image = image
+
+            let tempText = units.formatTemperature(forecast.current.temperatureC, includeUnit: true)
+            let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+            button.imagePosition = .imageLeading
+            button.attributedTitle = NSAttributedString(
+                string: " \(tempText)",
+                attributes: [.font: font]
+            )
+            let locName = activeLocation?.name ?? "Weather"
+            button.toolTip = forecast.summaryText(locationName: locName, units: units)
+            item.length = NSStatusItem.variableLength
+        } else {
+            let image = NSImage(systemSymbolName: "cloud.sun", accessibilityDescription: "Weather")?
+                .withSymbolConfiguration(config)
+            image?.isTemplate = true
+            button.image = image
+            button.imagePosition = .imageOnly
+            button.attributedTitle = NSAttributedString(string: "")
+            button.toolTip = "Weather"
+            item.length = NSStatusItem.squareLength
+        }
+    }
+
+    // MARK: - NSMenuDelegate
+
+    func menuWillOpen(_ menu: NSMenu) {
+        isMenuOpen = true
+        populateMenu()
+        refresh(force: false)
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        isMenuOpen = false
+    }
+
+    private static let menuCardWidth: CGFloat = 264
+
+    private func populateMenu() {
+        menu.removeAllItems()
+        let units = settings.weatherUnits
+
+        if let location = activeLocation, let forecast = activeForecast {
+            let cardItem = NSMenuItem()
+            let cardView = WeatherMenuCardView(
+                location: location,
+                isCurrentLocation: activeIsCurrentLocation,
+                forecast: forecast,
+                units: units
+            )
+            let hostingView = NSHostingView(rootView: cardView)
+            let fittingSize = hostingView.fittingSize
+            hostingView.frame = NSRect(
+                x: 0,
+                y: 0,
+                width: Self.menuCardWidth,
+                height: max(fittingSize.height, 140)
+            )
+            cardItem.view = hostingView
+            menu.addItem(cardItem)
+            menu.addItem(.separator())
+        } else {
+            let message = isLoading
+                ? "Loading weather…"
+                : "Enable Location Services or add a city in Weather"
+            let emptyItem = NSMenuItem(title: message, action: nil, keyEquivalent: "")
+            emptyItem.isEnabled = false
+            menu.addItem(emptyItem)
+            menu.addItem(.separator())
+        }
+
+        let openCmdBarItem = NSMenuItem(
+            title: "Open in CmdBar…",
+            action: #selector(handleOpenInCmdBar),
+            keyEquivalent: ""
+        )
+        openCmdBarItem.target = self
+        menu.addItem(openCmdBarItem)
+    }
+
+    @objc private func handleOpenInCmdBar() {
+        onOpenWeather()
+    }
+}
+
+private struct WeatherMenuCardView: View {
+    let location: WeatherSavedLocation
+    let isCurrentLocation: Bool
+    let forecast: WeatherForecast
+    let units: WeatherUnits
+
+    var body: some View {
+        let upcomingHours = Array(forecast.hourly.prefix(5))
+        let windDir = WeatherUnits.compassDirection(fromDegrees: forecast.current.windDirectionDegrees)
+
+        VStack(alignment: .leading, spacing: 10) {
+            // Header: City + big temperature on left, condition + H/L on right
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 4) {
+                        Text(location.name)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+
+                        if isCurrentLocation {
+                            Image(systemName: "location.fill")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(.primary)
+                        }
+                    }
+
+                    Text(units.formatTemperature(forecast.current.temperatureC))
+                        .font(.system(size: 32, weight: .regular).monospacedDigit())
+                        .foregroundStyle(.primary)
+                }
+
+                Spacer(minLength: 8)
+
+                VStack(alignment: .trailing, spacing: 2) {
+                    Image(systemName: forecast.current.condition.symbolName)
+                        .font(.system(size: 16, weight: .medium))
+                        .symbolRenderingMode(.hierarchical)
+                        .foregroundStyle(.primary)
+
+                    Text(forecast.current.condition.description)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+
+                    if let today = forecast.today {
+                        Text("H:\(units.formatTemperature(today.temperatureMaxC)) L:\(units.formatTemperature(today.temperatureMinC))")
+                            .font(.system(size: 12, weight: .medium).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+
+            Divider()
+                .opacity(0.35)
+
+            // Secondary metrics: Feels Like, Wind, Humidity
+            HStack(spacing: 0) {
+                HStack(spacing: 4) {
+                    Image(systemName: "thermometer.medium")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    Text("Feels Like: \(units.formatTemperature(forecast.current.apparentTemperatureC))")
+                        .font(.system(size: 12, weight: .medium).monospacedDigit())
+                        .foregroundStyle(.primary)
+                }
+
+                Spacer(minLength: 8)
+
+                HStack(spacing: 6) {
+                    Text("\(units.formatWindSpeed(forecast.current.windSpeedKmh)) \(windDir)")
+                    Text("·")
+                    Text("\(forecast.current.humidityPercent)%")
+                }
+                .font(.system(size: 11).monospacedDigit())
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            }
+
+            if !upcomingHours.isEmpty {
+                Divider()
+                    .opacity(0.35)
+
+                HStack(spacing: 0) {
+                    ForEach(Array(upcomingHours.enumerated()), id: \.element.id) { index, point in
+                        VStack(spacing: 6) {
+                            Text(Self.shortHourLabel(for: point, isFirst: index == 0))
+                                .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                                .foregroundStyle(.secondary)
+
+                            Image(systemName: point.condition.symbolName)
+                                .font(.system(size: 15, weight: .medium))
+                                .symbolRenderingMode(.hierarchical)
+                                .foregroundStyle(.primary)
+                                .frame(height: 18)
+
+                            Text(units.formatTemperature(point.temperatureC))
+                                .font(.system(size: 12.5, weight: .semibold).monospacedDigit())
+                                .foregroundStyle(.primary)
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 10)
+        .padding(.bottom, 8)
+        .frame(width: 264, alignment: .leading)
+    }
+
+    private static func shortHourLabel(for point: WeatherHourlyPoint, isFirst: Bool) -> String {
+        guard let tIndex = point.time.firstIndex(of: "T") else {
+            return isFirst ? "Now" : point.time
+        }
+        let hm = String(point.time[point.time.index(after: tIndex)...])
+        return String(hm.prefix(2))
+    }
+}

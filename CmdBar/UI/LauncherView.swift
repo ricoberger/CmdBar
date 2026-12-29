@@ -63,6 +63,8 @@ struct LauncherView: View {
                 aiQuickActionView
             } else if viewModel.isShowingStockDetail {
                 stockDetailView
+            } else if viewModel.isShowingWeatherDetail {
+                WeatherDetailView(viewModel: viewModel)
             } else if viewModel.isShowingMapsDirections {
                 MapsDirectionsView(viewModel: viewModel)
             } else if let preview = viewModel.activeGeneratorPreview {
@@ -1340,6 +1342,41 @@ struct LauncherView: View {
         return nil
     }
 
+    private func weatherSectionHeader(at index: Int) -> String? {
+        guard viewModel.activeRootCommand == .weather,
+              !viewModel.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              viewModel.results.indices.contains(index)
+        else {
+            return nil
+        }
+        let isSearchMatch: Bool
+        switch viewModel.results[index].kind {
+        case .weatherLocation:
+            isSearchMatch = false
+        case .weatherSearchMatch:
+            isSearchMatch = true
+        default:
+            return nil
+        }
+        if index == 0 {
+            return isSearchMatch ? "Search Results" : "Locations"
+        }
+        guard viewModel.results.indices.contains(index - 1) else {
+            return nil
+        }
+        let prevIsSearchMatch: Bool
+        switch viewModel.results[index - 1].kind {
+        case .weatherSearchMatch:
+            prevIsSearchMatch = true
+        default:
+            prevIsSearchMatch = false
+        }
+        if isSearchMatch != prevIsSearchMatch {
+            return isSearchMatch ? "Search Results" : "Locations"
+        }
+        return nil
+    }
+
     private func rootOverviewSectionTitle(for result: SearchResult) -> String? {
         if case .updateAvailable = result.kind {
             return "Update"
@@ -1391,6 +1428,7 @@ struct LauncherView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             if let header = calendarDayHeader(at: index)
                                 ?? stockSectionHeader(at: index)
+                                ?? weatherSectionHeader(at: index)
                                 ?? rootOverviewSectionHeader(at: index) {
                                 HStack(spacing: 8) {
                                     Text(header)

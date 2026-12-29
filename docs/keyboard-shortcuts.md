@@ -5,21 +5,21 @@
 CmdBar is designed to be operated entirely from the keyboard while keeping focus
 in the search field.
 
-| Shortcut                                | Action                                                                                                                                          |
-| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `⌘Space`                                | Toggle CmdBar (configurable in **Settings → General**)                                                                                          |
-| `↑` / `↓` or `⌃P` / `⌃N` or `⌃K` / `⌃J` | Move selection up / down                                                                                                                        |
-| `←` / `→` or `⌃H` / `⌃L`                | Move selection left / right (in grid views like **Emoji**)                                                                                      |
-| `↩`                                     | Run primary action (open, launch, paste, enter sub-view)                                                                                        |
-| `⌘↩`                                    | Run secondary action (e.g. copy only, reveal in Finder, join meeting, complete reminder, toggle mail read/unread)                               |
-| `⇥` / `⇧⇥`                              | Cycle inline dropdown filters, date ranges, or Quick Switch languages                                                                           |
-| `⌘N`                                    | Create a new item (Calendar event, Mail draft, Note, Reminder, or Script form)                                                                  |
-| `⌘R`                                    | Refresh results, regenerate values, or restart Dictation                                                                                        |
-| `⌘S`                                    | Toggle Favorite on selected command (or Watchlist in **Stocks** / swap languages in **Translator** / swap endpoints in **Maps**)                |
-| `⌘Y`                                    | Toggle split-pane preview (Clipboard, Files, Calendar, Reminders, and Scripts with `preview`)                                                   |
-| `⌘⌫`                                    | Delete, remove, or uninstall selected item (Top Commands row, Clipboard entry, Mail message to Trash, Reminder, active Timer, or App uninstall) |
-| `⌘,`                                    | Open **Settings**                                                                                                                               |
-| `⎋`                                     | Navigate back one level, or dismiss CmdBar from root                                                                                            |
+| Shortcut                                | Action                                                                                                                                                            |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `⌘Space`                                | Toggle CmdBar (configurable in **Settings → General**)                                                                                                            |
+| `↑` / `↓` or `⌃P` / `⌃N` or `⌃K` / `⌃J` | Move selection up / down                                                                                                                                          |
+| `←` / `→` or `⌃H` / `⌃L`                | Move selection left / right (in grid views like **Emoji**)                                                                                                        |
+| `↩`                                     | Run primary action (open, launch, paste, enter sub-view)                                                                                                          |
+| `⌘↩`                                    | Run secondary action (e.g. copy only, reveal in Finder, join meeting, complete reminder, toggle mail read/unread)                                                 |
+| `⇥` / `⇧⇥`                              | Cycle inline dropdown filters, date ranges, or Quick Switch languages                                                                                             |
+| `⌘N`                                    | Create a new item (Calendar event, Mail draft, Note, Reminder, or Script form)                                                                                    |
+| `⌘R`                                    | Refresh results, regenerate values, or restart Dictation                                                                                                          |
+| `⌘S`                                    | Toggle Favorite on selected command (or Watchlist in **Stocks** / Saved Locations in **Weather** / swap languages in **Translator** / swap endpoints in **Maps**) |
+| `⌘Y`                                    | Toggle split-pane preview (Clipboard, Files, Calendar, Reminders, and Scripts with `preview`)                                                                     |
+| `⌘⌫`                                    | Delete, remove, or uninstall selected item (Top Commands row, Clipboard entry, Mail message to Trash, Reminder, active Timer, or App uninstall)                   |
+| `⌘,`                                    | Open **Settings**                                                                                                                                                 |
+| `⎋`                                     | Navigate back one level, or dismiss CmdBar from root                                                                                                              |
 
 > **Note:** Pressing `⌫` only deletes text in the search field — it never
 > navigates back.

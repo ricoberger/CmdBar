@@ -24,6 +24,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
     case system
     case timer
     case translator
+    case weather
     case windows
     case settings
 
@@ -49,6 +50,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .safari: return "Safari"
         case .timer: return "Timer"
         case .translator: return "Translator"
+        case .weather: return "Weather"
         case .quicklinks: return "Quicklinks"
         case .emoji: return "Emoji"
         case .scripts: return "Scripts"
@@ -78,6 +80,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .safari: return "Search open Safari tabs, bookmarks, and Reading List"
         case .timer: return "Start and manage countdown timers"
         case .translator: return "Translate text on-device between languages"
+        case .weather: return "View current weather, hourly, and 7-day forecasts"
         case .quicklinks: return "Open URLs, folders, and parameterized search shortcuts"
         case .emoji: return "Search and copy emojis"
         case .scripts: return "Run custom scripts and browse their output"
@@ -107,6 +110,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .safari: return "safari"
         case .timer: return "timer"
         case .translator: return "translate"
+        case .weather: return "cloud.sun"
         case .quicklinks: return "link"
         case .emoji: return "face.smiling"
         case .scripts: return "terminal"
@@ -136,6 +140,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .safari: return "Search Safari…"
         case .timer: return "Duration (e.g. 5m, 1h 30m, 5m Tea)…"
         case .translator: return "Type or paste text to translate…"
+        case .weather: return "Search cities…"
         case .quicklinks: return "Search quicklinks…"
         case .emoji: return "Search emojis…"
         case .scripts: return "Search scripts…"
@@ -170,6 +175,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .safari: return ["safari", "browser", "tabs", "bookmarks", "reading", "web"]
         case .timer: return ["timer", "countdown", "alarm", "clock"]
         case .translator: return ["translate", "translator", "translation", "language", "languages"]
+        case .weather: return ["weather", "forecast", "temperature", "temp", "rain", "sun", "snow", "wind", "climate", "meteo"]
         case .quicklinks: return ["quicklinks", "quicklink", "links", "link", "shortcuts", "web", "search", "url", "folder"]
         case .emoji: return ["emoji", "emojis", "smiley", "emoticon", "reaction"]
         case .scripts: return ["scripts", "script", "commands", "custom", "extensions"]
@@ -184,7 +190,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
     var isLeafCommand: Bool {
         switch self {
         case .calendar, .clipboard, .dictation, .emoji, .files, .mail, .maps, .menuBar, .music,
-             .notes, .podcasts, .reminders, .stocks, .timer, .translator:
+             .notes, .podcasts, .reminders, .stocks, .timer, .translator, .weather:
             return true
         case .ai, .apps, .developerTools, .quicklinks, .safari, .scripts, .settings,
              .system, .windows:
@@ -249,7 +255,8 @@ enum RecentCommandID {
              .musicTrack, .musicAlbum, .musicArtist, .note, .podcastShow, .podcastEpisode,
              .reminder, .file, .openWindow, .clipboard, .generatorValue, .timestampValue,
              .colorValue, .caseValue, .hashValue, .startTimer, .activeTimer, .emoji, .scriptItem,
-             .stockWatchlist, .stockSearchMatch, .audioDevice, .setVolume:
+             .stockWatchlist, .stockSearchMatch, .weatherLocation, .weatherSearchMatch,
+             .audioDevice, .setVolume:
             return nil
         }
     }
@@ -289,6 +296,7 @@ enum ResultCategory: String, CaseIterable {
     case emoji = "Emoji"
     case script = "Script"
     case stock = "Stocks"
+    case weather = "Weather"
     case system = "System"
     case quicklink = "Quicklink"
     case command = "Command"
@@ -353,6 +361,8 @@ enum SearchResultKind {
     case scriptItem(ScriptItem)
     case stockWatchlist(symbol: String, name: String?, quote: StockQuote?)
     case stockSearchMatch(StockSearchMatch)
+    case weatherLocation(location: WeatherSavedLocation, isCurrentLocation: Bool, forecast: WeatherForecast?)
+    case weatherSearchMatch(WeatherSavedLocation)
     case systemSubcommand(SystemSubcommand)
     case systemSettingsPane(SystemSettingsPane)
     case audioDevice(AudioDevice, AudioDirection)

@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private var timerMenuBar: TimerMenuBarController?
     private var calendarMenuBar: CalendarMenuBarController?
     private var mailMenuBar: MailMenuBarController?
+    private var weatherMenuBar: WeatherMenuBarController?
     private var remindersMenuBar: RemindersMenuBarController?
     private var scriptMenuBar: ScriptMenuBarController?
     private var panel: FloatingPanel?
@@ -39,6 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private let translatorManager = TranslatorManager()
     private let dictationManager = DictationManager()
     private let stocksService = StocksService()
+    private let weatherService = WeatherService()
     private var aiManager: AIManager!
     private let settingsRouter = SettingsRouter()
     private let emojiCatalog = EmojiCatalog()
@@ -80,6 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         static let openMusic: UInt32 = 27
         static let openPodcasts: UInt32 = 28
         static let openMaps: UInt32 = 29
+        static let openWeather: UInt32 = 30
         static let windowLayoutBase: UInt32 = 100
         static let scriptSourceBase: UInt32 = 200
         static let systemActionBase: UInt32 = 300
@@ -113,7 +116,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             clipboardStore: clipboardStore,
             files: files,
             scripts: scripts,
-            stocksService: stocksService
+            stocksService: stocksService,
+            weatherService: weatherService
         )
         aiManager = AIManager(settings: settings, builtInTools: builtInAITools)
 
@@ -137,6 +141,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             translatorManager: translatorManager,
             dictationManager: dictationManager,
             stocksService: stocksService,
+            weatherService: weatherService,
             aiManager: aiManager
         )
         viewModel.onDismiss = { [weak self] in
@@ -211,6 +216,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             self.timerMenuBar?.update()
             self.calendarMenuBar?.update()
             self.mailMenuBar?.update()
+            self.weatherMenuBar?.update()
             self.remindersMenuBar?.update()
             self.scriptMenuBar?.sync()
             if self.panel?.isVisible == true {
@@ -243,6 +249,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         settings.onMailDisplayChanged = { [weak self] in
             self?.mailMenuBar?.update()
         }
+        settings.onWeatherDisplayChanged = { [weak self] in
+            self?.weatherMenuBar?.update()
+        }
         settings.onRemindersDisplayChanged = { [weak self] in
             self?.remindersMenuBar?.update()
         }
@@ -261,6 +270,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         timerMenuBar?.removeStatusItem()
         calendarMenuBar?.removeStatusItem()
         mailMenuBar?.removeStatusItem()
+        weatherMenuBar?.removeStatusItem()
         remindersMenuBar?.removeStatusItem()
         scriptMenuBar?.stopAll()
         clipboardMonitor?.stop()
@@ -453,6 +463,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             }
         }
 
+        if settings.isCommandEnabled(.weather), let weatherHotkey = settings.weatherHotkey {
+            hotkeyManager.register(id: HotkeyID.openWeather, hotkey: weatherHotkey) { [weak self] in
+                self?.toggleLauncher(rootCommand: .weather)
+            }
+        }
+
         if settings.isCommandEnabled(.dictation), let dictationHotkey = settings.dictationHotkey {
             hotkeyManager.register(id: HotkeyID.openDictation, hotkey: dictationHotkey) { [weak self] in
                 guard let self else { return }
@@ -604,6 +620,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         )
         mailController.update()
         self.mailMenuBar = mailController
+
+        let weatherController = WeatherMenuBarController(
+            settings: settings,
+            weatherService: weatherService,
+            mapsManager: mapsManager,
+            onOpenWeather: { [weak self] in
+                self?.showLauncher(rootCommand: .weather)
+            }
+        )
+        weatherController.update()
+        self.weatherMenuBar = weatherController
 
         let scriptController = ScriptMenuBarController(
             scripts: scripts,
@@ -1262,6 +1289,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 }
             }
 
+            if self.viewModel.isShowingWeatherDetail {
+                switch Int(event.keyCode) {
+                case kVK_Escape:
+                    self.viewModel.navigateBack()
+                    return nil
+                case kVK_Return, kVK_ANSI_KeypadEnter:
+                    if mods == .command {
+                        self.viewModel.copyWeatherDetailSummary()
+                    } else if mods.isEmpty {
+                        self.viewModel.openWeatherDetailInAppleWeather()
+                    }
+                    return nil
+                case kVK_ANSI_S where mods == .command:
+                    self.viewModel.toggleWeatherDetailSaved()
+                    return nil
+                case kVK_ANSI_R where mods == .command:
+                    self.viewModel.refreshWeatherDetail()
+                    return nil
+                case kVK_ANSI_Comma where mods == .command:
+                    self.hideLauncher()
+                    self.openSettings(section: .weather)
+                    return nil
+                default:
+                    return nil
+                }
+            }
+
             // When creating a new calendar event, note, reminder, or script form, let text fields & pickers
             // handle normal typing/arrows/Return, while intercepting Esc and Cmd+Return.
             if self.viewModel.isCreatingCalendarEvent
@@ -1487,6 +1541,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                     self.viewModel.toggleSelectedStockWatchlist()
                     return nil
                 }
+                if self.viewModel.activeRootCommand == .weather && !self.viewModel.isShowingWeatherDetail {
+                    self.viewModel.toggleSelectedWeatherSaved()
+                    return nil
+                }
                 if self.viewModel.toggleSelectedFavoriteCommand() {
                     return nil
                 }
@@ -1555,6 +1613,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 translatorManager: translatorManager,
                 dictationManager: dictationManager,
                 stocksService: stocksService,
+                weatherService: weatherService,
                 aiManager: aiManager
             )
         )
