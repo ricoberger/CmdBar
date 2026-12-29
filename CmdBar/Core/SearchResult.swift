@@ -10,6 +10,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
     case dictation
     case emoji
     case files
+    case mail
     case menuBar
     case notes
     case quicklinks
@@ -32,6 +33,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .calendar: return "Calendar"
         case .developerTools: return "Developer Tools"
         case .files: return "Files"
+        case .mail: return "Mail"
         case .menuBar: return "Menu Bar"
         case .notes: return "Notes"
         case .reminders: return "Reminders"
@@ -57,6 +59,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .calendar: return "View upcoming events and create new events"
         case .developerTools: return "Generate random values, encode/decode text, and compute hashes"
         case .files: return "Fuzzy search files and folders"
+        case .mail: return "Search Apple Mail, triage messages, and compose drafts"
         case .menuBar: return "Search and trigger menu bar items of the active app"
         case .notes: return "Search Apple Notes and create new notes"
         case .reminders: return "View, complete, and create reminders"
@@ -82,6 +85,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .calendar: return "calendar"
         case .developerTools: return "wrench.and.screwdriver"
         case .files: return "folder"
+        case .mail: return "envelope"
         case .menuBar: return "menubar.rectangle"
         case .notes: return "note.text"
         case .reminders: return "checklist"
@@ -107,6 +111,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .calendar: return "Search events…"
         case .developerTools: return "Search developer tools…"
         case .files: return "Search files and folders…"
+        case .mail: return "Search mail…"
         case .menuBar: return "Search menu bar items…"
         case .notes: return "Search notes…"
         case .reminders: return "Search reminders…"
@@ -137,6 +142,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
             "qr", "qrcode", "inspector", "entropy"
         ]
         case .files: return ["files", "file", "folder", "folders", "find", "fzf", "fd", "finder", "documents", "downloads"]
+        case .mail: return ["mail", "email", "emails", "inbox", "messages", "unread", "compose"]
         case .menuBar: return ["menu", "menubar", "actions", "commands", "app"]
         case .notes: return ["notes", "note", "memo", "memos", "writing"]
         case .reminders: return ["reminders", "reminder", "tasks", "todo", "todos", "checklist"]
@@ -159,7 +165,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
     /// containers of individually recordable subcommands/launchables).
     var isLeafCommand: Bool {
         switch self {
-        case .calendar, .clipboard, .dictation, .emoji, .files, .menuBar, .notes,
+        case .calendar, .clipboard, .dictation, .emoji, .files, .mail, .menuBar, .notes,
              .reminders, .stocks, .timer, .translator:
             return true
         case .ai, .apps, .developerTools, .quicklinks, .safari, .scripts, .settings,
@@ -221,7 +227,7 @@ enum RecentCommandID {
             return "system-pane:\(pane.id)"
         case .updateAvailable, .aiAskFallback, .aiHistoryItem, .safariTab,
              .safariBookmark, .safariReadingListItem, .calculator,
-             .unitConversion, .calendarEvent, .menuBarItem, .note, .reminder,
+             .unitConversion, .calendarEvent, .mailMessage, .menuBarItem, .note, .reminder,
              .file, .openWindow, .clipboard, .generatorValue, .timestampValue,
              .colorValue, .caseValue, .hashValue, .startTimer, .activeTimer, .emoji, .scriptItem,
              .stockWatchlist, .stockSearchMatch, .audioDevice, .setVolume:
@@ -249,6 +255,7 @@ enum ResultCategory: String, CaseIterable {
     case developerTools = "Developer Tools"
     case app = "App"
     case calendar = "Calendar"
+    case mail = "Mail"
     case menuBar = "Menu Bar"
     case notes = "Notes"
     case reminders = "Reminders"
@@ -297,6 +304,7 @@ enum SearchResultKind {
     case unitConversion(UnitConversionResult)
     case app(AppItem)
     case calendarEvent(CalendarEventItem)
+    case mailMessage(MailMessageItem)
     case menuBarItem(MenuBarItem)
     case note(NoteItem)
     case reminder(ReminderItem)
@@ -374,7 +382,7 @@ struct SearchResult: Identifiable {
             return true
         }
         switch kind {
-        case .clipboard, .activeTimer, .reminder, .aiHistoryItem:
+        case .clipboard, .activeTimer, .mailMessage, .reminder, .aiHistoryItem:
             return true
         case .app(let app):
             return app.isUninstallable

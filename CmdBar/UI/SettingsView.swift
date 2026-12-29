@@ -15,6 +15,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     case dictation
     case emoji
     case files
+    case mail
     case menuBar
     case notes
     case quicklinks
@@ -37,6 +38,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .calendar: return "Calendar"
         case .developerTools: return "Developer Tools"
         case .files: return "Files"
+        case .mail: return "Mail"
         case .menuBar: return "Menu Bar"
         case .notes: return "Notes"
         case .reminders: return "Reminders"
@@ -62,6 +64,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .calendar: return "calendar"
         case .developerTools: return "wrench.and.screwdriver"
         case .files: return "folder"
+        case .mail: return "envelope"
         case .menuBar: return "menubar.rectangle"
         case .notes: return "note.text"
         case .reminders: return "checklist"
@@ -87,6 +90,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .calendar: return ["calendar", "events", "meetings", "schedule", "range", "today", "shortcut", "hotkey"]
         case .developerTools: return ["developer", "dev", "dev tools", "tools", "generator", "generate", "random", "string", "password", "hex", "pin", "lorem", "ipsum", "words", "lowercase", "uppercase", "digits", "symbols", "ambiguous", "shell", "terminal", "length", "transform", "encode", "decode", "base64", "b64", "url", "hash", "md5", "sha256", "jwt", "case", "camel", "snake", "kebab", "pascal", "auto-fill", "shortcut", "hotkey"]
         case .files: return ["files", "file", "folder", "folders", "find", "fzf", "fd", "paths", "exclude", "exclusions", "index", "refresh", "shortcut", "hotkey"]
+        case .mail: return ["mail", "email", "emails", "inbox", "unread", "flagged", "apple mail", "filter", "menu bar", "shortcut", "hotkey"]
         case .menuBar: return ["menu", "menubar", "actions", "commands", "app", "shortcut", "hotkey"]
         case .notes: return ["notes", "note", "memo", "apple notes", "shortcut", "hotkey"]
         case .reminders: return ["reminders", "reminder", "tasks", "todo", "checklist", "filter", "shortcut", "hotkey", "menu bar"]
@@ -230,6 +234,8 @@ struct SettingsView: View {
             developerToolsPane
         case .files:
             filesPane
+        case .mail:
+            mailPane
         case .menuBar:
             menuBarPane
         case .notes:
@@ -299,6 +305,24 @@ struct SettingsView: View {
                 }
 
                 Toggle("Show in menu bar", isOn: $settings.showCalendarInMenuBar)
+            }
+        }
+    }
+
+    private var mailPane: some View {
+        commandSettingsForm(.mail) {
+            Section {
+                LabeledContent("Toggle Mail") {
+                    OptionalHotkeyRecorderView(hotkey: $settings.mailHotkey)
+                }
+
+                Picker("Default Filter", selection: $settings.mailFilter) {
+                    ForEach(MailFilter.allCases) { filter in
+                        Text(filter.title).tag(filter)
+                    }
+                }
+
+                Toggle("Show in menu bar", isOn: $settings.showMailInMenuBar)
             }
         }
     }

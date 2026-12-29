@@ -694,9 +694,9 @@ struct CmdBarTests {
             clipboardMonitor: clipboardMonitor
         )
 
-        // Root overview shows exactly the 20 root commands (alphabetical, Settings last)
+        // Root overview shows exactly the 21 root commands (alphabetical, Settings last)
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 20)
+        #expect(vm.results.count == 21)
         #expect(vm.results.map(\.title) == [
             "AI",
             "Apps",
@@ -706,6 +706,7 @@ struct CmdBarTests {
             "Dictation",
             "Emoji",
             "Files",
+            "Mail",
             "Menu Bar",
             "Notes",
             "Quicklinks",
@@ -735,10 +736,10 @@ struct CmdBarTests {
         #expect(vm.results.count == 1)
         #expect(vm.results[0].category == .clipboard)
 
-        // Exiting returns to the 20 root commands
+        // Exiting returns to the 21 root commands
         vm.exitToRoot()
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 20)
+        #expect(vm.results.count == 21)
     }
 
     // MARK: - Transform
@@ -6790,5 +6791,320 @@ struct CmdBarTests {
         let readMissing = await registry.execute(spec: readSpec, argumentsJSON: missingArgs)
         #expect(readMissing.isError == true)
         #expect(readMissing.output.contains("not found"))
+    }
+
+    // MARK: - Mail
+
+    private func makeTestMailDatabase(at dbURL: URL) throws {
+        var db: OpaquePointer?
+        #expect(sqlite3_open(dbURL.path, &db) == SQLITE_OK)
+        defer { sqlite3_close(db) }
+
+        let schema = """
+        CREATE TABLE addresses (ROWID INTEGER PRIMARY KEY, address TEXT NOT NULL, comment TEXT NOT NULL);
+        CREATE TABLE subjects (ROWID INTEGER PRIMARY KEY, subject TEXT NOT NULL);
+        CREATE TABLE summaries (ROWID INTEGER PRIMARY KEY, summary TEXT NOT NULL);
+        CREATE TABLE mailboxes (ROWID INTEGER PRIMARY KEY, url TEXT NOT NULL);
+        CREATE TABLE message_global_data (ROWID INTEGER PRIMARY KEY, message_id_header TEXT);
+        CREATE TABLE messages (
+            ROWID INTEGER PRIMARY KEY,
+            global_message_id INTEGER NOT NULL,
+            sender INTEGER,
+            subject_prefix TEXT,
+            subject INTEGER NOT NULL,
+            summary INTEGER,
+            date_sent INTEGER,
+            date_received INTEGER,
+            mailbox INTEGER NOT NULL,
+            read INTEGER NOT NULL DEFAULT 0,
+            flagged INTEGER NOT NULL DEFAULT 0,
+            deleted INTEGER NOT NULL DEFAULT 0
+        );
+
+        INSERT INTO addresses (ROWID, address, comment) VALUES
+            (1, 'alice@example.com', 'Alice Smith'),
+            (2, 'billing@acme.io', 'Acme Billing'),
+            (3, 'me@example.com', 'Me');
+
+        INSERT INTO subjects (ROWID, subject) VALUES
+            (1, 'Q4 Roadmap'),
+            (2, 'Invoice #42'),
+            (3, 'Replied Note'),
+            (4, 'Deleted Spam');
+
+        INSERT INTO summaries (ROWID, summary) VALUES
+            (1, 'Let us review the Q4 milestones tomorrow.'),
+            (2, 'Your receipt for October is attached.'),
+            (3, 'Sounds good, see you then.');
+
+        INSERT INTO mailboxes (ROWID, url) VALUES
+            (1, 'imap://ACCT-1/INBOX'),
+            (2, 'imap://ACCT-1/Work/Receipts'),
+            (3, 'imap://ACCT-1/Sent%20Messages'),
+            (4, 'imap://ACCT-1/Trash'),
+            (5, 'imap://ACCT-1/%5BGmail%5D/Spam');
+
+        INSERT INTO message_global_data (ROWID, message_id_header) VALUES
+            (10, '<roadmap@example.com>'),
+            (20, '<invoice42@acme.io>'),
+            (30, '<sent1@example.com>'),
+            (40, '<trash1@example.com>');
+
+        INSERT INTO messages (ROWID, global_message_id, sender, subject_prefix, subject, summary, date_sent, date_received, mailbox, read, flagged, deleted) VALUES
+            (101, 10, 1, 'Re: ', 1, 1, 1730000000, 1730000100, 1, 0, 1, 0),
+            (102, 20, 2, '',     2, 2, 1729900000, 1729900100, 2, 1, 0, 0),
+            (103, 30, 3, '',     3, 3, 1729800000, 1729800100, 3, 1, 0, 0),
+            (104, 40, 1, '',     4, 1, 1729700000, 1729700100, 4, 0, 0, 0),
+            (105, 40, 1, '',     4, 1, 1729600000, 1729600100, 5, 0, 0, 0);
+        """
+        #expect(sqlite3_exec(db, schema, nil, nil, nil) == SQLITE_OK)
+    }
+
+    @Test func mailMailboxURLParsingAndClassification() {
+        #expect(MailManager.parseFolderName(from: "imap://ACCT/INBOX") == "Inbox")
+        #expect(MailManager.parseFolderName(from: "imap://ACCT/Sent%20Messages") == "Sent")
+        #expect(MailManager.parseFolderName(from: "imap://ACCT/%5BGmail%5D/Sent%20Mail") == "Sent")
+        #expect(MailManager.parseFolderName(from: "imap://ACCT/Work/Receipts") == "Work/Receipts")
+
+        #expect(MailManager.isInboxMailbox("imap://ACCT/INBOX"))
+        #expect(!MailManager.isInboxMailbox("imap://ACCT/Work/Receipts"))
+        #expect(MailManager.isSentMailbox("imap://ACCT/Sent%20Messages"))
+        #expect(MailManager.isSentMailbox("imap://ACCT/%5BGmail%5D/Sent%20Mail"))
+        #expect(MailManager.isExcludedMailbox("imap://ACCT/Trash"))
+        #expect(MailManager.isExcludedMailbox("imap://ACCT/%5BGmail%5D/Spam"))
+        #expect(MailManager.isExcludedMailbox("imap://ACCT/Drafts"))
+        #expect(!MailManager.isExcludedMailbox("imap://ACCT/Work/Receipts"))
+    }
+
+    @Test func mailMessageURLAndRecipientParsing() {
+        let url = MailManager.messageURL(messageIDHeader: "<abc@example.com>")
+        #expect(url?.absoluteString == "message://%3Cabc%40example.com%3E")
+
+        let unwrapped = MailManager.messageURL(messageIDHeader: "abc@example.com")
+        #expect(unwrapped?.absoluteString == "message://%3Cabc%40example.com%3E")
+
+        #expect(MailManager.messageURL(messageIDHeader: "") == nil)
+        #expect(MailManager.parseRecipients("a@b.com, c@d.com; e@f.com") == ["a@b.com", "c@d.com", "e@f.com"])
+    }
+
+    @Test func mailManagerLoadsFiltersSearchesAndReadsEMLX() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cmdbar-mail-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let dbURL = tempDir.appendingPathComponent("Envelope Index")
+        try makeTestMailDatabase(at: dbURL)
+
+        let manager = MailManager(databasePath: dbURL.path, mailRootPath: tempDir.path)
+
+        // Inbox filter
+        if case .success(let inbox) = manager.loadMessages(filter: .inbox) {
+            #expect(inbox.count == 1)
+            #expect(inbox[0].subject == "Re: Q4 Roadmap")
+            #expect(inbox[0].folderName == "Inbox")
+            #expect(inbox[0].isRead == false)
+            #expect(inbox[0].isFlagged == true)
+        } else {
+            Issue.record("Expected inbox load success")
+        }
+
+        // All Mail includes saved folders, excludes Trash & Spam
+        if case .success(let all) = manager.loadMessages(filter: .all) {
+            #expect(all.count == 3)
+            #expect(all.contains { $0.folderName == "Work/Receipts" })
+            #expect(!all.contains { $0.subject == "Deleted Spam" })
+        } else {
+            Issue.record("Expected all mail load success")
+        }
+
+        // Direct SQLite search finds archived folder email by folder name or subject
+        if case .success(let receiptHits) = manager.loadMessages(filter: .all, query: "invoice october") {
+            #expect(receiptHits.count == 1)
+            #expect(receiptHits[0].rowID == 102)
+            #expect(receiptHits[0].folderName == "Work/Receipts")
+        } else {
+            Issue.record("Expected search load success")
+        }
+
+        // Unread Inbox snapshot
+        let snapshot = manager.loadUnreadInboxSnapshot()
+        #expect(!snapshot.permissionDenied)
+        #expect(snapshot.unreadCount == 1)
+        #expect(snapshot.messages.count == 1)
+
+        // EMLX parsing (multipart/alternative prefers text/plain)
+        let rfc2822 = """
+        From: Alice Smith <alice@example.com>
+        Subject: Re: Q4 Roadmap
+        Content-Type: multipart/alternative; boundary="b123"
+
+        --b123
+        Content-Type: text/plain; charset=utf-8
+        Content-Transfer-Encoding: quoted-printable
+
+        Hello =E2=80=94 let's ship Mail support!
+        --b123
+        Content-Type: text/html; charset=utf-8
+
+        <p>Hello HTML</p>
+        --b123--
+        """
+        let emlxContent = "\(rfc2822.utf8.count)\n\(rfc2822)\n<?xml version=\"1.0\"?><plist></plist>"
+        let messagesDir = tempDir.appendingPathComponent("ACCT-1/INBOX.mbox/Messages", isDirectory: true)
+        try FileManager.default.createDirectory(at: messagesDir, withIntermediateDirectories: true)
+        try emlxContent.write(to: messagesDir.appendingPathComponent("101.emlx"), atomically: true, encoding: .utf8)
+
+        let body = try manager.readMessageBody(rowID: 101)
+        #expect(body.contains("Hello — let's ship Mail support!"))
+    }
+
+    @Test @MainActor func mailSettingsSnapshotAndAIBuiltInTools() async throws {
+        let suiteName = "com.ricoberger.CmdBar.mail-test-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        settings.mailFilter = .unread
+        settings.showMailInMenuBar = true
+        settings.mailHotkey = HotkeyCombo(keyCode: 46, modifiers: 0x0100)
+
+        let data = try settings.exportSettingsData()
+        let restoredSuite = "com.ricoberger.CmdBar.mail-restore-\(UUID().uuidString)"
+        let restoredDefaults = UserDefaults(suiteName: restoredSuite)!
+        defer { restoredDefaults.removePersistentDomain(forName: restoredSuite) }
+
+        let restored = SettingsStore(defaults: restoredDefaults)
+        try restored.importSettingsData(data)
+        #expect(restored.mailFilter == .unread)
+        #expect(restored.showMailInMenuBar == true)
+        #expect(restored.mailHotkey == settings.mailHotkey)
+
+        // AI Built-in Tools gating
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cmdbar-mail-ai-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let dbURL = tempDir.appendingPathComponent("Envelope Index")
+        try makeTestMailDatabase(at: dbURL)
+
+        let mailManager = MailManager(databasePath: dbURL.path, mailRootPath: tempDir.path)
+        settings.aiEnabledBuiltInTools = [AIBuiltInToolFeature.mail.rawValue]
+        settings.aiAllowBuiltInToolWrites = false
+
+        let registry = AIBuiltInToolRegistry(
+            settings: settings,
+            calendarManager: CalendarManager(),
+            mailManager: mailManager,
+            remindersManager: RemindersManager(),
+            notesManager: NotesManager(),
+            timerManager: TimerManager(enableNotifications: false),
+            clipboardStore: ClipboardStore(databasePath: ":memory:"),
+            files: Files(searchPaths: [], exclusions: [], scanOnInit: false),
+            stocksService: StocksService()
+        )
+
+        let readOnlySpecs = registry.activeSpecs().filter { $0.feature == .mail }
+        #expect(Set(readOnlySpecs.map(\.name)) == ["list_messages", "get_message"])
+
+        settings.aiAllowBuiltInToolWrites = true
+        let allSpecs = registry.activeSpecs().filter { $0.feature == .mail }
+        #expect(Set(allSpecs.map(\.name)) == ["list_messages", "get_message", "create_draft", "set_read_status"])
+        #expect(!allSpecs.contains { $0.name.contains("trash") || $0.name.contains("delete") })
+
+        let listSpec = try #require(readOnlySpecs.first { $0.name == "list_messages" })
+        let listResult = await registry.execute(spec: listSpec, argumentsJSON: #"{"filter":"all","query":"Invoice"}"#)
+        #expect(listResult.isError == false)
+        #expect(listResult.output.contains("Invoice #42"))
+        #expect(listResult.output.contains("Work/Receipts"))
+    }
+
+    @Test func mailManagerResolvesAccountsAndSearchesRecipients() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cmdbar-mail-acct-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let dbURL = tempDir.appendingPathComponent("Envelope Index")
+        try makeTestMailDatabase(at: dbURL)
+
+        // Add recipients table to the test Mail DB
+        var mdb: OpaquePointer?
+        #expect(sqlite3_open(dbURL.path, &mdb) == SQLITE_OK)
+        let recipSQL = """
+        CREATE TABLE recipients (ROWID INTEGER PRIMARY KEY, message INTEGER NOT NULL, address INTEGER NOT NULL);
+        INSERT INTO addresses (ROWID, address, comment) VALUES (4, 'personal@domain.test', 'Personal Inbox');
+        INSERT INTO recipients (ROWID, message, address) VALUES (1, 101, 4);
+        """
+        #expect(sqlite3_exec(mdb, recipSQL, nil, nil, nil) == SQLITE_OK)
+        sqlite3_close(mdb)
+
+        // Create a temporary Accounts4.sqlite mapping ACCT-1 -> personal@domain.test
+        let acctDBURL = tempDir.appendingPathComponent("Accounts4.sqlite")
+        var adb: OpaquePointer?
+        #expect(sqlite3_open(acctDBURL.path, &adb) == SQLITE_OK)
+        let acctSQL = """
+        CREATE TABLE ZACCOUNT (ZIDENTIFIER VARCHAR, ZACCOUNTDESCRIPTION VARCHAR, ZUSERNAME VARCHAR);
+        INSERT INTO ZACCOUNT VALUES ('ACCT-1', 'Personal', 'personal@domain.test');
+        """
+        #expect(sqlite3_exec(adb, acctSQL, nil, nil, nil) == SQLITE_OK)
+        sqlite3_close(adb)
+
+        let manager = MailManager(
+            databasePath: dbURL.path,
+            mailRootPath: tempDir.path,
+            accountsDatabasePath: acctDBURL.path
+        )
+
+        // Filter by account email
+        if case .success(let hits) = manager.loadMessages(filter: .inbox, accountFilter: "personal@domain.test") {
+            #expect(hits.count == 1)
+            #expect(hits[0].accountName == "Personal")
+            #expect(hits[0].accountAddress == "personal@domain.test")
+        } else {
+            Issue.record("Expected inbox load filtered by account")
+        }
+
+        // Non-matching account returns empty
+        if case .success(let none) = manager.loadMessages(filter: .inbox, accountFilter: "other@domain.test") {
+            #expect(none.isEmpty)
+        } else {
+            Issue.record("Expected empty result for non-matching account")
+        }
+
+        // Searching by account/recipient email in query also matches
+        if case .success(let queryHits) = manager.loadMessages(filter: .inbox, query: "personal@domain.test") {
+            #expect(queryHits.count == 1)
+            #expect(queryHits[0].rowID == 101)
+        } else {
+            Issue.record("Expected query match on account/recipient email")
+        }
+
+        // Sendable accounts returns Mail accounts present in Envelope Index
+        let sendable = manager.loadSendableAccounts()
+        #expect(sendable.count == 1)
+        #expect(sendable[0].email == "personal@domain.test")
+        #expect(sendable[0].displayLabel == "Personal (personal@domain.test)")
+    }
+
+    @Test func openAIStreamAccumulatorHandlesParallelToolCallsWithReusedOrMissingIndex() {
+        var acc = OpenAIStreamAccumulator()
+        // Gemini OpenAI-compatible streams can send parallel tool calls in separate chunks
+        // with index: 0 (or missing index) and distinct call IDs.
+        _ = acc.ingest(dataLine: #"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_a","type":"function","function":{"name":"cmdbar_mail__get_message","arguments":"{\"row_id\":1}"}}]}}]}"#)
+        _ = acc.ingest(dataLine: #"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_b","type":"function","function":{"name":"cmdbar_mail__get_message","arguments":"{\"row_id\":2}"}}]}}]}"#)
+        _ = acc.ingest(dataLine: #"{"choices":[{"delta":{"tool_calls":[{"id":"call_c","type":"function","function":{"name":"cmdbar_mail__get_message","arguments":"{\"row_id\":3}"}}]}}]}"#)
+        _ = acc.ingest(dataLine: #"{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}"#)
+
+        #expect(acc.finalizedToolCalls.count == 3)
+        #expect(acc.finalizedToolCalls[0].id == "call_a")
+        #expect(acc.finalizedToolCalls[0].name == "cmdbar_mail__get_message")
+        #expect(acc.finalizedToolCalls[0].argumentsJSON == #"{"row_id":1}"#)
+        #expect(acc.finalizedToolCalls[1].id == "call_b")
+        #expect(acc.finalizedToolCalls[1].name == "cmdbar_mail__get_message")
+        #expect(acc.finalizedToolCalls[1].argumentsJSON == #"{"row_id":2}"#)
+        #expect(acc.finalizedToolCalls[2].id == "call_c")
+        #expect(acc.finalizedToolCalls[2].name == "cmdbar_mail__get_message")
+        #expect(acc.finalizedToolCalls[2].argumentsJSON == #"{"row_id":3}"#)
     }
 }

@@ -7,6 +7,7 @@ nonisolated enum AIBuiltInToolFeature: String, CaseIterable, Identifiable, Codab
     case calendar
     case clipboard
     case files
+    case mail
     case notes
     case reminders
     case safari
@@ -21,6 +22,7 @@ nonisolated enum AIBuiltInToolFeature: String, CaseIterable, Identifiable, Codab
         case .calendar: return "Calendar"
         case .clipboard: return "Clipboard"
         case .files: return "Files"
+        case .mail: return "Mail"
         case .notes: return "Notes"
         case .reminders: return "Reminders"
         case .safari: return "Safari"
@@ -35,6 +37,7 @@ nonisolated enum AIBuiltInToolFeature: String, CaseIterable, Identifiable, Codab
         case .calendar: return .calendar
         case .clipboard: return .clipboard
         case .files: return .files
+        case .mail: return .mail
         case .notes: return .notes
         case .reminders: return .reminders
         case .safari: return .safari
@@ -46,7 +49,7 @@ nonisolated enum AIBuiltInToolFeature: String, CaseIterable, Identifiable, Codab
 
     var hasWriteTools: Bool {
         switch self {
-        case .calendar, .notes, .reminders, .timer:
+        case .calendar, .mail, .notes, .reminders, .timer:
             return true
         case .clipboard, .files, .safari, .scripts, .stocks:
             return false
@@ -68,6 +71,7 @@ nonisolated enum AIBuiltInToolFeature: String, CaseIterable, Identifiable, Codab
         case .stocks: return UUID(uuidString: "A1B2C3D4-0001-4000-8000-000000000007")!
         case .timer: return UUID(uuidString: "A1B2C3D4-0001-4000-8000-000000000008")!
         case .scripts: return UUID(uuidString: "A1B2C3D4-0001-4000-8000-000000000009")!
+        case .mail: return UUID(uuidString: "A1B2C3D4-0001-4000-8000-000000000010")!
         }
     }
 }
@@ -217,6 +221,7 @@ nonisolated enum AIBuiltInToolHelpers {
 final class AIBuiltInToolRegistry {
     private let settings: SettingsStore
     private let calendarManager: CalendarManager
+    private let mailManager: MailManager
     private let remindersManager: RemindersManager
     private let notesManager: NotesManager
     private let timerManager: TimerManager
@@ -228,6 +233,7 @@ final class AIBuiltInToolRegistry {
     init(
         settings: SettingsStore,
         calendarManager: CalendarManager,
+        mailManager: MailManager = MailManager(),
         remindersManager: RemindersManager,
         notesManager: NotesManager,
         timerManager: TimerManager,
@@ -238,6 +244,7 @@ final class AIBuiltInToolRegistry {
     ) {
         self.settings = settings
         self.calendarManager = calendarManager
+        self.mailManager = mailManager
         self.remindersManager = remindersManager
         self.notesManager = notesManager
         self.timerManager = timerManager
@@ -348,6 +355,16 @@ final class AIBuiltInToolRegistry {
             return executeRemindersCreate(args: args)
         case (.reminders, "complete_reminder"):
             return executeRemindersComplete(args: args)
+
+        // Mail
+        case (.mail, "list_messages"):
+            return executeMailList(args: args)
+        case (.mail, "get_message"):
+            return executeMailGet(args: args)
+        case (.mail, "create_draft"):
+            return executeMailCreateDraft(args: args)
+        case (.mail, "set_read_status"):
+            return executeMailSetReadStatus(args: args)
 
         // Notes
         case (.notes, "search_notes"):
@@ -781,6 +798,132 @@ final class AIBuiltInToolRegistry {
             if let folder, !folder.isEmpty {
                 result["folder"] = folder
             }
+            return (AIBuiltInToolHelpers.encodeJSON(result), false)
+        } catch {
+            return (error.localizedDescription, true)
+        }
+    }
+
+    // MARK: - Mail Handlers
+
+    private func executeMailList(args: [String: Any]) -> (String, Bool) {
+        let rawFilter = stringArg(args, "filter")?.lowercased() ?? "inbox"
+        let filter = MailFilter(rawValue: rawFilter) ?? .inbox
+        let query = stringArg(args, "query") ?? ""
+        let folder = stringArg(args, "folder")
+        let account = stringArg(args, "account")
+        let limit = clampedIntArg(args, "limit", defaultValue: 20, min: 1, max: 50)
+
+        switch mailManager.loadMessages(
+            filter: filter,
+            query: query,
+            folderFilter: folder,
+            accountFilter: account,
+            limit: limit
+        ) {
+        case .permissionDenied:
+            return ("Full Disk Access is required to read Apple Mail messages. Grant Full Disk Access to CmdBar in System Settings.", true)
+        case .failure(let message):
+            return (message, true)
+        case .success(let messages):
+            let items: [[String: Any]] = messages.map { msg in
+                var dict: [String: Any] = [
+                    "row_id": msg.rowID,
+                    "subject": msg.subject,
+                    "sender_name": msg.displaySender,
+                    "sender_address": msg.senderAddress,
+                    "folder": msg.folderName,
+                    "date_received": AIBuiltInToolHelpers.formatISO(msg.dateReceived),
+                    "is_read": msg.isRead,
+                    "is_flagged": msg.isFlagged,
+                ]
+                if let accountName = msg.accountName, !accountName.isEmpty {
+                    dict["account"] = accountName
+                }
+                if let accountAddress = msg.accountAddress, !accountAddress.isEmpty {
+                    dict["account_address"] = accountAddress
+                }
+                if let header = msg.messageIDHeader, !header.isEmpty {
+                    dict["message_id"] = header
+                }
+                if let snippet = msg.snippet, !snippet.isEmpty {
+                    dict["snippet"] = snippet
+                }
+                return dict
+            }
+            let payload: [String: Any] = [
+                "filter": filter.rawValue,
+                "count": items.count,
+                "messages": items,
+            ]
+            return (AIBuiltInToolHelpers.encodeJSON(payload), false)
+        }
+    }
+
+    private func executeMailGet(args: [String: Any]) -> (String, Bool) {
+        let rowID: Int64? = {
+            if let i = args["row_id"] as? Int { return Int64(i) }
+            if let i64 = args["row_id"] as? Int64 { return i64 }
+            if let d = args["row_id"] as? Double { return Int64(d) }
+            if let s = args["row_id"] as? String, let parsed = Int64(s) { return parsed }
+            return nil
+        }()
+        let messageID = stringArg(args, "message_id")
+        guard rowID != nil || (messageID != nil && !(messageID?.isEmpty ?? true)) else {
+            return ("Either row_id or message_id (from list_messages) is required.", true)
+        }
+
+        do {
+            let body = try mailManager.readMessageBody(rowID: rowID ?? -1, messageIDHeader: messageID)
+            var payload: [String: Any] = [
+                "body": MCPOutputTruncator.truncate(body),
+            ]
+            if let rowID { payload["row_id"] = rowID }
+            if let messageID, !messageID.isEmpty { payload["message_id"] = messageID }
+            return (AIBuiltInToolHelpers.encodeJSON(payload), false)
+        } catch {
+            return (error.localizedDescription, true)
+        }
+    }
+
+    private func executeMailCreateDraft(args: [String: Any]) -> (String, Bool) {
+        guard let to = stringArg(args, "to"), !to.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return ("At least one recipient ('to') is required.", true)
+        }
+        let from = stringArg(args, "from")
+        let cc = stringArg(args, "cc") ?? ""
+        let subject = stringArg(args, "subject") ?? ""
+        let body = stringArg(args, "body") ?? ""
+        do {
+            try mailManager.createDraft(from: from, to: to, cc: cc, subject: subject, body: body)
+            var result: [String: Any] = [
+                "draft_opened": true,
+                "to": to,
+                "subject": subject,
+            ]
+            if let from, !from.isEmpty {
+                result["from"] = from
+            }
+            return (AIBuiltInToolHelpers.encodeJSON(result), false)
+        } catch {
+            return (error.localizedDescription, true)
+        }
+    }
+
+    private func executeMailSetReadStatus(args: [String: Any]) -> (String, Bool) {
+        guard let messageID = stringArg(args, "message_id"), !messageID.isEmpty else {
+            return ("message_id (from list_messages) is required.", true)
+        }
+        guard let isRead = boolArg(args, "is_read") else {
+            return ("is_read (boolean) is required.", true)
+        }
+        do {
+            try mailManager.setReadStatus(messageIDHeader: messageID, isRead: isRead)
+            let result: [String: Any] = [
+                "updated": true,
+                "message_id": messageID,
+                "is_read": isRead,
+            ]
             return (AIBuiltInToolHelpers.encodeJSON(result), false)
         } catch {
             return (error.localizedDescription, true)
@@ -1502,6 +1645,66 @@ final class AIBuiltInToolRegistry {
                             "id": prop("string", "The reminder identifier returned by list_reminders."),
                         ],
                         required: ["id"]
+                    )
+                ),
+            ]
+
+        case .mail:
+            return [
+                AIBuiltInToolSpec(
+                    feature: .mail,
+                    name: "list_messages",
+                    isWrite: false,
+                    description: "List or search Apple Mail messages (returns row_id, message_id, subject, sender, account, folder, date, read/flagged state, and snippet). Use get_message to read the full plain-text body.",
+                    inputSchema: schema(
+                        properties: [
+                            "filter": prop("string", "Mailbox filter: 'inbox' (default), 'unread', 'flagged', 'sent', or 'all' (includes archived/saved folders, excludes Trash/Junk)."),
+                            "account": prop("string", "Optional account email address or account name to restrict results to a specific Mail account (e.g. 'user@example.com' or 'iCloud')."),
+                            "query": prop("string", "Optional search query matching subject, sender, recipient, snippet, folder, or account."),
+                            "folder": prop("string", "Optional folder/mailbox name filter (e.g. 'Archive', 'Work/Receipts')."),
+                            "limit": prop("integer", "Maximum number of messages to return (default 20, max 50)."),
+                        ]
+                    )
+                ),
+                AIBuiltInToolSpec(
+                    feature: .mail,
+                    name: "get_message",
+                    isWrite: false,
+                    description: "Read the full plain-text body of a specific Apple Mail message using its row_id or message_id from list_messages.",
+                    inputSchema: schema(
+                        properties: [
+                            "row_id": prop("integer", "The row_id returned by list_messages."),
+                            "message_id": prop("string", "Optional message_id header returned by list_messages (used as fallback if the message is not cached locally)."),
+                        ]
+                    )
+                ),
+                AIBuiltInToolSpec(
+                    feature: .mail,
+                    name: "create_draft",
+                    isWrite: true,
+                    description: "Open a new pre-filled draft compose window in Apple Mail for the user to review and send. Never sends email automatically.",
+                    inputSchema: schema(
+                        properties: [
+                            "from": prop("string", "Optional sender email address to choose which Mail account sends the draft."),
+                            "to": prop("string", "Comma-separated recipient email address(es)."),
+                            "cc": prop("string", "Optional comma-separated CC email address(es)."),
+                            "subject": prop("string", "Email subject line."),
+                            "body": prop("string", "Plain-text email body."),
+                        ],
+                        required: ["to", "subject", "body"]
+                    )
+                ),
+                AIBuiltInToolSpec(
+                    feature: .mail,
+                    name: "set_read_status",
+                    isWrite: true,
+                    description: "Mark an Apple Mail message as read or unread.",
+                    inputSchema: schema(
+                        properties: [
+                            "message_id": prop("string", "The message_id header returned by list_messages."),
+                            "is_read": prop("boolean", "true to mark as read, false to mark as unread."),
+                        ],
+                        required: ["message_id", "is_read"]
                     )
                 ),
             ]

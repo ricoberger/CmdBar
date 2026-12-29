@@ -1004,3 +1004,270 @@ private struct ReminderMenuItemRowView: View {
         }
     }
 }
+
+// MARK: - Mail Menu Bar Item
+
+final class MailMenuBarController: NSObject, NSMenuDelegate {
+    private static let menuRowWidth: CGFloat = 320
+    private static let menuRowHeight: CGFloat = 44
+
+    private var statusItem: NSStatusItem?
+    private let menu = NSMenu()
+    private var isMenuOpen = false
+    private let settings: SettingsStore
+    private let mailManager: MailManager
+    private let onOpenMail: () -> Void
+    private var unreadCount: Int = 0
+    private var unreadMessages: [MailMessageItem] = []
+    private var permissionDenied = false
+    private var isLoading = false
+    private var fetchTask: Task<Void, Never>?
+    private var refreshTimer: Timer?
+
+    init(
+        settings: SettingsStore,
+        mailManager: MailManager,
+        onOpenMail: @escaping () -> Void
+    ) {
+        self.settings = settings
+        self.mailManager = mailManager
+        self.onOpenMail = onOpenMail
+        super.init()
+        menu.delegate = self
+    }
+
+    func update() {
+        guard settings.isCommandEnabled(.mail),
+              settings.showMailInMenuBar
+        else {
+            removeStatusItem()
+            return
+        }
+
+        ensureTimer()
+        _ = ensureStatusItem()
+        updateButtonAppearance()
+        refresh()
+    }
+
+    func refresh() {
+        guard settings.isCommandEnabled(.mail),
+              settings.showMailInMenuBar
+        else { return }
+
+        fetchTask?.cancel()
+        isLoading = true
+        let manager = mailManager
+        fetchTask = Task { [weak self] in
+            let snapshot = await Task.detached(priority: .utility) {
+                manager.loadUnreadInboxSnapshot(limit: 25)
+            }.value
+            guard !Task.isCancelled, let self else { return }
+            self.isLoading = false
+            self.permissionDenied = snapshot.permissionDenied
+            self.unreadCount = snapshot.unreadCount
+            self.unreadMessages = snapshot.messages
+            self.updateButtonAppearance()
+            if self.isMenuOpen {
+                self.populateMenu()
+            }
+        }
+    }
+
+    func removeStatusItem() {
+        fetchTask?.cancel()
+        fetchTask = nil
+        refreshTimer?.invalidate()
+        refreshTimer = nil
+        if let statusItem {
+            NSStatusBar.system.removeStatusItem(statusItem)
+            self.statusItem = nil
+        }
+    }
+
+    private func ensureStatusItem() -> NSStatusItem {
+        if let statusItem {
+            return statusItem
+        }
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        item.menu = menu
+        self.statusItem = item
+        return item
+    }
+
+    private func ensureTimer() {
+        if refreshTimer == nil {
+            refreshTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+                Task { @MainActor in
+                    self?.refresh()
+                }
+            }
+        }
+    }
+
+    private func updateButtonAppearance() {
+        guard let item = statusItem, let button = item.button else { return }
+        let config = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium, scale: .medium)
+        let symbolName = unreadCount > 0 ? "envelope.badge" : "envelope"
+        let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "Mail")?
+            .withSymbolConfiguration(config)
+        image?.isTemplate = true
+        button.image = image
+
+        if unreadCount > 0 {
+            let countText = unreadCount > 99 ? "99+" : "\(unreadCount)"
+            let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+            button.imagePosition = .imageLeading
+            button.attributedTitle = NSAttributedString(
+                string: " \(countText)",
+                attributes: [.font: font]
+            )
+            let label = unreadCount == 1 ? "1 unread email" : "\(unreadCount) unread emails"
+            button.toolTip = "Mail — \(label)"
+            item.length = NSStatusItem.variableLength
+        } else {
+            button.imagePosition = .imageOnly
+            button.attributedTitle = NSAttributedString(string: "")
+            button.toolTip = "Mail"
+            item.length = NSStatusItem.squareLength
+        }
+    }
+
+    // MARK: - NSMenuDelegate
+
+    func menuWillOpen(_ menu: NSMenu) {
+        isMenuOpen = true
+        populateMenu()
+        refresh()
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        isMenuOpen = false
+    }
+
+    private func populateMenu() {
+        menu.removeAllItems()
+        let now = Date()
+
+        if permissionDenied {
+            let item = NSMenuItem(
+                title: "Full Disk Access is required",
+                action: nil,
+                keyEquivalent: ""
+            )
+            item.isEnabled = false
+            menu.addItem(item)
+        } else if isLoading && unreadMessages.isEmpty {
+            let item = NSMenuItem(
+                title: "Loading…",
+                action: nil,
+                keyEquivalent: ""
+            )
+            item.isEnabled = false
+            menu.addItem(item)
+        } else if unreadMessages.isEmpty {
+            let item = NSMenuItem(
+                title: "No unread messages",
+                action: nil,
+                keyEquivalent: ""
+            )
+            item.isEnabled = false
+            menu.addItem(item)
+        } else {
+            for message in unreadMessages.prefix(25) {
+                menu.addItem(makeMailMenuItem(for: message, now: now))
+            }
+        }
+
+        menu.addItem(.separator())
+
+        let openItem = NSMenuItem(
+            title: "Open in CmdBar…",
+            action: #selector(handleOpenInCmdBar),
+            keyEquivalent: ""
+        )
+        openItem.target = self
+        menu.addItem(openItem)
+    }
+
+    private func makeMailMenuItem(for message: MailMessageItem, now: Date) -> NSMenuItem {
+        let menuItem = NSMenuItem()
+        let hostingView = NSHostingView(
+            rootView: MailMenuItemRowView(
+                message: message,
+                now: now,
+                onSelect: { [weak self] useSecondary in
+                    guard let self else { return }
+                    self.menu.cancelTracking()
+                    if useSecondary {
+                        let manager = self.mailManager
+                        Task { [weak self] in
+                            _ = try? await Task.detached(priority: .userInitiated) {
+                                try manager.setReadStatus(messageIDHeader: message.messageIDHeader, isRead: true)
+                            }.value
+                            try? await Task.sleep(nanoseconds: 500_000_000)
+                            self?.refresh()
+                        }
+                    } else {
+                        MailManager.openInMail(message: message)
+                    }
+                }
+            )
+        )
+        hostingView.frame = NSRect(x: 0, y: 0, width: Self.menuRowWidth, height: Self.menuRowHeight)
+        menuItem.view = hostingView
+        return menuItem
+    }
+
+    @objc private func handleOpenInCmdBar() {
+        onOpenMail()
+    }
+}
+
+private struct MailMenuItemRowView: View {
+    let message: MailMessageItem
+    let now: Date
+    let onSelect: (Bool) -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: message.isFlagged ? "flag.fill" : "envelope.badge")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(message.isFlagged ? .orange : .blue)
+                .frame(width: 22, height: 22)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(message.subject)
+                    .font(.system(size: 13, weight: .regular))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+
+                Text("\(message.displaySender) · \(message.formattedDate(relativeTo: now))")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(isHovered ? Color.primary.opacity(0.10) : .clear)
+                .padding(.horizontal, 5)
+        )
+        .contentShape(Rectangle())
+        .onTapGesture {
+            let useSecondary = NSEvent.modifierFlags.contains(.command)
+            onSelect(useSecondary)
+        }
+        .onHover { hovering in
+            isHovered = hovering
+        }
+    }
+}

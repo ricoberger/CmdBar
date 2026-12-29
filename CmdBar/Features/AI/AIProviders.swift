@@ -312,7 +312,75 @@ nonisolated struct OpenAIStreamAccumulator: Sendable {
     private(set) var text: String = ""
     private(set) var finishReason: String?
     private(set) var messageExtraContent: [String: JSONValue]?
-    private var partialCalls: [Int: PartialCall] = [:]
+    private var calls: [PartialCall] = []
+    private var indexToSlot: [Int: Int] = [:]
+    private var idToSlot: [String: Int] = [:]
+
+    private mutating func resolveSlot(
+        explicitIndex: Int?,
+        incomingID: String?,
+        incomingName: String?,
+        offset: Int,
+        batchCount: Int
+    ) -> Int {
+        if let incomingID, let existing = idToSlot[incomingID] {
+            return existing
+        }
+
+        if let incomingID {
+            if let explicitIndex,
+               let existing = indexToSlot[explicitIndex],
+               calls[existing].id.isEmpty {
+                idToSlot[incomingID] = existing
+                return existing
+            }
+            let slot = calls.count
+            calls.append(PartialCall())
+            idToSlot[incomingID] = slot
+            if let explicitIndex {
+                indexToSlot[explicitIndex] = slot
+            }
+            return slot
+        }
+
+        if let explicitIndex, let existing = indexToSlot[explicitIndex] {
+            if let incomingName, !incomingName.isEmpty,
+               !calls[existing].name.isEmpty,
+               calls[existing].arguments.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("}") {
+                let slot = calls.count
+                calls.append(PartialCall())
+                indexToSlot[explicitIndex] = slot
+                return slot
+            }
+            return existing
+        }
+
+        if explicitIndex == nil, batchCount == 1, !calls.isEmpty {
+            let lastSlot = calls.count - 1
+            if let incomingName, !incomingName.isEmpty, !calls[lastSlot].name.isEmpty {
+                let slot = calls.count
+                calls.append(PartialCall())
+                return slot
+            }
+            return lastSlot
+        }
+
+        if explicitIndex == nil, offset < calls.count {
+            if let incomingName, !incomingName.isEmpty, !calls[offset].name.isEmpty {
+                let slot = calls.count
+                calls.append(PartialCall())
+                return slot
+            }
+            return offset
+        }
+
+        let slot = calls.count
+        calls.append(PartialCall())
+        if let explicitIndex {
+            indexToSlot[explicitIndex] = slot
+        }
+        return slot
+    }
 
     mutating func ingest(dataLine: String) -> String? {
         guard let data = dataLine.data(using: .utf8),
@@ -338,23 +406,31 @@ nonisolated struct OpenAIStreamAccumulator: Sendable {
             }
             if let toolCalls = delta["tool_calls"] as? [[String: Any]] {
                 for (offset, item) in toolCalls.enumerated() {
-                    let index = (item["index"] as? Int) ?? (item["index"] as? NSNumber)?.intValue ?? offset
-                    var partial = partialCalls[index] ?? PartialCall()
-                    if let id = item["id"] as? String, !id.isEmpty {
-                        partial.id = id
+                    let explicitIndex = (item["index"] as? Int) ?? (item["index"] as? NSNumber)?.intValue
+                    let incomingID = (item["id"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+                    let fn = item["function"] as? [String: Any]
+                    let incomingName = (fn?["name"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+
+                    let slot = resolveSlot(
+                        explicitIndex: explicitIndex,
+                        incomingID: incomingID,
+                        incomingName: incomingName,
+                        offset: offset,
+                        batchCount: toolCalls.count
+                    )
+
+                    if let incomingID {
+                        calls[slot].id = incomingID
                     }
-                    if let fn = item["function"] as? [String: Any] {
-                        if let name = fn["name"] as? String, !name.isEmpty {
-                            partial.name += name
-                        }
-                        if let args = fn["arguments"] as? String, !args.isEmpty {
-                            partial.arguments += args
-                        }
+                    if let incomingName {
+                        calls[slot].name += incomingName
+                    }
+                    if let args = fn?["arguments"] as? String, !args.isEmpty {
+                        calls[slot].arguments += args
                     }
                     if let extra = item["extra_content"] as? [String: Any], !extra.isEmpty {
-                        partial.extraContent = extra.mapValues(JSONValue.init(any:))
+                        calls[slot].extraContent = extra.mapValues(JSONValue.init(any:))
                     }
-                    partialCalls[index] = partial
                 }
             }
         } else if let message = first["message"] as? [String: Any] {
@@ -366,8 +442,8 @@ nonisolated struct OpenAIStreamAccumulator: Sendable {
                 messageExtraContent = extra.mapValues(JSONValue.init(any:))
             }
             if let toolCalls = message["tool_calls"] as? [[String: Any]] {
-                for (idx, item) in toolCalls.enumerated() {
-                    var partial = partialCalls[idx] ?? PartialCall()
+                for item in toolCalls {
+                    var partial = PartialCall()
                     if let id = item["id"] as? String, !id.isEmpty {
                         partial.id = id
                     }
@@ -382,7 +458,7 @@ nonisolated struct OpenAIStreamAccumulator: Sendable {
                     if let extra = item["extra_content"] as? [String: Any], !extra.isEmpty {
                         partial.extraContent = extra.mapValues(JSONValue.init(any:))
                     }
-                    partialCalls[idx] = partial
+                    calls.append(partial)
                 }
             }
         }
@@ -391,8 +467,8 @@ nonisolated struct OpenAIStreamAccumulator: Sendable {
     }
 
     var finalizedToolCalls: [AIToolCallRequest] {
-        partialCalls.keys.sorted().compactMap { index in
-            guard let partial = partialCalls[index], !partial.name.isEmpty else { return nil }
+        calls.enumerated().compactMap { index, partial in
+            guard !partial.name.isEmpty else { return nil }
             let callID = partial.id.isEmpty ? "call_\(index)" : partial.id
             let args = partial.arguments.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "{}" : partial.arguments
             return AIToolCallRequest(

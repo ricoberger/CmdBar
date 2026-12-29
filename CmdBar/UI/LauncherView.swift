@@ -6,6 +6,7 @@ struct LauncherView: View {
     @Bindable var viewModel: LauncherViewModel
     @FocusState private var isSearchFocused: Bool
     @FocusState private var isNewEventTitleFocused: Bool
+    @FocusState private var isNewMailToFocused: Bool
     @FocusState private var isNewNoteTitleFocused: Bool
     @FocusState private var isNewReminderTitleFocused: Bool
     @FocusState private var focusedScriptFormFieldID: String?
@@ -34,6 +35,8 @@ struct LauncherView: View {
                 appUninstallView(app: app)
             } else if viewModel.isCreatingCalendarEvent {
                 calendarCreateEventView
+            } else if viewModel.isCreatingMailDraft {
+                mailComposeView
             } else if viewModel.isCreatingNote {
                 noteCreateView
             } else if viewModel.isCreatingReminder {
@@ -287,6 +290,29 @@ struct LauncherView: View {
                     }
                 } label: {
                     Text(viewModel.activeCalendarRange.title)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.primary)
+                }
+                .menuStyle(.borderlessButton)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Color.primary.opacity(0.08), in: Capsule())
+                .fixedSize()
+            } else if viewModel.activeRootCommand == .mail && !viewModel.isCreatingMailDraft {
+                Menu {
+                    ForEach(MailFilter.allCases) { filter in
+                        Button {
+                            viewModel.activeMailFilter = filter
+                        } label: {
+                            if viewModel.activeMailFilter == filter {
+                                Label(filter.title, systemImage: "checkmark")
+                            } else {
+                                Text(filter.title)
+                            }
+                        }
+                    }
+                } label: {
+                    Text(viewModel.activeMailFilter.title)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(.primary)
                 }
@@ -691,6 +717,95 @@ struct LauncherView: View {
         let currentIndex = folders.firstIndex(where: { $0.name == viewModel.newNoteFolderName }) ?? 0
         let nextIndex = (currentIndex + delta + folders.count) % folders.count
         viewModel.newNoteFolderName = folders[nextIndex].name
+    }
+
+    private func stepMailAccountSelection(by delta: Int) {
+        let choices: [String] = [""] + viewModel.mailAccounts.map(\.email)
+        guard choices.count > 1 else { return }
+        let currentIndex = choices.firstIndex(of: viewModel.newMailFrom) ?? 0
+        let nextIndex = (currentIndex + delta + choices.count) % choices.count
+        viewModel.newMailFrom = choices[nextIndex]
+    }
+
+    private var mailComposeView: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if !viewModel.mailAccounts.isEmpty {
+                calendarFormRow("From") {
+                    Picker("", selection: $viewModel.newMailFrom) {
+                        Text("Default").tag("")
+                        ForEach(viewModel.mailAccounts) { account in
+                            Text(account.displayLabel).tag(account.email)
+                        }
+                    }
+                    .labelsHidden()
+                    .focusable()
+                    .onKeyPress(.upArrow) {
+                        stepMailAccountSelection(by: -1)
+                        return .handled
+                    }
+                    .onKeyPress(.downArrow) {
+                        stepMailAccountSelection(by: 1)
+                        return .handled
+                    }
+                    .frame(maxWidth: 320, alignment: .leading)
+                    Spacer()
+                }
+            }
+
+            calendarFormRow("To") {
+                TextField("recipient@example.com", text: $viewModel.newMailTo)
+                    .textFieldStyle(.roundedBorder)
+                    .focused($isNewMailToFocused)
+            }
+
+            calendarFormRow("Subject") {
+                TextField("Email subject", text: $viewModel.newMailSubject)
+                    .textFieldStyle(.roundedBorder)
+            }
+
+            calendarFormRow("Body", alignTop: true) {
+                ZStack(alignment: .topLeading) {
+                    TextEditor(text: $viewModel.newMailBody)
+                        .font(.system(size: 13))
+                        .scrollContentBackground(.hidden)
+                        .padding(6)
+
+                    if viewModel.newMailBody.isEmpty {
+                        Text("Write your message (optional)")
+                            .font(.system(size: 13))
+                            .foregroundStyle(.tertiary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 8)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Color(nsColor: .textBackgroundColor).opacity(0.6))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.16), lineWidth: 1)
+                )
+            }
+
+            if let error = viewModel.newMailErrorMessage {
+                calendarFormRow("") {
+                    Text(error)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onAppear {
+            DispatchQueue.main.async {
+                isNewMailToFocused = true
+            }
+        }
     }
 
     private var noteCreateView: some View {
