@@ -1,4 +1,5 @@
 import Foundation
+import UniformTypeIdentifiers
 
 // MARK: - Built-in Tool Feature Catalog
 
@@ -381,6 +382,8 @@ final class AIBuiltInToolRegistry {
         // Files
         case (.files, "search_files"):
             return executeFilesSearch(args: args)
+        case (.files, "read_file"):
+            return executeFilesRead(args: args)
 
         // Scripts
         case (.scripts, "list_scripts"):
@@ -984,7 +987,9 @@ final class AIBuiltInToolRegistry {
         return (AIBuiltInToolHelpers.encodeJSON(payload), false)
     }
 
-    // MARK: - Files Handler
+    // MARK: - Files Handlers
+
+    private static let maxReadFileTextBytes = 24 * 1024
 
     private func executeFilesSearch(args: [String: Any]) -> (String, Bool) {
         guard let query = stringArg(args, "query"), !query.isEmpty else {
@@ -1005,6 +1010,169 @@ final class AIBuiltInToolRegistry {
             ]
         }
         return (AIBuiltInToolHelpers.encodeJSON(["files": items]), false)
+    }
+
+    private func executeFilesRead(args: [String: Any]) -> (String, Bool) {
+        guard let rawPath = stringArg(args, "path"), !rawPath.isEmpty else {
+            return ("File path is required.", true)
+        }
+
+        guard let url = resolveAllowedFileURL(for: rawPath) else {
+            return (
+                "Access denied: path must be inside CmdBar's configured Files search folders and not match any exclusion pattern.",
+                true
+            )
+        }
+
+        let displayPath = abbreviateHomePath(url.path)
+        var isDirObj: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirObj) else {
+            return ("File or directory not found: \(displayPath)", true)
+        }
+
+        let resourceValues = try? url.resourceValues(forKeys: [
+            .isDirectoryKey,
+            .isPackageKey,
+            .fileSizeKey,
+            .contentModificationDateKey,
+            .localizedTypeDescriptionKey,
+            .contentTypeKey,
+        ])
+
+        let isPackage = resourceValues?.isPackage ?? false
+        let isDirectory = (resourceValues?.isDirectory ?? isDirObj.boolValue) && !isPackage
+        let fileSize = resourceValues?.fileSize.map { Int64($0) }
+        let modifiedDate = resourceValues?.contentModificationDate
+        let typeDescription = resourceValues?.localizedTypeDescription
+        let contentType = resourceValues?.contentType
+
+        if isDirectory {
+            let normalizedExclusions = files.exclusions
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+            let (rawEntries, totalCount) = FilePreviewLoader.loadDirectoryEntries(at: url)
+            let entries: [[String: Any]] = rawEntries
+                .filter { !Files.matchesExclusion(name: $0.name, exclusions: normalizedExclusions) }
+                .map { entry in
+                    [
+                        "name": entry.name,
+                        "path": abbreviateHomePath(entry.path),
+                        "is_directory": entry.isDirectory,
+                    ]
+                }
+
+            var payload: [String: Any] = [
+                "name": url.lastPathComponent,
+                "path": displayPath,
+                "is_directory": true,
+                "total_entries": totalCount,
+                "truncated": totalCount > rawEntries.count,
+                "entries": entries,
+            ]
+            if let modifiedDate {
+                payload["modified_date"] = AIBuiltInToolHelpers.formatISO(modifiedDate)
+            }
+            return (AIBuiltInToolHelpers.encodeJSON(payload), false)
+        }
+
+        if isPackage {
+            return ("\"\(url.lastPathComponent)\" is a package bundle and cannot be read as text.", true)
+        }
+
+        let ext = url.pathExtension.lowercased()
+
+        if contentType?.conforms(to: .pdf) == true || ext == "pdf"
+            || contentType?.conforms(to: .rtf) == true || ext == "rtf"
+        {
+            do {
+                let attachment = try AIAttachmentProcessor.loadAttachment(
+                    from: url,
+                    maxTextCharacters: Self.maxReadFileTextBytes
+                )
+                var payload: [String: Any] = [
+                    "name": url.lastPathComponent,
+                    "path": displayPath,
+                    "is_directory": false,
+                    "truncated": attachment.wasTruncated,
+                    "content": attachment.extractedText ?? "",
+                ]
+                if let fileSize { payload["file_size"] = fileSize }
+                if let modifiedDate { payload["modified_date"] = AIBuiltInToolHelpers.formatISO(modifiedDate) }
+                if let typeDescription, !typeDescription.isEmpty { payload["type"] = typeDescription }
+                return (AIBuiltInToolHelpers.encodeJSON(payload), false)
+            } catch {
+                return (error.localizedDescription, true)
+            }
+        }
+
+        if contentType?.conforms(to: .image) == true && ext != "svg" {
+            return ("\"\(url.lastPathComponent)\" is an image file and cannot be read as text.", true)
+        }
+
+        if let (text, truncated) = FilePreviewLoader.readUTF8Preview(at: url, maxBytes: Self.maxReadFileTextBytes) {
+            var payload: [String: Any] = [
+                "name": url.lastPathComponent,
+                "path": displayPath,
+                "is_directory": false,
+                "truncated": truncated,
+                "content": text,
+            ]
+            if let fileSize { payload["file_size"] = fileSize }
+            if let modifiedDate { payload["modified_date"] = AIBuiltInToolHelpers.formatISO(modifiedDate) }
+            if let typeDescription, !typeDescription.isEmpty { payload["type"] = typeDescription }
+            return (AIBuiltInToolHelpers.encodeJSON(payload), false)
+        }
+
+        return ("\"\(url.lastPathComponent)\" is a binary or unsupported file and cannot be read as text.", true)
+    }
+
+    private func resolveAllowedFileURL(for rawPath: String) -> URL? {
+        let trimmed = rawPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        let expandedTarget = (trimmed as NSString).expandingTildeInPath
+        let targetURL = URL(fileURLWithPath: expandedTarget)
+            .resolvingSymlinksInPath()
+            .standardizedFileURL
+        let targetPath = targetURL.path
+
+        let normalizedExclusions = files.exclusions
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+
+        for rawRoot in files.searchPaths {
+            let expandedRoot = (rawRoot as NSString).expandingTildeInPath
+            let rootURL = URL(fileURLWithPath: expandedRoot, isDirectory: true)
+                .resolvingSymlinksInPath()
+                .standardizedFileURL
+            let rootPath = rootURL.path
+            let rootPrefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
+
+            guard targetPath == rootPath || targetPath.hasPrefix(rootPrefix) else {
+                continue
+            }
+
+            if targetPath != rootPath {
+                let relative = String(targetPath.dropFirst(rootPrefix.count))
+                let components = relative.split(separator: "/").map(String.init)
+                if components.contains(where: { Files.matchesExclusion(name: $0, exclusions: normalizedExclusions) }) {
+                    return nil
+                }
+            }
+
+            return targetURL
+        }
+
+        return nil
+    }
+
+    private func abbreviateHomePath(_ path: String) -> String {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        if path == home { return "~" }
+        if path.hasPrefix(home + "/") {
+            return "~" + path.dropFirst(home.count)
+        }
+        return path
     }
 
     // MARK: - Scripts Handlers
@@ -1487,13 +1655,25 @@ final class AIBuiltInToolRegistry {
                     feature: .files,
                     name: "search_files",
                     isWrite: false,
-                    description: "Fuzzy-search indexed file and folder paths on this Mac (returns paths and metadata only, not file contents).",
+                    description: "Fuzzy-search indexed file and folder paths on this Mac. Use read_file to inspect the contents of a returned file or directory.",
                     inputSchema: schema(
                         properties: [
                             "query": prop("string", "Fuzzy search query for file or folder paths."),
                             "limit": prop("integer", "Maximum number of results to return (default 20, max 50)."),
                         ],
                         required: ["query"]
+                    )
+                ),
+                AIBuiltInToolSpec(
+                    feature: .files,
+                    name: "read_file",
+                    isWrite: false,
+                    description: "Read the text content of an indexed file (text, source code, Markdown, JSON, PDF, RTF) or list entries of an indexed directory returned by search_files. Only paths within CmdBar's configured Files search folders (excluding ignored patterns) are allowed.",
+                    inputSchema: schema(
+                        properties: [
+                            "path": prop("string", "File or directory path (such as a path returned by search_files)."),
+                        ],
+                        required: ["path"]
                     )
                 ),
             ]
