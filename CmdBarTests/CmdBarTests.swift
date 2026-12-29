@@ -2,6 +2,7 @@ import AppKit
 import AVFoundation
 import CoreGraphics
 import Foundation
+import iTunesLibrary
 import PDFKit
 import SQLite3
 import Testing
@@ -694,9 +695,9 @@ struct CmdBarTests {
             clipboardMonitor: clipboardMonitor
         )
 
-        // Root overview shows exactly the 21 root commands (alphabetical, Settings last)
+        // Root overview shows exactly the 23 root commands (alphabetical, Settings last)
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 21)
+        #expect(vm.results.count == 23)
         #expect(vm.results.map(\.title) == [
             "AI",
             "Apps",
@@ -708,7 +709,9 @@ struct CmdBarTests {
             "Files",
             "Mail",
             "Menu Bar",
+            "Music",
             "Notes",
+            "Podcasts",
             "Quicklinks",
             "Reminders",
             "Safari",
@@ -736,10 +739,10 @@ struct CmdBarTests {
         #expect(vm.results.count == 1)
         #expect(vm.results[0].category == .clipboard)
 
-        // Exiting returns to the 21 root commands
+        // Exiting returns to the 23 root commands
         vm.exitToRoot()
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 21)
+        #expect(vm.results.count == 23)
     }
 
     // MARK: - Transform
@@ -7106,5 +7109,251 @@ struct CmdBarTests {
         #expect(acc.finalizedToolCalls[2].id == "call_c")
         #expect(acc.finalizedToolCalls[2].name == "cmdbar_mail__get_message")
         #expect(acc.finalizedToolCalls[2].argumentsJSON == #"{"row_id":3}"#)
+    }
+
+    // MARK: - Music
+
+    @Test func musicPersistentIDAndDurationFormatting() {
+        #expect(MusicLibraryBuilder.formatPersistentID(0x1A2B) == "0000000000001A2B")
+        #expect(MusicLibraryBuilder.formatPersistentID(0xFEDCBA9876543210) == "FEDCBA9876543210")
+
+        #expect(MusicLibraryBuilder.formatDuration(0) == "")
+        #expect(MusicLibraryBuilder.formatDuration(65) == "1:05")
+        #expect(MusicLibraryBuilder.formatDuration(3661) == "1:01:01")
+    }
+
+    @Test func musicLibraryBuilderGroupsAlbumsAndArtists() {
+        let t1 = MusicTrack(
+            id: "0000000000000001",
+            persistentID: "0000000000000001",
+            title: "Track Two",
+            artist: "Band A",
+            album: "First Album",
+            albumArtist: "Band A",
+            durationSeconds: 200,
+            trackNumber: 2,
+            discNumber: 1
+        )
+        let t2 = MusicTrack(
+            id: "0000000000000002",
+            persistentID: "0000000000000002",
+            title: "Track One",
+            artist: "Band A",
+            album: "First Album",
+            albumArtist: "Band A",
+            durationSeconds: 180,
+            trackNumber: 1,
+            discNumber: 1
+        )
+        let t3 = MusicTrack(
+            id: "0000000000000003",
+            persistentID: "0000000000000003",
+            title: "Bonus",
+            artist: "Band A",
+            album: "Second Album",
+            albumArtist: "Band A",
+            durationSeconds: 240,
+            trackNumber: 1,
+            discNumber: 1
+        )
+
+        let albums = MusicLibraryBuilder.buildAlbums(from: [t1, t2, t3])
+        #expect(albums.count == 2)
+        #expect(albums[0].title == "First Album")
+        #expect(albums[0].tracks.map(\.title) == ["Track One", "Track Two"])
+
+        let artists = MusicLibraryBuilder.buildArtists(from: [t1, t2, t3])
+        #expect(artists.count == 1)
+        #expect(artists[0].name == "Band A")
+        #expect(artists[0].albumCount == 2)
+        #expect(artists[0].trackCount == 3)
+    }
+
+    @Test func musicPlaylistFilteringExcludesMasterAndSystemPlaylists() {
+        #expect(MusicLibraryBuilder.shouldIncludePlaylist(
+            isMaster: false, isVisible: true, kind: .regular, distinguishedKind: .kindNone
+        ))
+        #expect(MusicLibraryBuilder.shouldIncludePlaylist(
+            isMaster: false, isVisible: true, kind: .smart, distinguishedKind: .kindNone
+        ))
+        #expect(MusicLibraryBuilder.shouldIncludePlaylist(
+            isMaster: false, isVisible: true, kind: .smart, distinguishedKind: .kindLovedSongs
+        ))
+        #expect(!MusicLibraryBuilder.shouldIncludePlaylist(
+            isMaster: true, isVisible: true, kind: .regular, distinguishedKind: .kindNone
+        ))
+        #expect(!MusicLibraryBuilder.shouldIncludePlaylist(
+            isMaster: false, isVisible: false, kind: .regular, distinguishedKind: .kindNone
+        ))
+        #expect(!MusicLibraryBuilder.shouldIncludePlaylist(
+            isMaster: false, isVisible: true, kind: .folder, distinguishedKind: .kindNone
+        ))
+        #expect(!MusicLibraryBuilder.shouldIncludePlaylist(
+            isMaster: false, isVisible: true, kind: .regular, distinguishedKind: .kindMusic
+        ))
+    }
+
+    @Test func musicAppleScriptGenerationAndHexSanitization() {
+        let libraryScript = MusicAppleScript.playTrackScript(persistentID: "000000000000abcd")
+        #expect(libraryScript != nil)
+        #expect(libraryScript!.contains(#"first track of library playlist 1 whose persistent ID is "000000000000ABCD""#))
+        #expect(!libraryScript!.contains("activate"))
+
+        let playlistTrackScript = MusicAppleScript.playTrackScript(
+            persistentID: "0000000000000001",
+            playlistPersistentID: "0000000000000002"
+        )
+        #expect(playlistTrackScript != nil)
+        #expect(playlistTrackScript!.contains(#"first playlist whose persistent ID is "0000000000000002""#))
+        #expect(playlistTrackScript!.contains(#"first track of targetPlaylist whose persistent ID is "0000000000000001""#))
+        #expect(!playlistTrackScript!.contains("activate"))
+
+        let playlistScript = MusicAppleScript.playPlaylistScript(persistentID: "00000000000000FF")
+        #expect(playlistScript != nil)
+        #expect(playlistScript!.contains(#"play targetPlaylist"#))
+
+        let orderScript = MusicAppleScript.playlistTrackOrderScript(persistentID: "00000000000000FF")
+        #expect(orderScript != nil)
+        #expect(orderScript!.contains(#"return persistent ID of tracks of targetPlaylist"#))
+
+        #expect(MusicAppleScript.playTrackScript(persistentID: #"1234"; do shell script "evil"#) == nil)
+        #expect(MusicAppleScript.playPlaylistScript(persistentID: "not-hex") == nil)
+        #expect(MusicAppleScript.playlistTrackOrderScript(persistentID: "not-hex") == nil)
+    }
+
+    @Test func musicTrackReorderingMatchesAppleMusicOrder() {
+        let a = MusicTrack(id: "0001", persistentID: "0001", title: "A", artist: "", album: "", albumArtist: "", durationSeconds: 10, trackNumber: 1, discNumber: 1)
+        let b = MusicTrack(id: "0002", persistentID: "0002", title: "B", artist: "", album: "", albumArtist: "", durationSeconds: 10, trackNumber: 2, discNumber: 1)
+        let c = MusicTrack(id: "0003", persistentID: "0003", title: "C", artist: "", album: "", albumArtist: "", durationSeconds: 10, trackNumber: 3, discNumber: 1)
+
+        let reordered = MusicLibraryBuilder.reorderTracks([a, b, c], byPersistentIDs: ["0003", "0001"])
+        #expect(reordered.map(\.id) == ["0003", "0001", "0002"])
+    }
+
+    // MARK: - Podcasts
+
+    @Test func podcastsURLBuilderGeneratesDeepLinksAndFallbacks() {
+        #expect(
+            PodcastsURLBuilder.showURL(storeCollectionID: 12345, webpageURL: nil)?.absoluteString
+                == "podcasts://podcasts.apple.com/podcast/id12345"
+        )
+        #expect(
+            PodcastsURLBuilder.episodeURL(showStoreCollectionID: 12345, storeTrackID: 67890, webpageURL: nil)?.absoluteString
+                == "podcasts://podcasts.apple.com/podcast/id12345?i=67890"
+        )
+        #expect(
+            PodcastsURLBuilder.episodeURL(showStoreCollectionID: 0, storeTrackID: 0, webpageURL: "https://example.com/ep1")?.absoluteString
+                == "https://example.com/ep1"
+        )
+        #expect(
+            PodcastsURLBuilder.showURL(storeCollectionID: 0, webpageURL: nil)?.absoluteString
+                == "podcasts://"
+        )
+    }
+
+    @Test func podcastsDatabaseReaderReadsShowsAndEpisodesFromSQLite() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cmdbar-podcasts-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let dbPath = tempDir.appendingPathComponent("MTLibrary.sqlite").path
+
+        var db: OpaquePointer?
+        #expect(sqlite3_open(dbPath, &db) == SQLITE_OK)
+        let schemaSQL = """
+        CREATE TABLE ZMTPODCAST (
+            Z_PK INTEGER PRIMARY KEY,
+            ZUUID VARCHAR,
+            ZTITLE VARCHAR,
+            ZAUTHOR VARCHAR,
+            ZSTORECOLLECTIONID INTEGER,
+            ZWEBPAGEURL VARCHAR,
+            ZSUBSCRIBED INTEGER,
+            ZHIDDEN INTEGER,
+            ZUPDATEDDATE TIMESTAMP,
+            ZLASTDATEPLAYED TIMESTAMP
+        );
+        CREATE TABLE ZMTMEDIAENCLOSURE (
+            Z_PK INTEGER PRIMARY KEY,
+            ZDURATION FLOAT
+        );
+        CREATE TABLE ZMTEPISODE (
+            Z_PK INTEGER PRIMARY KEY,
+            ZUUID VARCHAR,
+            ZPODCAST INTEGER,
+            ZTITLE VARCHAR,
+            ZITUNESTITLE VARCHAR,
+            ZAUTHOR VARCHAR,
+            ZSTORETRACKID INTEGER,
+            ZWEBPAGEURL VARCHAR,
+            ZPUBDATE TIMESTAMP,
+            ZCURRENTMEDIAENCLOSURE INTEGER,
+            ZPLAYHEAD FLOAT,
+            ZHASBEENPLAYED INTEGER,
+            ZUSERDELETED INTEGER,
+            ZISHIDDEN INTEGER
+        );
+        INSERT INTO ZMTPODCAST VALUES (1, 'show-1', 'Swift Weekly', 'Apple Dev', 1001, '', 1, 0, 700000000, 700000500);
+        INSERT INTO ZMTPODCAST VALUES (2, 'show-2', 'Unsubscribed Show', 'Nobody', 1002, '', 0, 0, 700000000, 0);
+        INSERT INTO ZMTMEDIAENCLOSURE VALUES (10, 2700.0);
+        INSERT INTO ZMTMEDIAENCLOSURE VALUES (11, 900.0);
+        INSERT INTO ZMTEPISODE VALUES (100, 'ep-1', 1, 'Concurrency Deep Dive', NULL, 'Host', 5001, '', 700000200, 10, 0, 1, 0, 0);
+        INSERT INTO ZMTEPISODE VALUES (101, 'ep-2', 1, 'SwiftUI Tips', NULL, 'Host', 5002, '', 700000100, 11, 120, 0, 0, 0);
+        INSERT INTO ZMTEPISODE VALUES (102, 'ep-3', 1, 'Deleted Ep', NULL, 'Host', 5003, '', 700000300, 11, 0, 0, 1, 0);
+        INSERT INTO ZMTEPISODE VALUES (103, 'ep-4', 2, 'Ignored Show Ep', NULL, 'Host', 5004, '', 700000400, 11, 0, 0, 0, 0);
+        """
+        #expect(sqlite3_exec(db, schemaSQL, nil, nil, nil) == SQLITE_OK)
+        sqlite3_close(db)
+
+        let reader = PodcastsDatabaseReader(databasePath: dbPath)
+        let showsResult = reader.fetchShows()
+        #expect(showsResult.status == .available)
+        #expect(showsResult.shows.count == 1)
+        #expect(showsResult.shows[0].title == "Swift Weekly")
+        #expect(showsResult.shows[0].episodeCount == 2)
+
+        // All episodes (includes both played and unplayed, excludes deleted & unsubscribed)
+        let allEpisodes = reader.fetchEpisodes()
+        #expect(allEpisodes.status == .available)
+        #expect(allEpisodes.episodes.count == 2)
+        #expect(allEpisodes.episodes[0].title == "Concurrency Deep Dive")
+        #expect(allEpisodes.episodes[0].formattedDuration == "45m")
+        #expect(allEpisodes.episodes[1].title == "SwiftUI Tips")
+
+        // Search query filters episodes
+        let filtered = reader.fetchEpisodes(showID: 1, query: "SwiftUI")
+        #expect(filtered.episodes.count == 1)
+        #expect(filtered.episodes[0].id == 101)
+    }
+
+    @Test func settingsSnapshotRoundTripsMusicAndPodcasts() throws {
+        let suiteName = "cmdbar.test.music-podcasts.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suiteName) else {
+            Issue.record("Failed to create UserDefaults suite")
+            return
+        }
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = SettingsStore(defaults: defaults)
+        store.musicFilter = .albums
+        store.podcastsFilter = .episodes
+        store.musicHotkey = HotkeyCombo(keyCode: 46, modifiers: 0x100)
+        store.podcastsHotkey = HotkeyCombo(keyCode: 35, modifiers: 0x100)
+
+        let data = try store.exportSettingsData()
+
+        let suiteName2 = "cmdbar.test.music-podcasts-import.\(UUID().uuidString)"
+        guard let defaults2 = UserDefaults(suiteName: suiteName2) else {
+            Issue.record("Failed to create second UserDefaults suite")
+            return
+        }
+        defer { defaults2.removePersistentDomain(forName: suiteName2) }
+
+        let imported = SettingsStore(defaults: defaults2)
+        try imported.importSettingsData(data)
+        #expect(imported.musicFilter == .albums)
+        #expect(imported.podcastsFilter == .episodes)
+        #expect(imported.musicHotkey == HotkeyCombo(keyCode: 46, modifiers: 0x100))
+        #expect(imported.podcastsHotkey == HotkeyCombo(keyCode: 35, modifiers: 0x100))
     }
 }

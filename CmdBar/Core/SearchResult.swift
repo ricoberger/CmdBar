@@ -12,7 +12,9 @@ enum RootCommand: String, CaseIterable, Identifiable {
     case files
     case mail
     case menuBar
+    case music
     case notes
+    case podcasts
     case quicklinks
     case reminders
     case safari
@@ -35,7 +37,9 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .files: return "Files"
         case .mail: return "Mail"
         case .menuBar: return "Menu Bar"
+        case .music: return "Music"
         case .notes: return "Notes"
+        case .podcasts: return "Podcasts"
         case .reminders: return "Reminders"
         case .clipboard: return "Clipboard"
         case .dictation: return "Dictation"
@@ -61,7 +65,9 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .files: return "Fuzzy search files and folders"
         case .mail: return "Search Apple Mail, triage messages, and compose drafts"
         case .menuBar: return "Search and trigger menu bar items of the active app"
+        case .music: return "Browse Apple Music library and playlists and play tracks"
         case .notes: return "Search Apple Notes and create new notes"
+        case .podcasts: return "Browse Apple Podcasts shows and episodes"
         case .reminders: return "View, complete, and create reminders"
         case .clipboard: return "Search copied text and files"
         case .dictation: return "Transcribe speech on-device into text"
@@ -87,7 +93,9 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .files: return "folder"
         case .mail: return "envelope"
         case .menuBar: return "menubar.rectangle"
+        case .music: return "music.note"
         case .notes: return "note.text"
+        case .podcasts: return "antenna.radiowaves.left.and.right"
         case .reminders: return "checklist"
         case .clipboard: return "clipboard"
         case .dictation: return "microphone"
@@ -113,7 +121,9 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .files: return "Search files and folders…"
         case .mail: return "Search mail…"
         case .menuBar: return "Search menu bar items…"
+        case .music: return "Search music…"
         case .notes: return "Search notes…"
+        case .podcasts: return "Search podcasts…"
         case .reminders: return "Search reminders…"
         case .clipboard: return "Search clipboard…"
         case .dictation: return "Listening…"
@@ -144,7 +154,9 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .files: return ["files", "file", "folder", "folders", "find", "fzf", "fd", "finder", "documents", "downloads"]
         case .mail: return ["mail", "email", "emails", "inbox", "messages", "unread", "compose"]
         case .menuBar: return ["menu", "menubar", "actions", "commands", "app"]
+        case .music: return ["music", "songs", "tracks", "playlists", "albums", "artists", "itunes", "mediathek", "audio", "play"]
         case .notes: return ["notes", "note", "memo", "memos", "writing"]
+        case .podcasts: return ["podcasts", "podcast", "shows", "episodes", "audio", "listen"]
         case .reminders: return ["reminders", "reminder", "tasks", "todo", "todos", "checklist"]
         case .clipboard: return ["clipboard", "clip", "history", "paste", "copy"]
         case .dictation: return ["dictation", "dictate", "speech", "voice", "transcribe", "microphone", "mic", "speak"]
@@ -165,8 +177,8 @@ enum RootCommand: String, CaseIterable, Identifiable {
     /// containers of individually recordable subcommands/launchables).
     var isLeafCommand: Bool {
         switch self {
-        case .calendar, .clipboard, .dictation, .emoji, .files, .mail, .menuBar, .notes,
-             .reminders, .stocks, .timer, .translator:
+        case .calendar, .clipboard, .dictation, .emoji, .files, .mail, .menuBar, .music,
+             .notes, .podcasts, .reminders, .stocks, .timer, .translator:
             return true
         case .ai, .apps, .developerTools, .quicklinks, .safari, .scripts, .settings,
              .system, .windows:
@@ -227,8 +239,9 @@ enum RecentCommandID {
             return "system-pane:\(pane.id)"
         case .updateAvailable, .aiAskFallback, .aiHistoryItem, .safariTab,
              .safariBookmark, .safariReadingListItem, .calculator,
-             .unitConversion, .calendarEvent, .mailMessage, .menuBarItem, .note, .reminder,
-             .file, .openWindow, .clipboard, .generatorValue, .timestampValue,
+             .unitConversion, .calendarEvent, .mailMessage, .menuBarItem, .musicPlaylist,
+             .musicTrack, .musicAlbum, .musicArtist, .note, .podcastShow, .podcastEpisode,
+             .reminder, .file, .openWindow, .clipboard, .generatorValue, .timestampValue,
              .colorValue, .caseValue, .hashValue, .startTimer, .activeTimer, .emoji, .scriptItem,
              .stockWatchlist, .stockSearchMatch, .audioDevice, .setVolume:
             return nil
@@ -257,7 +270,9 @@ enum ResultCategory: String, CaseIterable {
     case calendar = "Calendar"
     case mail = "Mail"
     case menuBar = "Menu Bar"
+    case music = "Music"
     case notes = "Notes"
+    case podcasts = "Podcasts"
     case reminders = "Reminders"
     case file = "File"
     case openWindow = "Window"
@@ -306,7 +321,13 @@ enum SearchResultKind {
     case calendarEvent(CalendarEventItem)
     case mailMessage(MailMessageItem)
     case menuBarItem(MenuBarItem)
+    case musicPlaylist(MusicPlaylist)
+    case musicTrack(MusicTrack)
+    case musicAlbum(MusicAlbum)
+    case musicArtist(MusicArtist)
     case note(NoteItem)
+    case podcastShow(PodcastShow)
+    case podcastEpisode(PodcastEpisode)
     case reminder(ReminderItem)
     case file(FileEntry)
     case windowAction(WindowLayoutAction)

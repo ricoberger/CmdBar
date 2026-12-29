@@ -321,6 +321,52 @@ struct LauncherView: View {
                 .padding(.vertical, 4)
                 .background(Color.primary.opacity(0.08), in: Capsule())
                 .fixedSize()
+            } else if viewModel.activeRootCommand == .music && !viewModel.isMusicDrilledIn {
+                Menu {
+                    ForEach(MusicFilter.allCases) { filter in
+                        Button {
+                            viewModel.activeMusicFilter = filter
+                        } label: {
+                            if viewModel.activeMusicFilter == filter {
+                                Label(filter.title, systemImage: "checkmark")
+                            } else {
+                                Text(filter.title)
+                            }
+                        }
+                    }
+                } label: {
+                    Text(viewModel.activeMusicFilter.title)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.primary)
+                }
+                .menuStyle(.borderlessButton)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Color.primary.opacity(0.08), in: Capsule())
+                .fixedSize()
+            } else if viewModel.activeRootCommand == .podcasts && viewModel.activePodcastShow == nil {
+                Menu {
+                    ForEach(PodcastsFilter.allCases) { filter in
+                        Button {
+                            viewModel.activePodcastsFilter = filter
+                        } label: {
+                            if viewModel.activePodcastsFilter == filter {
+                                Label(filter.title, systemImage: "checkmark")
+                            } else {
+                                Text(filter.title)
+                            }
+                        }
+                    }
+                } label: {
+                    Text(viewModel.activePodcastsFilter.title)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.primary)
+                }
+                .menuStyle(.borderlessButton)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Color.primary.opacity(0.08), in: Capsule())
+                .fixedSize()
             } else if viewModel.activeRootCommand == .notes && !viewModel.isCreatingNote && !viewModel.noteFolders.isEmpty {
                 Menu {
                     Button {

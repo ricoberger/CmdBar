@@ -31,7 +31,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private let timerManager = TimerManager()
     private let calendarManager = CalendarManager()
     private let mailManager = MailManager()
+    private let musicManager = MusicManager()
     private let notesManager = NotesManager()
+    private let podcastsManager = PodcastsManager()
     private let remindersManager = RemindersManager()
     private let translatorManager = TranslatorManager()
     private let dictationManager = DictationManager()
@@ -74,6 +76,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         static let openAIHistory: UInt32 = 24
         static let openDeveloperTools: UInt32 = 25
         static let openMail: UInt32 = 26
+        static let openMusic: UInt32 = 27
+        static let openPodcasts: UInt32 = 28
         static let windowLayoutBase: UInt32 = 100
         static let scriptSourceBase: UInt32 = 200
         static let systemActionBase: UInt32 = 300
@@ -122,7 +126,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             timerManager: timerManager,
             calendarManager: calendarManager,
             mailManager: mailManager,
+            musicManager: musicManager,
             notesManager: notesManager,
+            podcastsManager: podcastsManager,
             remindersManager: remindersManager,
             translatorManager: translatorManager,
             dictationManager: dictationManager,
@@ -317,9 +323,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             }
         }
 
+        if settings.isCommandEnabled(.music), let musicHotkey = settings.musicHotkey {
+            hotkeyManager.register(id: HotkeyID.openMusic, hotkey: musicHotkey) { [weak self] in
+                self?.toggleLauncher(rootCommand: .music)
+            }
+        }
+
         if settings.isCommandEnabled(.notes), let notesHotkey = settings.notesHotkey {
             hotkeyManager.register(id: HotkeyID.openNotes, hotkey: notesHotkey) { [weak self] in
                 self?.toggleLauncher(rootCommand: .notes)
+            }
+        }
+
+        if settings.isCommandEnabled(.podcasts), let podcastsHotkey = settings.podcastsHotkey {
+            hotkeyManager.register(id: HotkeyID.openPodcasts, hotkey: podcastsHotkey) { [weak self] in
+                self?.toggleLauncher(rootCommand: .podcasts)
             }
         }
 
@@ -1330,6 +1348,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 }
                 if self.viewModel.activeRootCommand == .mail && !self.viewModel.isCreatingMailDraft {
                     self.viewModel.cycleMailFilter(by: mods == .shift ? -1 : 1)
+                    return nil
+                }
+                if self.viewModel.activeRootCommand == .music && !self.viewModel.isMusicDrilledIn {
+                    self.viewModel.cycleMusicFilter(by: mods == .shift ? -1 : 1)
+                    return nil
+                }
+                if self.viewModel.activeRootCommand == .podcasts && self.viewModel.activePodcastShow == nil {
+                    self.viewModel.cyclePodcastsFilter(by: mods == .shift ? -1 : 1)
                     return nil
                 }
                 if self.viewModel.activeRootCommand == .reminders && !self.viewModel.isCreatingReminder {

@@ -43,6 +43,8 @@ final class LauncherViewModel {
                 selectedIndex = 0
                 if activeRootCommand == .mail && !isCreatingMailDraft {
                     scheduleMailSearch(query: query)
+                } else if activeRootCommand == .podcasts && (activePodcastShow != nil || activePodcastsFilter == .episodes) {
+                    schedulePodcastsSearch(query: query)
                 }
                 rebuildResults()
             }
@@ -209,7 +211,9 @@ final class LauncherViewModel {
     let timerManager: TimerManager
     let calendarManager: CalendarManager
     let mailManager: MailManager
+    let musicManager: MusicManager
     let notesManager: NotesManager
+    let podcastsManager: PodcastsManager
     let remindersManager: RemindersManager
     let translatorManager: TranslatorManager
     let dictationManager: DictationManager
@@ -333,6 +337,38 @@ final class LauncherViewModel {
     var newMailErrorMessage: String?
     private var mailSearchTask: Task<Void, Never>?
     var onMailChanged: (() -> Void)?
+    var activeMusicFilter: MusicFilter = .playlists {
+        didSet {
+            guard activeMusicFilter != oldValue, activeRootCommand == .music else { return }
+            activeMusicPlaylist = nil
+            activeMusicAlbum = nil
+            activeMusicArtist = nil
+            selectedIndex = 0
+            rebuildResults()
+        }
+    }
+    private(set) var activeMusicPlaylist: MusicPlaylist?
+    private(set) var activeMusicAlbum: MusicAlbum?
+    private(set) var activeMusicArtist: MusicArtist?
+    var isMusicDrilledIn: Bool {
+        activeMusicPlaylist != nil || activeMusicAlbum != nil || activeMusicArtist != nil
+    }
+    var activePodcastsFilter: PodcastsFilter = .shows {
+        didSet {
+            guard activePodcastsFilter != oldValue, activeRootCommand == .podcasts else { return }
+            activePodcastShow = nil
+            podcastsManager.clearShowEpisodes()
+            selectedIndex = 0
+            if activePodcastsFilter == .shows {
+                podcastsManager.refreshShows(force: false)
+            } else {
+                podcastsManager.refreshEpisodes(query: query, force: true)
+            }
+            rebuildResults()
+        }
+    }
+    private(set) var activePodcastShow: PodcastShow?
+    private var podcastsSearchTask: Task<Void, Never>?
     var activeNotesFolderName: String? = nil {
         didSet {
             guard activeNotesFolderName != oldValue, activeRootCommand == .notes else { return }
@@ -428,7 +464,9 @@ final class LauncherViewModel {
         timerManager: TimerManager = TimerManager(enableNotifications: false),
         calendarManager: CalendarManager = CalendarManager(),
         mailManager: MailManager = MailManager(),
+        musicManager: MusicManager = MusicManager(),
         notesManager: NotesManager = NotesManager(),
+        podcastsManager: PodcastsManager = PodcastsManager(),
         remindersManager: RemindersManager = RemindersManager(),
         translatorManager: TranslatorManager = TranslatorManager(),
         dictationManager: DictationManager = DictationManager(),
@@ -448,7 +486,9 @@ final class LauncherViewModel {
         self.timerManager = timerManager
         self.calendarManager = calendarManager
         self.mailManager = mailManager
+        self.musicManager = musicManager
         self.notesManager = notesManager
+        self.podcastsManager = podcastsManager
         self.remindersManager = remindersManager
         self.translatorManager = translatorManager
         self.dictationManager = dictationManager
@@ -474,6 +514,8 @@ final class LauncherViewModel {
         }
         self.activeCalendarRange = settings.calendarRange
         self.activeMailFilter = settings.mailFilter
+        self.activeMusicFilter = settings.musicFilter
+        self.activePodcastsFilter = settings.podcastsFilter
         self.activeRemindersFilter = settings.remindersFilter
         self.translatorTargetLanguage = TranslatorLanguage(identifier: settings.translatorDefaultTargetLanguage)
         self.dictationActiveLanguage = DictationLanguage(identifier: settings.dictationDefaultLanguage)
@@ -482,6 +524,34 @@ final class LauncherViewModel {
         }
         self.stocksService.onQuotesUpdated = { [weak self] in
             guard let self, self.activeRootCommand == .stocks else { return }
+            let prevIndex = self.selectedIndex
+            self.rebuildResults()
+            if !self.results.isEmpty {
+                self.selectedIndex = min(prevIndex, self.results.count - 1)
+            }
+        }
+        self.musicManager.onUpdate = { [weak self] in
+            guard let self, self.activeRootCommand == .music else { return }
+            if let current = self.activeMusicPlaylist {
+                self.activeMusicPlaylist = self.musicManager.playlists.first(where: { $0.id == current.id })
+                if let updated = self.activeMusicPlaylist, !self.musicManager.isLoading {
+                    self.musicManager.syncPlaylistOrderIfRunning(for: updated)
+                }
+            }
+            if let current = self.activeMusicAlbum {
+                self.activeMusicAlbum = self.musicManager.albums.first(where: { $0.id == current.id })
+            }
+            if let current = self.activeMusicArtist {
+                self.activeMusicArtist = self.musicManager.artists.first(where: { $0.id == current.id })
+            }
+            let prevIndex = self.selectedIndex
+            self.rebuildResults()
+            if !self.results.isEmpty {
+                self.selectedIndex = min(prevIndex, self.results.count - 1)
+            }
+        }
+        self.podcastsManager.onUpdate = { [weak self] in
+            guard let self, self.activeRootCommand == .podcasts else { return }
             let prevIndex = self.selectedIndex
             self.rebuildResults()
             if !self.results.isEmpty {
@@ -634,6 +704,18 @@ final class LauncherViewModel {
         }
         if activeRootCommand == .menuBar, let appName = menuBarAppName, !appName.isEmpty {
             return "Menu Bar: \(appName)"
+        }
+        if let playlist = activeMusicPlaylist {
+            return "Music: \(playlist.name)"
+        }
+        if let album = activeMusicAlbum {
+            return "Music: \(album.title)"
+        }
+        if let artist = activeMusicArtist {
+            return "Music: \(artist.name)"
+        }
+        if let show = activePodcastShow {
+            return "Podcasts: \(show.title)"
         }
         return activeRootCommand?.title
     }
@@ -914,6 +996,16 @@ final class LauncherViewModel {
                 hints.append(FooterShortcutHint(key: "↩", label: "Open"))
                 hints.append(FooterShortcutHint(key: "⌘↩", label: message.isRead ? "Mark Unread" : "Mark Read"))
                 hints.append(FooterShortcutHint(key: "⌘⌫", label: "Trash"))
+            case .musicPlaylist, .musicAlbum, .musicArtist:
+                hints.append(FooterShortcutHint(key: "↩", label: "Play"))
+                hints.append(FooterShortcutHint(key: "⌘↩", label: "Open"))
+            case .musicTrack:
+                hints.append(FooterShortcutHint(key: "↩", label: "Play"))
+            case .podcastShow:
+                hints.append(FooterShortcutHint(key: "↩", label: "Open"))
+                hints.append(FooterShortcutHint(key: "⌘↩", label: "Episodes"))
+            case .podcastEpisode:
+                hints.append(FooterShortcutHint(key: "↩", label: "Open"))
             case .reminder(let item):
                 hints.append(FooterShortcutHint(key: "↩", label: "Open"))
                 hints.append(FooterShortcutHint(key: "⌘↩", label: item.isCompleted ? "Uncomplete" : "Complete"))
@@ -1019,6 +1111,20 @@ final class LauncherViewModel {
             hints.append(FooterShortcutHint(key: "⇥", label: "Filter"))
             hints.append(FooterShortcutHint(key: "⌘R", label: "Refresh"))
             hints.append(FooterShortcutHint(key: "⌘N", label: "New"))
+        }
+
+        if activeRootCommand == .music {
+            if !isMusicDrilledIn {
+                hints.append(FooterShortcutHint(key: "⇥", label: "View"))
+            }
+            hints.append(FooterShortcutHint(key: "⌘R", label: "Refresh"))
+        }
+
+        if activeRootCommand == .podcasts {
+            if activePodcastShow == nil {
+                hints.append(FooterShortcutHint(key: "⇥", label: "View"))
+            }
+            hints.append(FooterShortcutHint(key: "⌘R", label: "Refresh"))
         }
 
         if activeRootCommand == .notes && !isCreatingNote {
@@ -1147,6 +1253,22 @@ final class LauncherViewModel {
             let param = link.placeholderName ?? "query"
             return "Enter \(param)…"
         }
+        if activeRootCommand == .music {
+            if isMusicDrilledIn { return "Search songs…" }
+            switch activeMusicFilter {
+            case .playlists: return "Search playlists…"
+            case .songs: return "Search songs…"
+            case .albums: return "Search albums…"
+            case .artists: return "Search artists…"
+            }
+        }
+        if activeRootCommand == .podcasts {
+            if activePodcastShow != nil { return "Search episodes…" }
+            switch activePodcastsFilter {
+            case .shows: return "Search shows…"
+            case .episodes: return "Search episodes…"
+            }
+        }
         return activeRootCommand?.searchPlaceholder ?? "Search…"
     }
 
@@ -1230,6 +1352,13 @@ final class LauncherViewModel {
         self.newMailErrorMessage = nil
         self.mailSearchTask?.cancel()
         self.mailSearchTask = nil
+        self.activeMusicPlaylist = nil
+        self.activeMusicAlbum = nil
+        self.activeMusicArtist = nil
+        self.activePodcastShow = nil
+        self.podcastsSearchTask?.cancel()
+        self.podcastsSearchTask = nil
+        self.podcastsManager.clearShowEpisodes()
         self.isCreatingNote = false
         self.newNoteErrorMessage = nil
         self.isCreatingReminder = false
@@ -1308,9 +1437,19 @@ final class LauncherViewModel {
             loadMailData(query: "")
         } else if self.activeRootCommand == .menuBar {
             loadMenuBarData()
+        } else if self.activeRootCommand == .music {
+            activeMusicFilter = settings.musicFilter
+            musicManager.refresh(force: false)
         } else if self.activeRootCommand == .notes {
             activeNotesFolderName = nil
             loadNotesData()
+        } else if self.activeRootCommand == .podcasts {
+            activePodcastsFilter = settings.podcastsFilter
+            if activePodcastsFilter == .shows {
+                podcastsManager.refreshShows(force: false)
+            } else {
+                podcastsManager.refreshEpisodes(query: "", force: true)
+            }
         } else if self.activeRootCommand == .reminders {
             activeRemindersFilter = settings.remindersFilter
             loadRemindersData()
@@ -1370,6 +1509,13 @@ final class LauncherViewModel {
         systemSettingsPanes = []
         activeScriptSource = nil
         activeQuicklink = nil
+        activeMusicPlaylist = nil
+        activeMusicAlbum = nil
+        activeMusicArtist = nil
+        activePodcastShow = nil
+        podcastsSearchTask?.cancel()
+        podcastsSearchTask = nil
+        podcastsManager.clearShowEpisodes()
         scriptItems = []
         scriptFilters = []
         scriptFilterMode = .client
@@ -1406,9 +1552,19 @@ final class LauncherViewModel {
             loadMailData(query: "")
         } else if command == .menuBar {
             loadMenuBarData()
+        } else if command == .music {
+            activeMusicFilter = settings.musicFilter
+            musicManager.refresh(force: false)
         } else if command == .notes {
             activeNotesFolderName = nil
             loadNotesData()
+        } else if command == .podcasts {
+            activePodcastsFilter = settings.podcastsFilter
+            if activePodcastsFilter == .shows {
+                podcastsManager.refreshShows(force: false)
+            } else {
+                podcastsManager.refreshEpisodes(query: "", force: true)
+            }
         } else if command == .reminders {
             activeRemindersFilter = settings.remindersFilter
             loadRemindersData()
@@ -2663,6 +2819,39 @@ final class LauncherViewModel {
         activeMailFilter = all[nextIndex]
     }
 
+    func cycleMusicFilter(by delta: Int) {
+        guard activeRootCommand == .music && !isMusicDrilledIn else { return }
+        let all = MusicFilter.allCases
+        let currentIndex = all.firstIndex(of: activeMusicFilter) ?? 0
+        let nextIndex = (currentIndex + delta + all.count) % all.count
+        activeMusicFilter = all[nextIndex]
+    }
+
+    func cyclePodcastsFilter(by delta: Int) {
+        guard activeRootCommand == .podcasts && activePodcastShow == nil else { return }
+        let all = PodcastsFilter.allCases
+        let currentIndex = all.firstIndex(of: activePodcastsFilter) ?? 0
+        let nextIndex = (currentIndex + delta + all.count) % all.count
+        activePodcastsFilter = all[nextIndex]
+    }
+
+    func schedulePodcastsSearch(query searchText: String) {
+        podcastsSearchTask?.cancel()
+        let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let targetShowID = activePodcastShow?.id
+        podcastsSearchTask = Task { [weak self] in
+            if !trimmed.isEmpty {
+                try? await Task.sleep(nanoseconds: 100_000_000)
+            }
+            guard !Task.isCancelled, let self, self.activeRootCommand == .podcasts else { return }
+            if let showID = targetShowID, self.activePodcastShow?.id == showID {
+                self.podcastsManager.loadEpisodes(forShowID: showID, query: trimmed, force: true)
+            } else if self.activePodcastShow == nil && self.activePodcastsFilter == .episodes {
+                self.podcastsManager.refreshEpisodes(query: trimmed, force: true)
+            }
+        }
+    }
+
     func scheduleMailSearch(query searchText: String) {
         mailSearchTask?.cancel()
         let filter = activeMailFilter
@@ -3070,6 +3259,35 @@ final class LauncherViewModel {
             return
         }
 
+        if isMusicDrilledIn {
+            activeMusicPlaylist = nil
+            activeMusicAlbum = nil
+            activeMusicArtist = nil
+            if query.isEmpty {
+                selectedIndex = 0
+                rebuildResults()
+            } else {
+                query = ""
+                selectedIndex = 0
+            }
+            return
+        }
+
+        if activePodcastShow != nil {
+            activePodcastShow = nil
+            podcastsSearchTask?.cancel()
+            podcastsSearchTask = nil
+            podcastsManager.clearShowEpisodes()
+            if query.isEmpty {
+                selectedIndex = 0
+                rebuildResults()
+            } else {
+                query = ""
+                selectedIndex = 0
+            }
+            return
+        }
+
         if activeScriptSource != nil {
             cancelActiveScriptRun()
             activeScriptSource = nil
@@ -3424,6 +3642,13 @@ final class LauncherViewModel {
         newMailErrorMessage = nil
         mailSearchTask?.cancel()
         mailSearchTask = nil
+        activeMusicPlaylist = nil
+        activeMusicAlbum = nil
+        activeMusicArtist = nil
+        activePodcastShow = nil
+        podcastsSearchTask?.cancel()
+        podcastsSearchTask = nil
+        podcastsManager.clearShowEpisodes()
         isCreatingNote = false
         newNoteErrorMessage = nil
         isCreatingReminder = false
@@ -3641,6 +3866,20 @@ final class LauncherViewModel {
         }
         if activeRootCommand == .mail && !isCreatingMailDraft {
             loadMailData(query: query)
+            return
+        }
+        if activeRootCommand == .music {
+            musicManager.refresh(force: true)
+            return
+        }
+        if activeRootCommand == .podcasts {
+            if let show = activePodcastShow {
+                podcastsManager.loadEpisodes(forShowID: show.id, query: query, force: true)
+            } else if activePodcastsFilter == .shows {
+                podcastsManager.refreshShows(force: true)
+            } else {
+                podcastsManager.refreshEpisodes(query: query, force: true)
+            }
             return
         }
         if isShowingTimestampConverter {
@@ -3956,6 +4195,82 @@ final class LauncherViewModel {
         case .note(let note):
             onDismiss?()
             NotesManager.openInNotes(note: note)
+
+        case .musicPlaylist(let playlist):
+            if copyOnly {
+                activeMusicPlaylist = playlist
+                activeMusicAlbum = nil
+                activeMusicArtist = nil
+                musicManager.syncPlaylistOrderIfRunning(for: playlist)
+                if query.isEmpty {
+                    selectedIndex = 0
+                    rebuildResults()
+                } else {
+                    query = ""
+                    selectedIndex = 0
+                }
+            } else {
+                onDismiss?()
+                musicManager.playPlaylist(playlist)
+            }
+
+        case .musicAlbum(let album):
+            if copyOnly {
+                activeMusicPlaylist = nil
+                activeMusicAlbum = album
+                activeMusicArtist = nil
+                if query.isEmpty {
+                    selectedIndex = 0
+                    rebuildResults()
+                } else {
+                    query = ""
+                    selectedIndex = 0
+                }
+            } else {
+                onDismiss?()
+                musicManager.playAlbum(album)
+            }
+
+        case .musicArtist(let artist):
+            if copyOnly {
+                activeMusicPlaylist = nil
+                activeMusicAlbum = nil
+                activeMusicArtist = artist
+                if query.isEmpty {
+                    selectedIndex = 0
+                    rebuildResults()
+                } else {
+                    query = ""
+                    selectedIndex = 0
+                }
+            } else {
+                onDismiss?()
+                musicManager.playArtist(artist)
+            }
+
+        case .musicTrack(let track):
+            onDismiss?()
+            musicManager.playTrack(track, inPlaylist: activeMusicPlaylist)
+
+        case .podcastShow(let show):
+            if copyOnly {
+                activePodcastShow = show
+                podcastsManager.loadEpisodes(forShowID: show.id, query: "", force: true)
+                if query.isEmpty {
+                    selectedIndex = 0
+                    rebuildResults()
+                } else {
+                    query = ""
+                    selectedIndex = 0
+                }
+            } else {
+                onDismiss?()
+                PodcastsManager.openShow(show)
+            }
+
+        case .podcastEpisode(let episode):
+            onDismiss?()
+            PodcastsManager.openEpisode(episode)
 
         case .mailMessage(let message):
             if copyOnly {
@@ -5306,8 +5621,12 @@ final class LauncherViewModel {
             return buildMailResults(query: trimmed)
         case .menuBar:
             return buildMenuBarResults(query: trimmed)
+        case .music:
+            return buildMusicResults(query: trimmed)
         case .notes:
             return buildNotesResults(query: trimmed)
+        case .podcasts:
+            return buildPodcastsResults(query: trimmed)
         case .reminders:
             return buildRemindersResults(query: trimmed)
         case .files:
@@ -6122,6 +6441,370 @@ final class LauncherViewModel {
 
     private func buildFilesResults(query trimmed: String) -> [SearchResult] {
         mapFileMatches(Files.search(indexData: files.indexData, query: trimmed, limit: 50))
+    }
+
+    private func buildMusicResults(query trimmed: String) -> [SearchResult] {
+        emptyStateActionTitle = nil
+        emptyStateAction = nil
+
+        if musicManager.isLoading && !musicManager.hasLoaded {
+            emptyStateMessage = "Loading music library…"
+            return []
+        }
+
+        switch musicManager.accessStatus {
+        case .permissionDenied:
+            emptyStateMessage = "Media & Apple Music access is required to browse your music library."
+            emptyStateActionTitle = "Open Media & Apple Music Settings"
+            emptyStateAction = {
+                MusicManager.openMediaPrivacySettings()
+            }
+            return []
+        case .error(let message):
+            emptyStateMessage = message
+            return []
+        case .available, .empty:
+            break
+        }
+
+        if let playlist = activeMusicPlaylist {
+            return buildMusicTrackResults(
+                playlist.tracks,
+                query: trimmed,
+                useCompactSubtitle: false,
+                emptyMessage: trimmed.isEmpty ? "No songs in this playlist" : "No matching songs"
+            )
+        }
+
+        if let album = activeMusicAlbum {
+            return buildMusicTrackResults(
+                album.tracks,
+                query: trimmed,
+                useCompactSubtitle: true,
+                emptyMessage: trimmed.isEmpty ? "No songs in this album" : "No matching songs"
+            )
+        }
+
+        if let artist = activeMusicArtist {
+            return buildMusicTrackResults(
+                artist.tracks,
+                query: trimmed,
+                useCompactSubtitle: false,
+                emptyMessage: trimmed.isEmpty ? "No songs for this artist" : "No matching songs"
+            )
+        }
+
+        switch activeMusicFilter {
+        case .playlists:
+            let playlists = musicManager.playlists
+            if playlists.isEmpty {
+                emptyStateMessage = "No playlists found"
+                return []
+            }
+            if trimmed.isEmpty {
+                return playlists.enumerated().map { idx, playlist in
+                    SearchResult(
+                        id: "music-playlist-\(playlist.id)",
+                        title: playlist.name,
+                        subtitle: playlist.subtitle,
+                        category: .music,
+                        symbolName: playlist.isSmart ? "gearshape.2" : "music.note.list",
+                        appIcon: nil,
+                        kind: .musicPlaylist(playlist),
+                        score: 10_000 - idx
+                    )
+                }
+            }
+            var scored: [SearchResult] = []
+            for playlist in playlists {
+                if let s = FuzzyMatcher.score(query: trimmed, candidate: playlist.name) {
+                    scored.append(
+                        SearchResult(
+                            id: "music-playlist-\(playlist.id)",
+                            title: playlist.name,
+                            subtitle: playlist.subtitle,
+                            category: .music,
+                            symbolName: playlist.isSmart ? "gearshape.2" : "music.note.list",
+                            appIcon: nil,
+                            kind: .musicPlaylist(playlist),
+                            score: s
+                        )
+                    )
+                }
+            }
+            scored.sort { lhs, rhs in
+                if lhs.score != rhs.score { return lhs.score > rhs.score }
+                return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+            }
+            if scored.isEmpty { emptyStateMessage = "No matching playlists" }
+            return scored
+
+        case .songs:
+            return buildMusicTrackResults(
+                musicManager.tracks,
+                query: trimmed,
+                useCompactSubtitle: false,
+                emptyMessage: trimmed.isEmpty ? "No songs in library" : "No matching songs"
+            )
+
+        case .albums:
+            let albums = musicManager.albums
+            if albums.isEmpty {
+                emptyStateMessage = "No albums found"
+                return []
+            }
+            if trimmed.isEmpty {
+                return albums.prefix(200).enumerated().map { idx, album in
+                    SearchResult(
+                        id: "music-album-\(album.id)",
+                        title: album.title,
+                        subtitle: album.subtitle,
+                        category: .music,
+                        symbolName: "square.stack",
+                        appIcon: nil,
+                        kind: .musicAlbum(album),
+                        score: 10_000 - idx
+                    )
+                }
+            }
+            var scored: [SearchResult] = []
+            for album in albums {
+                let titleScore = FuzzyMatcher.score(query: trimmed, candidate: album.title)
+                let artistScore = FuzzyMatcher.score(query: trimmed, candidate: album.artist).map { $0 - 60 }
+                if let best = [titleScore, artistScore].compactMap({ $0 }).max() {
+                    scored.append(
+                        SearchResult(
+                            id: "music-album-\(album.id)",
+                            title: album.title,
+                            subtitle: album.subtitle,
+                            category: .music,
+                            symbolName: "square.stack",
+                            appIcon: nil,
+                            kind: .musicAlbum(album),
+                            score: best
+                        )
+                    )
+                }
+            }
+            scored.sort { lhs, rhs in
+                if lhs.score != rhs.score { return lhs.score > rhs.score }
+                return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+            }
+            if scored.isEmpty { emptyStateMessage = "No matching albums" }
+            return Array(scored.prefix(200))
+
+        case .artists:
+            let artists = musicManager.artists
+            if artists.isEmpty {
+                emptyStateMessage = "No artists found"
+                return []
+            }
+            if trimmed.isEmpty {
+                return artists.prefix(200).enumerated().map { idx, artist in
+                    SearchResult(
+                        id: "music-artist-\(artist.id)",
+                        title: artist.name,
+                        subtitle: artist.subtitle,
+                        category: .music,
+                        symbolName: "music.mic",
+                        appIcon: nil,
+                        kind: .musicArtist(artist),
+                        score: 10_000 - idx
+                    )
+                }
+            }
+            var scored: [SearchResult] = []
+            for artist in artists {
+                if let s = FuzzyMatcher.score(query: trimmed, candidate: artist.name) {
+                    scored.append(
+                        SearchResult(
+                            id: "music-artist-\(artist.id)",
+                            title: artist.name,
+                            subtitle: artist.subtitle,
+                            category: .music,
+                            symbolName: "music.mic",
+                            appIcon: nil,
+                            kind: .musicArtist(artist),
+                            score: s
+                        )
+                    )
+                }
+            }
+            scored.sort { lhs, rhs in
+                if lhs.score != rhs.score { return lhs.score > rhs.score }
+                return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+            }
+            if scored.isEmpty { emptyStateMessage = "No matching artists" }
+            return Array(scored.prefix(200))
+        }
+    }
+
+    private func buildMusicTrackResults(
+        _ tracks: [MusicTrack],
+        query trimmed: String,
+        useCompactSubtitle: Bool,
+        emptyMessage: String
+    ) -> [SearchResult] {
+        if tracks.isEmpty {
+            emptyStateMessage = emptyMessage
+            return []
+        }
+
+        if trimmed.isEmpty {
+            return tracks.prefix(200).enumerated().map { idx, track in
+                SearchResult(
+                    id: "music-track-\(track.id)-\(idx)",
+                    title: track.title,
+                    subtitle: useCompactSubtitle ? track.compactSubtitle : track.subtitle,
+                    category: .music,
+                    symbolName: "music.note",
+                    appIcon: nil,
+                    kind: .musicTrack(track),
+                    score: 10_000 - idx
+                )
+            }
+        }
+
+        var scored: [SearchResult] = []
+        for (idx, track) in tracks.enumerated() {
+            let titleScore = FuzzyMatcher.score(query: trimmed, candidate: track.title)
+            let artistScore = FuzzyMatcher.score(query: trimmed, candidate: track.artist).map { $0 - 60 }
+            let albumScore = FuzzyMatcher.score(query: trimmed, candidate: track.album).map { $0 - 90 }
+            if let best = [titleScore, artistScore, albumScore].compactMap({ $0 }).max() {
+                scored.append(
+                    SearchResult(
+                        id: "music-track-\(track.id)-\(idx)",
+                        title: track.title,
+                        subtitle: useCompactSubtitle ? track.compactSubtitle : track.subtitle,
+                        category: .music,
+                        symbolName: "music.note",
+                        appIcon: nil,
+                        kind: .musicTrack(track),
+                        score: best
+                    )
+                )
+            }
+        }
+        scored.sort { lhs, rhs in
+            if lhs.score != rhs.score { return lhs.score > rhs.score }
+            return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+        }
+        if scored.isEmpty { emptyStateMessage = emptyMessage }
+        return Array(scored.prefix(200))
+    }
+
+    private func buildPodcastsResults(query trimmed: String) -> [SearchResult] {
+        emptyStateActionTitle = nil
+        emptyStateAction = nil
+
+        switch podcastsManager.accessStatus {
+        case .permissionDenied:
+            emptyStateMessage = "Full Disk Access is required to browse Apple Podcasts."
+            emptyStateActionTitle = "Open Full Disk Access Settings"
+            emptyStateAction = {
+                Safari.openFullDiskAccessSettings()
+            }
+            return []
+        case .databaseNotFound:
+            emptyStateMessage = "Apple Podcasts library not found"
+            return []
+        case .error(let message):
+            emptyStateMessage = message
+            return []
+        case .available:
+            break
+        }
+
+        if let show = activePodcastShow {
+            let episodes = podcastsManager.showEpisodes
+            if episodes.isEmpty {
+                emptyStateMessage = podcastsManager.isLoading
+                    ? "Loading episodes…"
+                    : (trimmed.isEmpty ? "No episodes for \(show.title)" : "No matching episodes")
+                return []
+            }
+            return episodes.enumerated().map { idx, episode in
+                SearchResult(
+                    id: "podcast-episode-\(episode.id)",
+                    title: episode.title,
+                    subtitle: episode.showScopedSubtitle,
+                    category: .podcasts,
+                    symbolName: "waveform",
+                    appIcon: nil,
+                    kind: .podcastEpisode(episode),
+                    score: 10_000 - idx
+                )
+            }
+        }
+
+        switch activePodcastsFilter {
+        case .shows:
+            let shows = podcastsManager.shows
+            if shows.isEmpty {
+                emptyStateMessage = podcastsManager.isLoading ? "Loading shows…" : "No followed shows found"
+                return []
+            }
+            if trimmed.isEmpty {
+                return shows.enumerated().map { idx, show in
+                    SearchResult(
+                        id: "podcast-show-\(show.id)",
+                        title: show.title,
+                        subtitle: show.subtitle,
+                        category: .podcasts,
+                        symbolName: "antenna.radiowaves.left.and.right",
+                        appIcon: nil,
+                        kind: .podcastShow(show),
+                        score: 10_000 - idx
+                    )
+                }
+            }
+            var scored: [SearchResult] = []
+            for show in shows {
+                let titleScore = FuzzyMatcher.score(query: trimmed, candidate: show.title)
+                let authorScore = FuzzyMatcher.score(query: trimmed, candidate: show.author).map { $0 - 60 }
+                if let best = [titleScore, authorScore].compactMap({ $0 }).max() {
+                    scored.append(
+                        SearchResult(
+                            id: "podcast-show-\(show.id)",
+                            title: show.title,
+                            subtitle: show.subtitle,
+                            category: .podcasts,
+                            symbolName: "antenna.radiowaves.left.and.right",
+                            appIcon: nil,
+                            kind: .podcastShow(show),
+                            score: best
+                        )
+                    )
+                }
+            }
+            scored.sort { lhs, rhs in
+                if lhs.score != rhs.score { return lhs.score > rhs.score }
+                return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+            }
+            if scored.isEmpty { emptyStateMessage = "No matching shows" }
+            return scored
+
+        case .episodes:
+            let episodes = podcastsManager.episodes
+            if episodes.isEmpty {
+                emptyStateMessage = podcastsManager.isLoading
+                    ? "Loading episodes…"
+                    : (trimmed.isEmpty ? "No episodes found" : "No matching episodes")
+                return []
+            }
+            return episodes.enumerated().map { idx, episode in
+                SearchResult(
+                    id: "podcast-episode-\(episode.id)",
+                    title: episode.title,
+                    subtitle: episode.subtitle,
+                    category: .podcasts,
+                    symbolName: "waveform",
+                    appIcon: nil,
+                    kind: .podcastEpisode(episode),
+                    score: 10_000 - idx
+                )
+            }
+        }
     }
 
     private func buildMailResults(query trimmed: String) -> [SearchResult] {
