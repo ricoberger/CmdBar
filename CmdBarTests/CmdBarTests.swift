@@ -6655,4 +6655,140 @@ struct CmdBarTests {
         #expect(AIChatToolUse.makeSummary(fromArgumentsJSON: #"{"start_date":"2026-04-21T00:00:00","end_date":"2026-04-28T23:59:59"}"#) == "2026-04-21 → 2026-04-28")
         #expect(AIChatToolUse.makeSummary(fromArgumentsJSON: #"{"title":"Standup","start_date":"2026-04-21T09:00:00"}"#) == "Standup")
     }
+
+    @Test @MainActor func aiBuiltInToolFilesSearchAndRead() async throws {
+        let fm = FileManager.default
+        let baseDir = fm.temporaryDirectory.appendingPathComponent("cmdbar-builtin-files-\(UUID().uuidString)", isDirectory: true)
+        let allowedDir = baseDir.appendingPathComponent("indexed", isDirectory: true)
+        let outsideDir = baseDir.appendingPathComponent("outside", isDirectory: true)
+        let subDir = allowedDir.appendingPathComponent("notes", isDirectory: true)
+        let gitDir = allowedDir.appendingPathComponent(".git", isDirectory: true)
+        try fm.createDirectory(at: subDir, withIntermediateDirectories: true)
+        try fm.createDirectory(at: gitDir, withIntermediateDirectories: true)
+        try fm.createDirectory(at: outsideDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: baseDir) }
+
+        let noteURL = subDir.appendingPathComponent("readme.md")
+        try "# Project Notes\nHello from CmdBar!".write(to: noteURL, atomically: true, encoding: .utf8)
+
+        let largeURL = allowedDir.appendingPathComponent("large.txt")
+        try String(repeating: "a", count: 30_000).write(to: largeURL, atomically: true, encoding: .utf8)
+
+        let logURL = allowedDir.appendingPathComponent("debug.log")
+        try "secret log".write(to: logURL, atomically: true, encoding: .utf8)
+
+        let gitConfigURL = gitDir.appendingPathComponent("config")
+        try "[core]\n".write(to: gitConfigURL, atomically: true, encoding: .utf8)
+
+        let binaryURL = allowedDir.appendingPathComponent("blob.bin")
+        try Data([0x00, 0x01, 0x02, 0xFF]).write(to: binaryURL)
+
+        let outsideSecretURL = outsideDir.appendingPathComponent("secret.txt")
+        try "do not read".write(to: outsideSecretURL, atomically: true, encoding: .utf8)
+
+        let symlinkURL = allowedDir.appendingPathComponent("escape.txt")
+        try fm.createSymbolicLink(at: symlinkURL, withDestinationURL: outsideSecretURL)
+
+        let indexURL = baseDir.appendingPathComponent("files.index")
+        let files = Files(
+            searchPaths: [allowedDir.path],
+            exclusions: [".git", "*.log"],
+            scanOnInit: false,
+            indexURL: indexURL
+        )
+        files.refreshSync()
+
+        let suite = "cmdbar.tests.builtin-tools.files.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let settings = SettingsStore(defaults: defaults)
+        settings.setBuiltInAITool(.files, enabled: true)
+
+        let registry = AIBuiltInToolRegistry(
+            settings: settings,
+            calendarManager: CalendarManager(),
+            remindersManager: RemindersManager(),
+            notesManager: NotesManager(),
+            timerManager: TimerManager(enableNotifications: false),
+            clipboardStore: ClipboardStore(databasePath: ":memory:"),
+            files: files,
+            stocksService: StocksService(cacheURL: nil)
+        )
+
+        let activeNames = Set(registry.activeSpecs().map(\.name))
+        #expect(activeNames == ["search_files", "read_file"])
+
+        let searchSpec = try #require(AIBuiltInToolRegistry.specs(for: .files).first { $0.name == "search_files" })
+        let readSpec = try #require(AIBuiltInToolRegistry.specs(for: .files).first { $0.name == "read_file" })
+
+        // Search finds indexed file
+        let searchResult = await registry.execute(spec: searchSpec, argumentsJSON: #"{"query":"readme.md"}"#)
+        #expect(searchResult.isError == false)
+        #expect(searchResult.output.contains("readme.md"))
+
+        // Read indexed text file
+        let readArgs = String(data: try JSONSerialization.data(withJSONObject: ["path": noteURL.path]), encoding: .utf8)!
+        let readText = await registry.execute(spec: readSpec, argumentsJSON: readArgs)
+        #expect(readText.isError == false)
+        #expect(readText.output.contains("Hello from CmdBar!"))
+        #expect(readText.output.contains(#""truncated":false"#))
+
+        // Large text file is cleanly truncated
+        let largeArgs = String(data: try JSONSerialization.data(withJSONObject: ["path": largeURL.path]), encoding: .utf8)!
+        let readLarge = await registry.execute(spec: readSpec, argumentsJSON: largeArgs)
+        #expect(readLarge.isError == false)
+        #expect(readLarge.output.contains(#""truncated":true"#))
+
+        // Read directory lists non-excluded entries
+        let dirArgs = String(data: try JSONSerialization.data(withJSONObject: ["path": allowedDir.path]), encoding: .utf8)!
+        let readDir = await registry.execute(spec: readSpec, argumentsJSON: dirArgs)
+        #expect(readDir.isError == false)
+        #expect(readDir.output.contains(#""is_directory":true"#))
+        #expect(readDir.output.contains("notes"))
+        #expect(!readDir.output.contains("debug.log"))
+
+        // Reject outside path
+        let outsideArgs = String(data: try JSONSerialization.data(withJSONObject: ["path": outsideSecretURL.path]), encoding: .utf8)!
+        let readOutside = await registry.execute(spec: readSpec, argumentsJSON: outsideArgs)
+        #expect(readOutside.isError == true)
+        #expect(readOutside.output.contains("Access denied"))
+
+        // Reject .. path traversal
+        let traversalPath = allowedDir.path + "/../outside/secret.txt"
+        let traversalArgs = String(data: try JSONSerialization.data(withJSONObject: ["path": traversalPath]), encoding: .utf8)!
+        let readTraversal = await registry.execute(spec: readSpec, argumentsJSON: traversalArgs)
+        #expect(readTraversal.isError == true)
+        #expect(readTraversal.output.contains("Access denied"))
+
+        // Reject symlink escaping search root
+        let symlinkArgs = String(data: try JSONSerialization.data(withJSONObject: ["path": symlinkURL.path]), encoding: .utf8)!
+        let readSymlink = await registry.execute(spec: readSpec, argumentsJSON: symlinkArgs)
+        #expect(readSymlink.isError == true)
+        #expect(readSymlink.output.contains("Access denied"))
+
+        // Reject excluded file & excluded directory descendant
+        let logArgs = String(data: try JSONSerialization.data(withJSONObject: ["path": logURL.path]), encoding: .utf8)!
+        let readLog = await registry.execute(spec: readSpec, argumentsJSON: logArgs)
+        #expect(readLog.isError == true)
+        #expect(readLog.output.contains("Access denied"))
+
+        let gitArgs = String(data: try JSONSerialization.data(withJSONObject: ["path": gitConfigURL.path]), encoding: .utf8)!
+        let readGit = await registry.execute(spec: readSpec, argumentsJSON: gitArgs)
+        #expect(readGit.isError == true)
+        #expect(readGit.output.contains("Access denied"))
+
+        // Reject binary file
+        let binArgs = String(data: try JSONSerialization.data(withJSONObject: ["path": binaryURL.path]), encoding: .utf8)!
+        let readBin = await registry.execute(spec: readSpec, argumentsJSON: binArgs)
+        #expect(readBin.isError == true)
+        #expect(readBin.output.contains("binary or unsupported"))
+
+        // Nonexistent file inside allowed folder
+        let missingPath = allowedDir.appendingPathComponent("does-not-exist.txt").path
+        let missingArgs = String(data: try JSONSerialization.data(withJSONObject: ["path": missingPath]), encoding: .utf8)!
+        let readMissing = await registry.execute(spec: readSpec, argumentsJSON: missingArgs)
+        #expect(readMissing.isError == true)
+        #expect(readMissing.output.contains("not found"))
+    }
 }
