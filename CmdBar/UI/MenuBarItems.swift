@@ -1327,7 +1327,7 @@ final class WeatherMenuBarController: NSObject, NSMenuDelegate {
 
         // Seed immediately from cached/persisted location + cached forecast if available
         if activeLocation == nil,
-           MapsManager.currentLocationAccessState() == .authorized,
+           mapsManager.locationAccessState != .denied,
            let cachedSnapshot = mapsManager.cachedLocation {
             let loc = WeatherSavedLocation.currentLocation(from: cachedSnapshot)
             activeLocation = loc
@@ -1387,7 +1387,7 @@ final class WeatherMenuBarController: NSObject, NSMenuDelegate {
     }
 
     private func resolvePrimaryLocation() async -> (location: WeatherSavedLocation, isCurrent: Bool)? {
-        if MapsManager.currentLocationAccessState() == .authorized,
+        if mapsManager.locationAccessState != .denied,
            let snapshot = await mapsManager.fetchCurrentLocation() {
             return (WeatherSavedLocation.currentLocation(from: snapshot), true)
         }

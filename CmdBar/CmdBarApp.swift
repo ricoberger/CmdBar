@@ -252,6 +252,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         settings.onWeatherDisplayChanged = { [weak self] in
             self?.weatherMenuBar?.update()
         }
+        mapsManager.onLocationAccessChanged = { [weak self] in
+            guard let self else { return }
+            self.weatherMenuBar?.update()
+            if self.panel?.isVisible == true, self.viewModel.activeRootCommand == .weather {
+                self.viewModel.loadWeatherLocations(force: false)
+            }
+        }
         settings.onRemindersDisplayChanged = { [weak self] in
             self?.remindersMenuBar?.update()
         }

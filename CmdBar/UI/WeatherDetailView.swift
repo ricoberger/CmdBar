@@ -14,6 +14,8 @@ struct WeatherDetailView: View {
                     VStack(alignment: .leading, spacing: 14) {
                         headerSection(location: location, forecast: forecast, units: units)
 
+                        detailsGrid(forecast: forecast, units: units)
+
                         if !forecast.hourly.isEmpty {
                             hourlySection(hourly: forecast.hourly, units: units)
                         }
@@ -21,8 +23,6 @@ struct WeatherDetailView: View {
                         if !forecast.daily.isEmpty {
                             dailySection(daily: forecast.daily, units: units)
                         }
-
-                        detailsGrid(forecast: forecast, units: units)
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)

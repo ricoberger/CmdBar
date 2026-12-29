@@ -8892,7 +8892,7 @@ final class LauncherViewModel {
         isLoadingWeatherList = true
 
         // Seed Current Location immediately from the persisted/cached snapshot if available
-        if MapsManager.currentLocationAccessState() == .authorized,
+        if mapsManager.locationAccessState != .denied,
            let cachedSnapshot = mapsManager.cachedLocation {
             weatherCurrentLocation = WeatherSavedLocation.currentLocation(from: cachedSnapshot)
         }
@@ -8901,7 +8901,7 @@ final class LauncherViewModel {
             guard let self else { return }
             var locationsToFetch: [WeatherSavedLocation] = []
 
-            if MapsManager.currentLocationAccessState() == .authorized {
+            if self.mapsManager.locationAccessState != .denied {
                 if let snapshot = await self.mapsManager.fetchCurrentLocation(forceRefresh: force) {
                     guard !Task.isCancelled, self.activeRootCommand == .weather else { return }
                     let currentLoc = WeatherSavedLocation.currentLocation(from: snapshot)
