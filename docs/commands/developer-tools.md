@@ -51,10 +51,10 @@ generated length or word count live.
   (`Color(0xAARRGGBB)`), and 148 CSS named colors (`rebeccapurple`, `coral`,
   `cornflowerblue`, etc.). Displays a live color swatch banner with exact CSS
   name (when matched) and WCAG 2.1 contrast ratios against White and Black
-  (`AAA`, `AA`, `AA Large`, `Fail`). Click the search-bar **Pick** button or
-  press `⌘P` to sample any pixel on screen via macOS's native `NSColorSampler`
-  eyedropper. When **Auto-fill selected text** is enabled, valid color strings
-  selected in the frontmost app are pre-filled automatically.
+  (`AAA`, `AA`, `AA Large`, `Fail`). Press `⌘P` to sample any pixel on screen
+  via macOS's native `NSColorSampler` eyedropper. When **Auto-fill selected
+  text** is enabled, valid color strings selected in the frontmost app are
+  pre-filled automatically.
 
 ### Cron Parser
 
@@ -96,35 +96,69 @@ generated length or word count live.
   enabled, valid timestamps or dates selected in the frontmost app are
   pre-filled automatically.
 
+### Hash
+
+- **Hash** — Unified `CryptoKit` hash calculator that computes **MD5**,
+  **SHA-1**, **SHA-256**, **SHA-384**, and **SHA-512** digests simultaneously
+  from text or a file. Enter an optional **HMAC Key** to compute keyed HMAC
+  digests across all five algorithms, or paste an expected digest into **Compare
+  Hash** for live case-insensitive checksum verification. Press `⌘O` or drop a
+  file onto the panel to stream-hash any local file in chunks (`⌘⌫` clears the
+  selected file). When **Auto-fill selected text** is enabled, selected text
+  from the frontmost app is pre-filled automatically.
+
+### QR Code Generator
+
+- **QR Code Generator** — Generate a crisp, scannable QR code
+  (`CIQRCodeGenerator`) from any text or URL with live preview. Press `⇥` / `⇧⇥`
+  (or use the search-bar menu) to switch error correction levels (**Low 7%**,
+  **Medium 15%**, **Quartile 25%**, **High 30%**). Press `↩` to save the
+  rendered PNG via **Save PNG…**, or `⌘↩` to copy the PNG image directly to the
+  clipboard (no auto-paste). When **Auto-fill selected text** is enabled,
+  selected text from the frontmost app is pre-filled automatically.
+
+### String Inspector
+
+- **String Inspector** — Dual-pane text analyzer that displays live
+  **Characters** (and Unicode scalars when different), **Words**, **Lines** (and
+  non-empty lines), **UTF-8 / UTF-16 Bytes**, **Line Endings** (`LF`, `CRLF`,
+  `CR`, `Mixed`, or `None`), **Character Set** (`ASCII` / `Unicode` and unique
+  character count), and **Shannon Entropy** (`bits/char` and total bits). Click
+  any metric row to copy its value, or press `↩` / `⌘↩` to paste/copy the full
+  summary. When **Auto-fill selected text** is enabled, selected text from the
+  frontmost app pre-fills the input pane.
+
 ### Text Transforms
 
-Dual-pane text encoder, decoder, hasher, and JWT inspector powered by
-`Foundation` and `CryptoKit`:
+Dual-pane text encoder, decoder, and JWT inspector powered by `Foundation`:
 
-- **Base64** — Encode UTF-8 text to standard Base64 or decode standard and
-  URL-safe (`-`/`_`, unpadded) Base64 strings. Press `⇥` / `⇧⇥` or use the
-  search-bar menu to switch between **Encode** and **Decode**.
+- **Base64 Encode / Decode** — Encode UTF-8 text to standard Base64 or decode
+  standard and URL-safe (`-`/`_`, unpadded) Base64 strings. Press `⇥` / `⇧⇥` or
+  use the search-bar menu to switch between **Encode** and **Decode**.
+- **HTML Encode / Decode** — Encode HTML special characters (`&`, `<`, `>`, `"`,
+  `'`) into entities or single-pass decode named (`&amp;`, `&lt;`, `&copy;`,
+  etc.) and numeric decimal/hex (`&#39;`, `&#x1F600;`) entities. Press `⇥` /
+  `⇧⇥` or use the search-bar menu to switch between **Encode** and **Decode**.
 - **URL Encode / Decode** — Percent-encode URL components (RFC 3986 unreserved
   characters) or decode percent-encoded strings. Press `⇥` / `⇧⇥` or use the
   search-bar menu to switch between **Encode** and **Decode**.
-- **MD5 Hash** — Compute the lowercase hexadecimal MD5 digest of the input text.
-- **SHA-256 Hash** — Compute the lowercase hexadecimal SHA-256 digest of the
-  input text.
 - **JWT Decode** — Decode a JWT (with optional leading `Bearer ` prefix) into
   pretty-printed JSON (`{ "header": ..., "payload": ... }`) and show
   human-readable `exp` status when present.
 
 ## Shortcuts
 
-| Shortcut   | Action                                                                                              |
-| ---------- | --------------------------------------------------------------------------------------------------- |
-| `↩`        | Copy and auto-paste generated or transformed output                                                 |
-| `⌘↩`       | Copy output only                                                                                    |
-| `⇧↩`       | Insert newline in the input pane (text transforms & **Regex Tester**)                               |
-| `⇥` / `⇧⇥` | Switch UUID version (`v4` / `v7`), **Encode** / **Decode**, **Local** / **UTC**, or **Regex** field |
-| `⌘R`       | Regenerate a new value (generators) or refresh `now` (**Timestamp Converter** / **Cron Parser**)    |
-| `⌘P`       | Pick a color from the screen (**Color Converter**)                                                  |
-| `⎋`        | Navigate back                                                                                       |
+| Shortcut   | Action                                                                                                                            |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `↩`        | Copy and auto-paste generated or transformed output; in **QR Code Generator**, save PNG…                                          |
+| `⌘↩`       | Copy output only (in **QR Code Generator**, copy PNG image to clipboard)                                                          |
+| `⇧↩`       | Insert newline in the input pane (text transforms, **String Inspector**, and **Regex Tester**)                                    |
+| `⇥` / `⇧⇥` | Switch UUID version (`v4` / `v7`), **Encode** / **Decode**, **Local** / **UTC**, **QR Code** error correction, or **Regex** field |
+| `⌘O`       | Pick a file to hash (**Hash**)                                                                                                    |
+| `⌘⌫`       | Clear the selected file (**Hash**)                                                                                                |
+| `⌘R`       | Regenerate a new value (generators) or refresh `now` (**Timestamp Converter** / **Cron Parser**)                                  |
+| `⌘P`       | Pick a color from the screen (**Color Converter**)                                                                                |
+| `⎋`        | Navigate back                                                                                                                     |
 
 ## Settings (`Settings → Developer Tools`)
 

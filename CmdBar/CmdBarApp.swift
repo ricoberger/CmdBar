@@ -1,6 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 import SwiftUI
+import UniformTypeIdentifiers
 import UserNotifications
 
 @main
@@ -139,6 +140,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
         viewModel.onPickAIChatAttachments = { [weak self] in
             self?.presentAIChatAttachmentPicker()
+        }
+        viewModel.onPickHashFile = { [weak self] in
+            self?.presentHashFilePicker()
+        }
+        viewModel.onSaveQRCodePNG = { [weak self] pngData in
+            self?.presentQRCodeSavePanel(pngData: pngData)
         }
 
         UNUserNotificationCenter.current().delegate = self
@@ -714,6 +721,64 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
     }
 
+    private func presentHashFilePicker() {
+        guard let panel, viewModel.isShowingHashGenerator else { return }
+        let openPanel = NSOpenPanel()
+        openPanel.title = "Select File to Hash"
+        openPanel.prompt = "Hash"
+        openPanel.canChooseFiles = true
+        openPanel.canChooseDirectories = false
+        openPanel.allowsMultipleSelection = false
+        openPanel.level = .floating
+
+        panel.suppressDismissOnResignKey = true
+        NSApp.activate(ignoringOtherApps: true)
+        openPanel.begin { [weak self, weak panel] response in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                panel?.suppressDismissOnResignKey = false
+                if response == .OK, let url = openPanel.url {
+                    self.viewModel.setHashFile(url: url)
+                }
+                if let panel, panel.isVisible {
+                    panel.makeKeyAndOrderFront(nil)
+                }
+            }
+        }
+    }
+
+    private func presentQRCodeSavePanel(pngData: Data) {
+        guard let panel, viewModel.isShowingQRCodeGenerator else { return }
+        let savePanel = NSSavePanel()
+        savePanel.title = "Save QR Code"
+        savePanel.prompt = "Save"
+        savePanel.allowedContentTypes = [.png]
+        savePanel.nameFieldStringValue = "qr-code.png"
+        savePanel.canCreateDirectories = true
+        savePanel.level = .floating
+
+        panel.suppressDismissOnResignKey = true
+        NSApp.activate(ignoringOtherApps: true)
+        savePanel.begin { [weak self, weak panel] response in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                panel?.suppressDismissOnResignKey = false
+                if response == .OK, let url = savePanel.url {
+                    do {
+                        try pngData.write(to: url, options: .atomic)
+                        self.hideLauncher(restorePreviousApp: true)
+                        return
+                    } catch {
+                        self.viewModel.statusMessage = "Failed to save QR code: \(error.localizedDescription)"
+                    }
+                }
+                if let panel, panel.isVisible {
+                    panel.makeKeyAndOrderFront(nil)
+                }
+            }
+        }
+    }
+
     private func hideLauncher(restorePreviousApp: Bool = false) {
         removeKeyMonitor()
         viewModel.cancelActiveScriptRun()
@@ -961,6 +1026,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 }
             }
 
+            // When in String Inspector sub-view, let the TextEditor handle normal typing, arrows, and
+            // Shift+Return (newline), while intercepting Esc, Return, Cmd+Return, and Cmd+,.
+            if self.viewModel.isShowingStringInspector {
+                switch Int(event.keyCode) {
+                case kVK_Escape:
+                    self.viewModel.navigateBack()
+                    return nil
+                case kVK_Return, kVK_ANSI_KeypadEnter:
+                    if mods.contains(.shift) {
+                        return event
+                    }
+                    if mods.isEmpty || mods == .command {
+                        self.viewModel.copyStringInspectionSummary(copyOnly: mods.contains(.command))
+                        return nil
+                    }
+                    return event
+                case kVK_ANSI_Comma where mods == .command:
+                    self.hideLauncher()
+                    self.openSettings(section: .developerTools)
+                    return nil
+                default:
+                    return event
+                }
+            }
+
             // When in Transform sub-view, let the source TextEditor handle normal typing, arrows, and
             // Shift+Return (newline), while intercepting Esc, Return, Cmd+Return, Tab/Shift+Tab, and Cmd+,.
             if let transformSub = self.viewModel.activeTransformSubcommand {
@@ -1153,12 +1243,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                     self.viewModel.copyCronExpression(copyOnly: copyOnly)
                     return nil
                 }
+                if self.viewModel.isShowingQRCodeGenerator {
+                    if copyOnly {
+                        self.viewModel.copyQRCodeImage()
+                    } else {
+                        self.viewModel.saveQRCodePNG()
+                    }
+                    return nil
+                }
                 self.viewModel.executeSelected(copyOnly: copyOnly)
                 return nil
 
             case kVK_Delete where mods == .command:
+                if self.viewModel.isShowingHashGenerator && self.viewModel.hashFileURL != nil {
+                    self.viewModel.clearHashFile()
+                    return nil
+                }
                 if self.viewModel.selectedResult?.isDeletable == true {
                     self.viewModel.deleteSelectedClipboardEntry()
+                    return nil
+                }
+                return event
+
+            case kVK_ANSI_O where mods == .command:
+                if self.viewModel.isShowingHashGenerator {
+                    self.viewModel.pickHashFile()
                     return nil
                 }
                 return event
@@ -1177,6 +1286,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 }
                 if self.viewModel.isShowingCronParser {
                     self.viewModel.cycleCronTimeZoneMode(by: mods == .shift ? -1 : 1)
+                    return nil
+                }
+                if self.viewModel.isShowingQRCodeGenerator {
+                    self.viewModel.cycleQRCorrectionLevel(by: mods == .shift ? -1 : 1)
                     return nil
                 }
                 if self.viewModel.activeRootCommand == .calendar && !self.viewModel.isCreatingCalendarEvent {

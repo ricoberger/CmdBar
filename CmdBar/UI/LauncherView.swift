@@ -11,6 +11,7 @@ struct LauncherView: View {
     @FocusState private var focusedScriptFormFieldID: String?
     @FocusState private var isTranslatorInputFocused: Bool
     @FocusState private var isTransformInputFocused: Bool
+    @FocusState private var isStringInspectorInputFocused: Bool
     @FocusState private var isRegexTestInputFocused: Bool
     @State private var aiChatScrollPosition = ScrollPosition(edge: .bottom)
     @State private var aiChatScrollOffsetY: CGFloat = 0
@@ -43,6 +44,10 @@ struct LauncherView: View {
                 translatorView
             } else if viewModel.activeTransformSubcommand != nil {
                 transformView
+            } else if viewModel.isShowingStringInspector {
+                stringInspectorView
+            } else if viewModel.isShowingQRCodeGenerator {
+                qrCodeView
             } else if viewModel.isShowingCronParser {
                 cronParserView
             } else if viewModel.isShowingRegexTester {
@@ -63,6 +68,17 @@ struct LauncherView: View {
                     Divider()
                         .opacity(0.35)
                     resultsList
+                }
+            } else if viewModel.isShowingHashGenerator {
+                VStack(spacing: 0) {
+                    hashControlsBanner
+                    Divider()
+                        .opacity(0.35)
+                    if viewModel.results.isEmpty {
+                        emptyState
+                    } else {
+                        resultsList
+                    }
                 }
             } else if viewModel.results.isEmpty {
                 emptyState
@@ -98,15 +114,20 @@ struct LauncherView: View {
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .strokeBorder(
-                    (viewModel.isShowingAIChat && isAIChatDropTargeted)
+                    ((viewModel.isShowingAIChat || viewModel.isShowingHashGenerator) && isAIChatDropTargeted)
                         ? Color.accentColor.opacity(0.75)
                         : Color.primary.opacity(0.14),
-                    lineWidth: (viewModel.isShowingAIChat && isAIChatDropTargeted) ? 2 : 1
+                    lineWidth: ((viewModel.isShowingAIChat || viewModel.isShowingHashGenerator) && isAIChatDropTargeted) ? 2 : 1
                 )
         )
         .onDrop(of: [.fileURL, .image], isTargeted: $isAIChatDropTargeted) { providers in
-            guard viewModel.isShowingAIChat else { return false }
-            return handleAIChatDrop(providers: providers)
+            if viewModel.isShowingAIChat {
+                return handleAIChatDrop(providers: providers)
+            }
+            if viewModel.isShowingHashGenerator {
+                return handleHashFileDrop(providers: providers)
+            }
+            return false
         }
         .onAppear {
             isSearchFocused = true
@@ -356,22 +377,28 @@ struct LauncherView: View {
                 .padding(.vertical, 4)
                 .background(Color.primary.opacity(0.08), in: Capsule())
                 .fixedSize()
-            } else if viewModel.isShowingColorConverter {
-                Button {
-                    viewModel.pickScreenColor()
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "eyedropper")
-                            .font(.system(size: 11, weight: .medium))
-                        Text("Pick")
-                            .font(.system(size: 12, weight: .medium))
+            } else if viewModel.isShowingQRCodeGenerator {
+                Menu {
+                    ForEach(QRCorrectionLevel.allCases) { level in
+                        Button {
+                            viewModel.activeQRCorrectionLevel = level
+                        } label: {
+                            if viewModel.activeQRCorrectionLevel == level {
+                                Label(level.menuTitle, systemImage: "checkmark")
+                            } else {
+                                Text(level.menuTitle)
+                            }
+                        }
                     }
-                    .foregroundStyle(.primary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Color.primary.opacity(0.08), in: Capsule())
+                } label: {
+                    Text(viewModel.activeQRCorrectionLevel.badgeTitle)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.primary)
                 }
-                .buttonStyle(.plain)
+                .menuStyle(.borderlessButton)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Color.primary.opacity(0.08), in: Capsule())
                 .fixedSize()
             } else if viewModel.isShowingRegexTester {
                 Button {
@@ -2245,6 +2272,240 @@ struct LauncherView: View {
         }
     }
 
+    private var hashControlsBanner: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let fileURL = viewModel.hashFileURL {
+                HStack(spacing: 8) {
+                    Image(systemName: "doc.fill")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+
+                    Text(fileURL.lastPathComponent)
+                        .font(.system(size: 12, weight: .medium))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+
+                    if let bytes = viewModel.hashFileSizeBytes {
+                        Text(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                    }
+
+                    if viewModel.isComputingFileHash {
+                        ProgressView()
+                            .controlSize(.mini)
+                    }
+
+                    Spacer(minLength: 0)
+
+                    Button {
+                        viewModel.clearHashFile()
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Clear file")
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            }
+
+            HStack(spacing: 8) {
+                HStack(spacing: 6) {
+                    Image(systemName: "key")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                    TextField("HMAC key (optional)…", text: $viewModel.hashHMACKey)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 12, design: .monospaced))
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+                )
+
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark.shield")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                    TextField("Compare hash…", text: $viewModel.hashCompareText)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 12, design: .monospaced))
+
+                    switch viewModel.hashResult.compareStatus {
+                    case .none:
+                        EmptyView()
+                    case .matched(let algo):
+                        HStack(spacing: 3) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.system(size: 11))
+                            Text(algo.displayLabel(isHMAC: viewModel.hashResult.isHMAC))
+                                .font(.system(size: 10, weight: .semibold))
+                        }
+                        .foregroundStyle(.green)
+                        .fixedSize()
+                    case .mismatch:
+                        HStack(spacing: 3) {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 11))
+                            Text("No match")
+                                .font(.system(size: 10, weight: .semibold))
+                        }
+                        .foregroundStyle(.red)
+                        .fixedSize()
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+                )
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
+
+    private var qrCodeView: some View {
+        VStack(spacing: 14) {
+            Spacer(minLength: 0)
+
+            if let previewImage = viewModel.qrCodePreviewImage,
+               let output = viewModel.qrCodeOutput {
+                Image(nsImage: previewImage)
+                    .interpolation(.none)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: 236, height: 236)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
+                    )
+                    .shadow(color: .black.opacity(0.10), radius: 8, y: 2)
+
+                Text("\(output.pixelSize)×\(output.pixelSize) px · \(output.byteCount) \(output.byteCount == 1 ? "byte" : "bytes") · \(output.correctionLevel.badgeTitle)")
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(.secondary)
+            } else if let error = viewModel.qrCodeErrorMessage {
+                Image(systemName: "exclamationmark.triangle")
+                    .font(.system(size: 26))
+                    .foregroundStyle(.secondary)
+                Text(error)
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 32)
+            } else {
+                Image(systemName: "qrcode")
+                    .font(.system(size: 32))
+                    .foregroundStyle(.secondary.opacity(0.7))
+                Text("Type or paste text or a URL to generate a QR code")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(16)
+    }
+
+    private var stringInspectorView: some View {
+        HStack(spacing: 12) {
+            TextEditor(text: $viewModel.stringInspectorInputText)
+                .font(.system(size: 13, design: .monospaced))
+                .scrollContentBackground(.hidden)
+                .focused($isStringInspectorInputFocused)
+                .padding(10)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(.primary.opacity(0.04))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(.primary.opacity(0.10), lineWidth: 1)
+                )
+
+            ZStack(alignment: .topLeading) {
+                if let result = viewModel.stringInspectionResult {
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            ForEach(Array(result.metrics.enumerated()), id: \.element.id) { index, metric in
+                                Button {
+                                    viewModel.copyStringInspectionMetric(metric)
+                                } label: {
+                                    HStack(alignment: .center, spacing: 8) {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(metric.label)
+                                                .font(.system(size: 12, weight: .medium))
+                                                .foregroundStyle(.primary)
+                                            if let detail = metric.detail {
+                                                Text(detail)
+                                                    .font(.system(size: 11))
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                        }
+                                        Spacer(minLength: 8)
+                                        Text(metric.value)
+                                            .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(1)
+                                    }
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 9)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+
+                                if index < result.metrics.count - 1 {
+                                    Divider()
+                                        .opacity(0.30)
+                                        .padding(.horizontal, 12)
+                                }
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    VStack(spacing: 8) {
+                        Spacer()
+                        Text("Type or paste text to inspect")
+                            .font(.system(size: 13))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(.primary.opacity(0.04))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(.primary.opacity(0.08), lineWidth: 1)
+            )
+        }
+        .padding(12)
+        .onAppear {
+            DispatchQueue.main.async {
+                isStringInspectorInputFocused = true
+            }
+        }
+    }
+
     private func generatorPreviewView(preview: GeneratorPreview) -> some View {
         ScrollView {
             VStack {
@@ -3138,6 +3399,31 @@ private extension LauncherView {
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
         .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+    }
+
+    private func handleHashFileDrop(providers: [NSItemProvider]) -> Bool {
+        for provider in providers {
+            if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                    let url: URL?
+                    if let data = item as? Data {
+                        url = URL(dataRepresentation: data, relativeTo: nil)
+                    } else if let direct = item as? URL {
+                        url = direct
+                    } else if let nsurl = item as? NSURL {
+                        url = nsurl as URL
+                    } else {
+                        url = nil
+                    }
+                    guard let url else { return }
+                    DispatchQueue.main.async {
+                        viewModel.setHashFile(url: url)
+                    }
+                }
+                return true
+            }
+        }
+        return false
     }
 
     private func handleAIChatDrop(providers: [NSItemProvider]) -> Bool {

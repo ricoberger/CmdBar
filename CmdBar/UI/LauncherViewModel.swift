@@ -77,6 +77,45 @@ final class LauncherViewModel {
     private(set) var isShowingColorConverter: Bool = false
     private(set) var colorOutput: ColorConversionOutput?
     private(set) var isShowingCaseConverter: Bool = false
+    private(set) var isShowingHashGenerator: Bool = false
+    var hashHMACKey: String = "" {
+        didSet {
+            guard hashHMACKey != oldValue, isShowingHashGenerator else { return }
+            recomputeHashResult()
+        }
+    }
+    var hashCompareText: String = "" {
+        didSet {
+            guard hashCompareText != oldValue, isShowingHashGenerator else { return }
+            updateHashComparison()
+        }
+    }
+    private(set) var hashFileURL: URL?
+    private(set) var hashFileSizeBytes: Int64?
+    private(set) var isComputingFileHash: Bool = false
+    private(set) var hashErrorMessage: String?
+    private(set) var hashResult: HashComputationResult = .empty
+    private var hashFileTask: Task<Void, Never>?
+
+    private(set) var isShowingQRCodeGenerator: Bool = false
+    var activeQRCorrectionLevel: QRCorrectionLevel = .medium {
+        didSet {
+            guard activeQRCorrectionLevel != oldValue, isShowingQRCodeGenerator else { return }
+            recomputeQRCode()
+        }
+    }
+    private(set) var qrCodeOutput: QRCodeOutput?
+    private(set) var qrCodePreviewImage: NSImage?
+    private(set) var qrCodeErrorMessage: String?
+
+    private(set) var isShowingStringInspector: Bool = false
+    var stringInspectorInputText: String = "" {
+        didSet {
+            guard stringInspectorInputText != oldValue, isShowingStringInspector else { return }
+            recomputeStringInspection()
+        }
+    }
+    private(set) var stringInspectionResult: StringInspectionResult?
     var activeTransformDirection: TransformDirection = .encode {
         didSet {
             guard activeTransformDirection != oldValue, activeTransformSubcommand != nil else { return }
@@ -122,6 +161,9 @@ final class LauncherViewModel {
     private var enteredRegexTesterFromRootSearch: Bool = false
     private var enteredColorConverterFromRootSearch: Bool = false
     private var enteredCaseConverterFromRootSearch: Bool = false
+    private var enteredHashGeneratorFromRootSearch: Bool = false
+    private var enteredQRCodeGeneratorFromRootSearch: Bool = false
+    private var enteredStringInspectorFromRootSearch: Bool = false
     private var enteredSystemAudioFromRootSearch: Bool = false
     private var enteredSystemVolumeFromRootSearch: Bool = false
     private var enteredSystemSettingsFromRootSearch: Bool = false
@@ -347,6 +389,8 @@ final class LauncherViewModel {
     var onOpenTranslatorSettings: (() -> Void)?
     var onOpenDictationSettings: (() -> Void)?
     var onPickAIChatAttachments: (() -> Void)?
+    var onPickHashFile: (() -> Void)?
+    var onSaveQRCodePNG: ((Data) -> Void)?
 
     init(
         settings: SettingsStore,
@@ -429,6 +473,9 @@ final class LauncherViewModel {
             || isShowingRegexTester
             || isShowingColorConverter
             || isShowingCaseConverter
+            || isShowingHashGenerator
+            || isShowingQRCodeGenerator
+            || isShowingStringInspector
             || activeSafariSubcommand != nil
             || activeSystemAudioDirection != nil
             || isSettingSystemVolume
@@ -457,6 +504,7 @@ final class LauncherViewModel {
             || isAIChatDictating
             || activeGeneratorSubcommand?.acceptsLength == false
             || activeTransformSubcommand != nil
+            || isShowingStringInspector
             || uninstallingApp != nil
             || isCreatingCalendarEvent
             || isCreatingNote
@@ -521,6 +569,15 @@ final class LauncherViewModel {
         }
         if isShowingCaseConverter {
             return CaseConverter.title
+        }
+        if isShowingHashGenerator {
+            return HashGenerator.title
+        }
+        if isShowingQRCodeGenerator {
+            return QRCodeGenerator.title
+        }
+        if isShowingStringInspector {
+            return StringInspector.title
         }
         if let safariSub = activeSafariSubcommand {
             return safariSub.title
@@ -658,6 +715,31 @@ final class LauncherViewModel {
             return hints
         }
 
+        if isShowingQRCodeGenerator {
+            if qrCodeOutput != nil {
+                hints.append(FooterShortcutHint(key: "↩", label: "Save PNG…"))
+                hints.append(FooterShortcutHint(key: "⌘↩", label: "Copy"))
+            }
+            hints.append(FooterShortcutHint(key: "⇥", label: "Level"))
+            hints.append(FooterShortcutHint(key: "⎋", label: "Back"))
+            return hints
+        }
+
+        if isShowingStringInspector {
+            if stringInspectionResult != nil {
+                hints.append(FooterShortcutHint(
+                    key: "↩",
+                    label: settings.autoPasteOnSelect ? "Paste" : "Copy"
+                ))
+                if settings.autoPasteOnSelect {
+                    hints.append(FooterShortcutHint(key: "⌘↩", label: "Copy"))
+                }
+            }
+            hints.append(FooterShortcutHint(key: "⇧↩", label: "Newline"))
+            hints.append(FooterShortcutHint(key: "⎋", label: "Back"))
+            return hints
+        }
+
         if let sub = activeTransformSubcommand {
             if !transformResult.output.isEmpty {
                 hints.append(FooterShortcutHint(
@@ -743,7 +825,7 @@ final class LauncherViewModel {
 
         if let selected = selectedResult {
             switch selected.kind {
-            case .rootCommand, .aiSubcommand, .generatorSubcommand, .transformSubcommand, .timestampConverterSubcommand, .cronParserSubcommand, .regexTesterSubcommand, .colorConverterSubcommand, .caseConverterSubcommand, .windowSwitcher, .safariSubcommand, .scriptSource, .quicklink:
+            case .rootCommand, .aiSubcommand, .generatorSubcommand, .transformSubcommand, .timestampConverterSubcommand, .cronParserSubcommand, .regexTesterSubcommand, .colorConverterSubcommand, .caseConverterSubcommand, .hashGeneratorSubcommand, .qrCodeGeneratorSubcommand, .stringInspectorSubcommand, .windowSwitcher, .safariSubcommand, .scriptSource, .quicklink:
                 hints.append(FooterShortcutHint(key: "↩", label: "Select"))
             case .aiAskFallback:
                 hints.append(FooterShortcutHint(key: "↩", label: "Ask AI"))
@@ -833,7 +915,7 @@ final class LauncherViewModel {
                     hints.append(FooterShortcutHint(key: "↩", label: "Copy"))
                 }
                 hints.append(FooterShortcutHint(key: "⌘R", label: "Refresh"))
-            case .colorValue, .caseValue:
+            case .colorValue, .caseValue, .hashValue:
                 if settings.autoPasteOnSelect {
                     hints.append(FooterShortcutHint(key: "↩", label: "Paste"))
                     hints.append(FooterShortcutHint(key: "⌘↩", label: "Copy"))
@@ -909,6 +991,13 @@ final class LauncherViewModel {
             hints.append(FooterShortcutHint(key: "⌘P", label: "Pick Color"))
         }
 
+        if isShowingHashGenerator {
+            hints.append(FooterShortcutHint(key: "⌘O", label: "File"))
+            if hashFileURL != nil {
+                hints.append(FooterShortcutHint(key: "⌘⌫", label: "Clear File"))
+            }
+        }
+
         hints.append(FooterShortcutHint(key: "⎋", label: isInSubView ? "Back" : "Close"))
         return hints
     }
@@ -975,6 +1064,15 @@ final class LauncherViewModel {
         }
         if isShowingCaseConverter {
             return CaseConverter.searchPlaceholder
+        }
+        if isShowingHashGenerator {
+            return hashFileURL != nil ? "Hashing file (⌘⌫ to clear)…" : HashGenerator.searchPlaceholder
+        }
+        if isShowingQRCodeGenerator {
+            return QRCodeGenerator.searchPlaceholder
+        }
+        if isShowingStringInspector {
+            return StringInspector.searchPlaceholder
         }
         if let safariSub = activeSafariSubcommand {
             return safariSub.searchPlaceholder
@@ -1055,6 +1153,9 @@ final class LauncherViewModel {
         self.colorOutput = nil
         self.isShowingCaseConverter = false
         self.enteredCaseConverterFromRootSearch = false
+        self.clearHashGeneratorState()
+        self.clearQRCodeGeneratorState()
+        self.clearStringInspectorState()
         self.activeSafariSubcommand = (effectiveRoot == .safari) ? initialSafariSubcommand : nil
         self.activeSystemAudioDirection = (effectiveRoot == .system) ? initialSystemAudioDirection : nil
         self.activeScriptSource = nil
@@ -1200,6 +1301,9 @@ final class LauncherViewModel {
         colorOutput = nil
         isShowingCaseConverter = false
         enteredCaseConverterFromRootSearch = false
+        clearHashGeneratorState()
+        clearQRCodeGeneratorState()
+        clearStringInspectorState()
         activeSafariSubcommand = nil
         activeSystemAudioDirection = nil
         audioDevices = []
@@ -1488,6 +1592,9 @@ final class LauncherViewModel {
         isShowingRegexTester = false
         isShowingColorConverter = false
         colorOutput = nil
+        clearHashGeneratorState()
+        clearQRCodeGeneratorState()
+        clearStringInspectorState()
         isShowingCaseConverter = true
         statusMessage = nil
 
@@ -1506,6 +1613,344 @@ final class LauncherViewModel {
             query = prefill
             selectedIndex = 0
         }
+    }
+
+    func enterHashGenerator() {
+        enteredHashGeneratorFromRootSearch = (activeRootCommand == nil)
+        activeRootCommand = .developerTools
+        activeGeneratorSubcommand = nil
+        clearTransformState()
+        isShowingTimestampConverter = false
+        isShowingCronParser = false
+        isShowingRegexTester = false
+        isShowingColorConverter = false
+        colorOutput = nil
+        isShowingCaseConverter = false
+        clearQRCodeGeneratorState()
+        clearStringInspectorState()
+        hashFileTask?.cancel()
+        hashFileTask = nil
+        hashFileURL = nil
+        hashFileSizeBytes = nil
+        isComputingFileHash = false
+        hashErrorMessage = nil
+        hashHMACKey = ""
+        hashCompareText = ""
+        hashResult = .empty
+        isShowingHashGenerator = true
+        statusMessage = nil
+
+        var prefill = ""
+        if settings.developerToolsAutoFillSelectedText,
+           let selected = TranslatorManager.readSelectedText(from: previousApp),
+           let sanitized = HashGenerator.sanitizedAutoFill(selected)
+        {
+            prefill = sanitized
+        }
+
+        if query == prefill {
+            selectedIndex = 0
+            rebuildResults()
+        } else {
+            query = prefill
+            selectedIndex = 0
+        }
+    }
+
+    func pickHashFile() {
+        guard isShowingHashGenerator else { return }
+        onPickHashFile?()
+    }
+
+    func setHashFile(url: URL) {
+        guard isShowingHashGenerator else { return }
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory),
+              !isDirectory.boolValue else {
+            hashErrorMessage = "Select a regular file to hash"
+            return
+        }
+
+        let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
+        let size = (attrs?[.size] as? NSNumber)?.int64Value
+
+        hashFileURL = url
+        hashFileSizeBytes = size
+        hashErrorMessage = nil
+        if !query.isEmpty {
+            query = ""
+        }
+        recomputeHashResult()
+    }
+
+    func clearHashFile() {
+        guard isShowingHashGenerator else { return }
+        hashFileTask?.cancel()
+        hashFileTask = nil
+        hashFileURL = nil
+        hashFileSizeBytes = nil
+        isComputingFileHash = false
+        hashErrorMessage = nil
+        recomputeHashResult()
+    }
+
+    func recomputeHashResult() {
+        guard isShowingHashGenerator else { return }
+        hashFileTask?.cancel()
+        hashFileTask = nil
+
+        if let fileURL = hashFileURL {
+            isComputingFileHash = true
+            hashErrorMessage = nil
+            let hmacKey = hashHMACKey
+            let compareText = hashCompareText
+            hashFileTask = Task { [weak self] in
+                let computed: Result<HashComputationResult, Error> = await Task.detached(priority: .userInitiated) {
+                    Result {
+                        try HashGenerator.computeFile(at: fileURL, hmacKey: hmacKey, compareHash: compareText)
+                    }
+                }.value
+
+                guard !Task.isCancelled, let self, self.isShowingHashGenerator, self.hashFileURL == fileURL else {
+                    return
+                }
+                self.isComputingFileHash = false
+                switch computed {
+                case .success(let result):
+                    self.hashErrorMessage = nil
+                    self.hashResult = result
+                    self.applyHashResultsToList()
+                case .failure(let error):
+                    self.hashResult = .empty
+                    self.hashErrorMessage = error.localizedDescription
+                    self.applyHashResultsToList()
+                }
+            }
+            return
+        }
+
+        isComputingFileHash = false
+        hashErrorMessage = nil
+        hashResult = HashGenerator.compute(
+            text: query,
+            hmacKey: hashHMACKey,
+            compareHash: hashCompareText
+        )
+        applyHashResultsToList()
+    }
+
+    private func updateHashComparison() {
+        guard isShowingHashGenerator else { return }
+        if !hashResult.items.isEmpty {
+            hashResult = HashGenerator.applyComparison(to: hashResult, compareHash: hashCompareText)
+            applyHashResultsToList()
+        }
+    }
+
+    private func applyHashResultsToList() {
+        results = hashResult.items.enumerated().map { idx, item in
+            SearchResult(
+                id: item.id,
+                title: item.value,
+                subtitle: item.label,
+                category: .developerTools,
+                symbolName: item.isMatch ? "checkmark.circle.fill" : HashGenerator.symbolName,
+                badge: item.isMatch ? "Match" : "",
+                appIcon: nil,
+                kind: .hashValue(item),
+                score: 10_000 - idx
+            )
+        }
+        if let error = hashErrorMessage {
+            emptyStateMessage = error
+        } else if isComputingFileHash {
+            emptyStateMessage = "Computing file hashes…"
+        } else if hashResult.items.isEmpty {
+            emptyStateMessage = "Enter text or press ⌘O to hash a file"
+        } else {
+            emptyStateMessage = nil
+        }
+        emptyStateActionTitle = nil
+        if selectedIndex >= results.count {
+            selectedIndex = max(0, results.count - 1)
+        }
+    }
+
+    private func clearHashGeneratorState() {
+        hashFileTask?.cancel()
+        hashFileTask = nil
+        isShowingHashGenerator = false
+        enteredHashGeneratorFromRootSearch = false
+        hashHMACKey = ""
+        hashCompareText = ""
+        hashFileURL = nil
+        hashFileSizeBytes = nil
+        isComputingFileHash = false
+        hashErrorMessage = nil
+        hashResult = .empty
+    }
+
+    func enterQRCodeGenerator() {
+        enteredQRCodeGeneratorFromRootSearch = (activeRootCommand == nil)
+        activeRootCommand = .developerTools
+        activeGeneratorSubcommand = nil
+        clearTransformState()
+        isShowingTimestampConverter = false
+        isShowingCronParser = false
+        isShowingRegexTester = false
+        isShowingColorConverter = false
+        colorOutput = nil
+        isShowingCaseConverter = false
+        clearHashGeneratorState()
+        clearStringInspectorState()
+        activeQRCorrectionLevel = .medium
+        qrCodeOutput = nil
+        qrCodePreviewImage = nil
+        qrCodeErrorMessage = nil
+        isShowingQRCodeGenerator = true
+        statusMessage = nil
+
+        var prefill = ""
+        if settings.developerToolsAutoFillSelectedText,
+           let selected = TranslatorManager.readSelectedText(from: previousApp),
+           let sanitized = QRCodeGenerator.sanitizedAutoFill(selected)
+        {
+            prefill = sanitized
+        }
+
+        if query == prefill {
+            selectedIndex = 0
+            rebuildResults()
+        } else {
+            query = prefill
+            selectedIndex = 0
+        }
+    }
+
+    func cycleQRCorrectionLevel(by delta: Int) {
+        guard isShowingQRCodeGenerator else { return }
+        let all = QRCorrectionLevel.allCases
+        let currentIndex = all.firstIndex(of: activeQRCorrectionLevel) ?? 0
+        let nextIndex = (currentIndex + delta + all.count) % all.count
+        activeQRCorrectionLevel = all[nextIndex]
+    }
+
+    func saveQRCodePNG() {
+        guard isShowingQRCodeGenerator, let pngData = qrCodeOutput?.pngData else { return }
+        onSaveQRCodePNG?(pngData)
+    }
+
+    func copyQRCodeImage() {
+        guard isShowingQRCodeGenerator, let pngData = qrCodeOutput?.pngData else { return }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setData(pngData, forType: .png)
+        if let image = NSImage(data: pngData) {
+            pasteboard.writeObjects([image])
+        }
+        let target = previousApp
+        onDismiss?()
+        target?.activate(options: [])
+    }
+
+    func recomputeQRCode() {
+        guard isShowingQRCodeGenerator else { return }
+        let input = query
+        guard !input.isEmpty else {
+            qrCodeOutput = nil
+            qrCodePreviewImage = nil
+            qrCodeErrorMessage = nil
+            return
+        }
+
+        switch QRCodeGenerator.generate(text: input, correctionLevel: activeQRCorrectionLevel) {
+        case .success(let output):
+            qrCodeOutput = output
+            qrCodePreviewImage = NSImage(data: output.pngData)
+            qrCodeErrorMessage = nil
+        case .failure(let error):
+            qrCodeOutput = nil
+            qrCodePreviewImage = nil
+            qrCodeErrorMessage = error.message
+        }
+    }
+
+    private func clearQRCodeGeneratorState() {
+        isShowingQRCodeGenerator = false
+        enteredQRCodeGeneratorFromRootSearch = false
+        activeQRCorrectionLevel = .medium
+        qrCodeOutput = nil
+        qrCodePreviewImage = nil
+        qrCodeErrorMessage = nil
+    }
+
+    func enterStringInspector() {
+        enteredStringInspectorFromRootSearch = (activeRootCommand == nil)
+        activeRootCommand = .developerTools
+        activeGeneratorSubcommand = nil
+        clearTransformState()
+        isShowingTimestampConverter = false
+        isShowingCronParser = false
+        isShowingRegexTester = false
+        isShowingColorConverter = false
+        colorOutput = nil
+        isShowingCaseConverter = false
+        clearHashGeneratorState()
+        clearQRCodeGeneratorState()
+        isShowingStringInspector = true
+        statusMessage = nil
+
+        if settings.developerToolsAutoFillSelectedText,
+           let selected = TranslatorManager.readSelectedText(from: previousApp)
+        {
+            stringInspectorInputText = selected
+        } else {
+            stringInspectorInputText = ""
+        }
+        recomputeStringInspection()
+
+        if query.isEmpty {
+            selectedIndex = 0
+            rebuildResults()
+        } else {
+            query = ""
+            selectedIndex = 0
+        }
+    }
+
+    func copyStringInspectionSummary(copyOnly: Bool) {
+        guard let summary = stringInspectionResult?.formattedSummary, !summary.isEmpty else { return }
+        clipboardMonitor.copyToPasteboard(
+            summary,
+            trackInHistory: settings.isCommandEnabled(.clipboard)
+        )
+        let shouldPaste = !copyOnly && settings.autoPasteOnSelect
+        let target = previousApp
+        onDismiss?()
+        clipboardMonitor.pasteIntoPreviousApp(previousApp: target, autoPaste: shouldPaste)
+    }
+
+    func copyStringInspectionMetric(_ metric: StringInspectionMetric) {
+        clipboardMonitor.copyToPasteboard(
+            metric.value,
+            trackInHistory: settings.isCommandEnabled(.clipboard)
+        )
+        statusMessage = "Copied \(metric.label): \(metric.value)"
+    }
+
+    private func recomputeStringInspection() {
+        guard isShowingStringInspector else {
+            stringInspectionResult = nil
+            return
+        }
+        stringInspectionResult = StringInspector.inspect(stringInspectorInputText)
+    }
+
+    private func clearStringInspectorState() {
+        isShowingStringInspector = false
+        enteredStringInspectorFromRootSearch = false
+        stringInspectorInputText = ""
+        stringInspectionResult = nil
     }
 
     func pickScreenColor() {
@@ -2518,6 +2963,55 @@ final class LauncherViewModel {
             return
         }
 
+        if isShowingStringInspector {
+            let wasFromRoot = enteredStringInspectorFromRootSearch
+            clearStringInspectorState()
+            if wasFromRoot {
+                activeRootCommand = nil
+            }
+            if query.isEmpty {
+                selectedIndex = 0
+                rebuildResults()
+            } else {
+                query = ""
+                selectedIndex = 0
+            }
+            return
+        }
+
+        if isShowingQRCodeGenerator {
+            let wasFromRoot = enteredQRCodeGeneratorFromRootSearch
+            clearQRCodeGeneratorState()
+            if wasFromRoot {
+                activeRootCommand = nil
+            }
+            if query.isEmpty {
+                selectedIndex = 0
+                rebuildResults()
+            } else {
+                query = ""
+                selectedIndex = 0
+            }
+            return
+        }
+
+        if isShowingHashGenerator {
+            let wasFromRoot = enteredHashGeneratorFromRootSearch
+            clearHashGeneratorState()
+            emptyStateMessage = nil
+            if wasFromRoot {
+                activeRootCommand = nil
+            }
+            if query.isEmpty {
+                selectedIndex = 0
+                rebuildResults()
+            } else {
+                query = ""
+                selectedIndex = 0
+            }
+            return
+        }
+
         if isShowingCaseConverter {
             isShowingCaseConverter = false
             emptyStateMessage = nil
@@ -2739,6 +3233,9 @@ final class LauncherViewModel {
         colorOutput = nil
         isShowingCaseConverter = false
         enteredCaseConverterFromRootSearch = false
+        clearHashGeneratorState()
+        clearQRCodeGeneratorState()
+        clearStringInspectorState()
         activeSafariSubcommand = nil
         activeSystemAudioDirection = nil
         enteredSystemAudioFromRootSearch = false
@@ -3132,6 +3629,15 @@ final class LauncherViewModel {
         case .caseConverterSubcommand:
             enterCaseConverter()
 
+        case .hashGeneratorSubcommand:
+            enterHashGenerator()
+
+        case .qrCodeGeneratorSubcommand:
+            enterQRCodeGenerator()
+
+        case .stringInspectorSubcommand:
+            enterStringInspector()
+
         case .windowSwitcher:
             enterWindowSwitcher()
 
@@ -3342,6 +3848,18 @@ final class LauncherViewModel {
             onDismiss?()
             clipboardMonitor.pasteIntoPreviousApp(previousApp: target, autoPaste: shouldPaste)
 
+        case .hashValue(let item):
+            clipboardMonitor.copyToPasteboard(item.value, trackInHistory: true)
+            clipboardStore.addText(
+                item.value,
+                sourceApp: "CmdBar",
+                retentionDays: settings.clipboardRetentionDays
+            )
+            let shouldPaste = !copyOnly && settings.autoPasteOnSelect
+            let target = previousApp
+            onDismiss?()
+            clipboardMonitor.pasteIntoPreviousApp(previousApp: target, autoPaste: shouldPaste)
+
         case .updateAvailable(let update):
             onDismiss?()
             NSWorkspace.shared.open(update.releaseURL)
@@ -3503,6 +4021,36 @@ final class LauncherViewModel {
             emptyStateMessage = nil
             emptyStateActionTitle = nil
             selectedIndex = 0
+            return
+        }
+
+        if isShowingStringInspector {
+            results = []
+            emptyStateMessage = nil
+            emptyStateActionTitle = nil
+            selectedIndex = 0
+            return
+        }
+
+        if isShowingQRCodeGenerator {
+            recomputeQRCode()
+            results = []
+            emptyStateMessage = nil
+            emptyStateActionTitle = nil
+            selectedIndex = 0
+            return
+        }
+
+        if isShowingHashGenerator {
+            if hashFileURL != nil && !query.isEmpty {
+                hashFileTask?.cancel()
+                hashFileTask = nil
+                hashFileURL = nil
+                hashFileSizeBytes = nil
+                isComputingFileHash = false
+                hashErrorMessage = nil
+            }
+            recomputeHashResult()
             return
         }
 
@@ -3815,6 +4363,39 @@ final class LauncherViewModel {
                     symbolName: CaseConverter.symbolName,
                     appIcon: nil,
                     kind: .caseConverterSubcommand,
+                    score: score
+                )
+            } else if value == "hash" {
+                base = SearchResult(
+                    id: "dev-sub-hash",
+                    title: HashGenerator.title,
+                    subtitle: HashGenerator.subtitle,
+                    category: .developerTools,
+                    symbolName: HashGenerator.symbolName,
+                    appIcon: nil,
+                    kind: .hashGeneratorSubcommand,
+                    score: score
+                )
+            } else if value == "qrcode" {
+                base = SearchResult(
+                    id: "dev-sub-qrcode",
+                    title: QRCodeGenerator.title,
+                    subtitle: QRCodeGenerator.subtitle,
+                    category: .developerTools,
+                    symbolName: QRCodeGenerator.symbolName,
+                    appIcon: nil,
+                    kind: .qrCodeGeneratorSubcommand,
+                    score: score
+                )
+            } else if value == "string-inspector" {
+                base = SearchResult(
+                    id: "dev-sub-string-inspector",
+                    title: StringInspector.title,
+                    subtitle: StringInspector.subtitle,
+                    category: .developerTools,
+                    symbolName: StringInspector.symbolName,
+                    appIcon: nil,
+                    kind: .stringInspectorSubcommand,
                     score: score
                 )
             } else {
@@ -4206,6 +4787,63 @@ final class LauncherViewModel {
                         symbolName: CaseConverter.symbolName,
                         appIcon: nil,
                         kind: .caseConverterSubcommand,
+                        score: s + 480
+                    )
+                )
+            }
+
+            if let s = FuzzyMatcher.bestScore(
+                query: trimmed,
+                primary: HashGenerator.title,
+                keywords: HashGenerator.keywords
+            ) {
+                scored.append(
+                    SearchResult(
+                        id: "dev-sub-hash",
+                        title: HashGenerator.title,
+                        subtitle: HashGenerator.subtitle,
+                        category: .developerTools,
+                        symbolName: HashGenerator.symbolName,
+                        appIcon: nil,
+                        kind: .hashGeneratorSubcommand,
+                        score: s + 480
+                    )
+                )
+            }
+
+            if let s = FuzzyMatcher.bestScore(
+                query: trimmed,
+                primary: QRCodeGenerator.title,
+                keywords: QRCodeGenerator.keywords
+            ) {
+                scored.append(
+                    SearchResult(
+                        id: "dev-sub-qrcode",
+                        title: QRCodeGenerator.title,
+                        subtitle: QRCodeGenerator.subtitle,
+                        category: .developerTools,
+                        symbolName: QRCodeGenerator.symbolName,
+                        appIcon: nil,
+                        kind: .qrCodeGeneratorSubcommand,
+                        score: s + 480
+                    )
+                )
+            }
+
+            if let s = FuzzyMatcher.bestScore(
+                query: trimmed,
+                primary: StringInspector.title,
+                keywords: StringInspector.keywords
+            ) {
+                scored.append(
+                    SearchResult(
+                        id: "dev-sub-string-inspector",
+                        title: StringInspector.title,
+                        subtitle: StringInspector.subtitle,
+                        category: .developerTools,
+                        symbolName: StringInspector.symbolName,
+                        appIcon: nil,
+                        kind: .stringInspectorSubcommand,
                         score: s + 480
                     )
                 )
@@ -5525,6 +6163,42 @@ final class LauncherViewModel {
                     score: 10_000
                 )
             )
+            all.append(
+                SearchResult(
+                    id: "dev-sub-hash",
+                    title: HashGenerator.title,
+                    subtitle: HashGenerator.subtitle,
+                    category: .developerTools,
+                    symbolName: HashGenerator.symbolName,
+                    appIcon: nil,
+                    kind: .hashGeneratorSubcommand,
+                    score: 10_000
+                )
+            )
+            all.append(
+                SearchResult(
+                    id: "dev-sub-qrcode",
+                    title: QRCodeGenerator.title,
+                    subtitle: QRCodeGenerator.subtitle,
+                    category: .developerTools,
+                    symbolName: QRCodeGenerator.symbolName,
+                    appIcon: nil,
+                    kind: .qrCodeGeneratorSubcommand,
+                    score: 10_000
+                )
+            )
+            all.append(
+                SearchResult(
+                    id: "dev-sub-string-inspector",
+                    title: StringInspector.title,
+                    subtitle: StringInspector.subtitle,
+                    category: .developerTools,
+                    symbolName: StringInspector.symbolName,
+                    appIcon: nil,
+                    kind: .stringInspectorSubcommand,
+                    score: 10_000
+                )
+            )
             all.sort { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
             return all
         }
@@ -5648,6 +6322,60 @@ final class LauncherViewModel {
                     symbolName: CaseConverter.symbolName,
                     appIcon: nil,
                     kind: .caseConverterSubcommand,
+                    score: s
+                )
+            )
+        }
+        if let s = FuzzyMatcher.bestScore(
+            query: trimmed,
+            primary: HashGenerator.title,
+            keywords: HashGenerator.keywords
+        ) {
+            scored.append(
+                SearchResult(
+                    id: "dev-sub-hash",
+                    title: HashGenerator.title,
+                    subtitle: HashGenerator.subtitle,
+                    category: .developerTools,
+                    symbolName: HashGenerator.symbolName,
+                    appIcon: nil,
+                    kind: .hashGeneratorSubcommand,
+                    score: s
+                )
+            )
+        }
+        if let s = FuzzyMatcher.bestScore(
+            query: trimmed,
+            primary: QRCodeGenerator.title,
+            keywords: QRCodeGenerator.keywords
+        ) {
+            scored.append(
+                SearchResult(
+                    id: "dev-sub-qrcode",
+                    title: QRCodeGenerator.title,
+                    subtitle: QRCodeGenerator.subtitle,
+                    category: .developerTools,
+                    symbolName: QRCodeGenerator.symbolName,
+                    appIcon: nil,
+                    kind: .qrCodeGeneratorSubcommand,
+                    score: s
+                )
+            )
+        }
+        if let s = FuzzyMatcher.bestScore(
+            query: trimmed,
+            primary: StringInspector.title,
+            keywords: StringInspector.keywords
+        ) {
+            scored.append(
+                SearchResult(
+                    id: "dev-sub-string-inspector",
+                    title: StringInspector.title,
+                    subtitle: StringInspector.subtitle,
+                    category: .developerTools,
+                    symbolName: StringInspector.symbolName,
+                    appIcon: nil,
+                    kind: .stringInspectorSubcommand,
                     score: s
                 )
             )

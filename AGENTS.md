@@ -93,20 +93,30 @@ Core features:
   **Color Converter** (`ColorConverter.swift`:
   HEX/RGB/HSL/HSB/OKLCH/CMYK/SwiftUI
   - 148 CSS named colors, live swatch banner with WCAG 2.1 contrast ratios vs.
-    White/Black, native `NSColorSampler` screen eyedropper via **Pick** / `⌘P`,
-    validated `AXSelectedText` pre-fill), a **Case Converter**
-    (`CaseConverter.swift`: `camelCase`, `PascalCase`, `snake_case`,
-    `SCREAMING_SNAKE_CASE`, `kebab-case`, `Train-Case`, `dot.case`, `path/case`,
-    `Title Case`, `Title Case (APA)`, `Sentence case`, `UPPERCASE`, `lowercase`,
-    acronym- and Unicode-aware tokenizer, `AXSelectedText` pre-fill up to 500
-    chars), and dual-pane text transforms (`Transform.swift`, `Foundation` +
-    `CryptoKit`: **Base64**, **URL Encode / Decode**, **MD5 Hash**, **SHA-256
-    Hash**, **JWT Decode**; Encode/Decode via `⇥` / `⇧⇥`, tolerant standard +
-    Base64URL + unpadded decode, RFC 3986 component URL encode, JWT `Bearer `
-    stripping + sorted pretty JSON + `exp` caption, `↩` Paste / `⌘↩` Copy / `⇧↩`
-    Newline). Configurable in **Settings → Developer Tools** (optional global
-    shortcut, `AXSelectedText` auto-fill, default generator lengths, and random
-    string character sets).
+    White/Black, native `NSColorSampler` screen eyedropper via `⌘P`, validated
+    `AXSelectedText` pre-fill), a **Case Converter** (`CaseConverter.swift`:
+    `camelCase`, `PascalCase`, `snake_case`, `SCREAMING_SNAKE_CASE`,
+    `kebab-case`, `Train-Case`, `dot.case`, `path/case`, `Title Case`,
+    `Title Case (APA)`, `Sentence case`, `UPPERCASE`, `lowercase`, acronym- and
+    Unicode-aware tokenizer, `AXSelectedText` pre-fill up to 500 chars), a
+    unified **Hash** tool (`HashGenerator.swift`, `CryptoKit`: simultaneous
+    **MD5**, **SHA-1**, **SHA-256**, **SHA-384**, and **SHA-512**, optional
+    **HMAC** key, live case-insensitive **Compare Hash** matching, and streaming
+    chunked file hashing via `⌘O` or drag & drop with `⌘⌫` to clear), a **QR
+    Code Generator** (`QRCodeGenerator.swift`, `CoreImage` `CIQRCodeGenerator`:
+    live crisp preview, `L`/`M`/`Q`/`H` error correction via `⇥` / `⇧⇥` or
+    search-bar menu, `↩` Save PNG… via `NSSavePanel`, `⌘↩` Copy PNG image to
+    clipboard without auto-paste), a **String Inspector**
+    (`StringInspector.swift`: dual-pane character/scalar, word, line,
+    UTF-8/UTF-16 byte, line-ending, ASCII/Unicode, and Shannon entropy
+    analyzer), and dual-pane text transforms (`Transform.swift`, `Foundation`:
+    **Base64 Encode / Decode**, **HTML Encode / Decode**, **URL Encode /
+    Decode**, **JWT Decode**; Encode/Decode via `⇥` / `⇧⇥`, tolerant standard +
+    Base64URL + unpadded decode, single-pass HTML named/numeric entity decode,
+    RFC 3986 component URL encode, JWT `Bearer ` stripping + sorted pretty
+    JSON + `exp` caption, `↩` Paste / `⌘↩` Copy / `⇧↩` Newline). Configurable in
+    **Settings → Developer Tools** (optional global shortcut, `AXSelectedText`
+    auto-fill, default generator lengths, and random string character sets).
 - **Menu Bar**: Indexes enabled leaf menu bar items of the frontmost app
   (`previousApp`) via Accessibility (`AXUIElement`) in `MenuBar.swift`
   (excluding Apple menu, separators, disabled items, and non-leaf submenu
@@ -258,9 +268,12 @@ CmdBar/
 │   │   ├── ColorConverter.swift    # HEX/RGB/HSL/HSB/OKLCH/CMYK/SwiftUI converter, WCAG contrast & NSColorSampler
 │   │   ├── CronParser.swift        # 5-field POSIX/Vixie cron + @macro parser, description & next-run calculator
 │   │   ├── Generator.swift         # Secure Generator & GeneratorSubcommand (String, PIN, UUID, Hex, Lorem Ipsum)
+│   │   ├── HashGenerator.swift     # Unified CryptoKit MD5/SHA-1/256/384/512, HMAC, checksum compare & file hashing
+│   │   ├── QRCodeGenerator.swift   # CoreImage CIQRCodeGenerator with L/M/Q/H levels, PNG save & clipboard copy
 │   │   ├── RegexTester.swift       # Rubular-style NSRegularExpression tester, flags & capture group inspector
+│   │   ├── StringInspector.swift   # Dual-pane character/word/line/byte/line-ending & Shannon entropy inspector
 │   │   ├── TimestampConverter.swift # Multi-format Unix/ISO 8601/RFC 2822 timestamp converter
-│   │   └── Transform.swift         # Dual-pane Base64/URL encode & decode, MD5/SHA-256 hashes & JWT decoder
+│   │   └── Transform.swift         # Dual-pane Base64/HTML/URL encode & decode and JWT decoder
 │   ├── Dictation.swift             # SpeechAnalyzer/SpeechTranscriber on-device dictation & AVCaptureSession capture
 │   ├── Emoji.swift                 # Bundled Unicode emoji catalog, skin-tone rendering & search
 │   ├── Files.swift                 # mmap-backed UTF-8 file/folder index (files.index), exclusions & open/reveal
