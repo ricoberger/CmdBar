@@ -112,10 +112,10 @@ struct CmdBarTests {
             return true
         })
 
-        // Entering Developer Tools shows all 15 subcommands alphabetically
+        // Entering Developer Tools shows all 17 subcommands alphabetically
         vm.enterRootCommand(.developerTools)
         #expect(vm.results.map(\.title) == [
-            "Base64",
+            "Base64 Encode / Decode",
             "Case Converter",
             "Color Converter",
             "Cron Parser",
@@ -123,11 +123,13 @@ struct CmdBarTests {
             "Generate PIN",
             "Generate String",
             "Generate UUID",
+            "Hash",
+            "HTML Encode / Decode",
             "JWT Decode",
             "Lorem Ipsum",
-            "MD5 Hash",
+            "QR Code Generator",
             "Regex Tester",
-            "SHA-256 Hash",
+            "String Inspector",
             "Timestamp Converter",
             "URL Encode / Decode",
         ])
@@ -741,10 +743,9 @@ struct CmdBarTests {
 
     // MARK: - Transform
 
-    @Test func transformBase64URLEncodeDecodeAndHashes() {
+    @Test func transformBase64URLAndHTMLEncodeDecode() {
         #expect(Transform.run(.base64, input: "", direction: .encode) == .empty)
-        #expect(Transform.run(.md5, input: "") == .empty)
-        #expect(Transform.run(.sha256, input: "") == .empty)
+        #expect(Transform.run(.html, input: "", direction: .encode) == .empty)
 
         // Base64 encode & decode (standard, URL-safe, unpadded, multiline)
         let b64Enc = Transform.run(.base64, input: "Hello, CmdBar!", direction: .encode)
@@ -776,9 +777,20 @@ struct CmdBarTests {
         let urlInvalid = Transform.run(.url, input: "%ZZ", direction: .decode)
         #expect(urlInvalid.errorMessage == "Invalid percent-encoded URL")
 
-        // MD5 & SHA-256 known digests
-        #expect(Transform.run(.md5, input: "hello").output == "5d41402abc4b2a76b9719d911017c592")
-        #expect(Transform.run(.sha256, input: "hello").output == "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824")
+        // HTML encode & decode (named entities, numeric decimal/hex, single-pass)
+        let htmlEnc = Transform.run(.html, input: #"<div class="a">Tom & 'Jerry'</div>"#, direction: .encode)
+        #expect(htmlEnc.output == "&lt;div class=&quot;a&quot;&gt;Tom &amp; &#39;Jerry&#39;&lt;/div&gt;")
+
+        let htmlDec = Transform.run(
+            .html,
+            input: "&lt;p&gt;&quot;Hi&quot; &amp; &apos;bye&apos; &#39;&#x1F600; &copy; &unknown;&lt;/p&gt;",
+            direction: .decode
+        )
+        #expect(htmlDec.output == #"<p>"Hi" & 'bye' '😀 © &unknown;</p>"#)
+
+        // Single-pass decode does not double-decode &amp;lt;
+        let singlePass = Transform.run(.html, input: "&amp;lt;", direction: .decode)
+        #expect(singlePass.output == "&lt;")
     }
 
     @Test func transformJWTDecodeParsesHeaderPayloadAndExpiry() {
@@ -838,10 +850,10 @@ struct CmdBarTests {
         vm.query = "jwt"
         #expect(vm.results.first?.title == "JWT Decode")
 
-        // Entering Developer Tools shows all 15 subcommands alphabetically
+        // Entering Developer Tools shows all 17 subcommands alphabetically
         vm.enterRootCommand(.developerTools)
         #expect(vm.results.map(\.title) == [
-            "Base64",
+            "Base64 Encode / Decode",
             "Case Converter",
             "Color Converter",
             "Cron Parser",
@@ -849,11 +861,13 @@ struct CmdBarTests {
             "Generate PIN",
             "Generate String",
             "Generate UUID",
+            "Hash",
+            "HTML Encode / Decode",
             "JWT Decode",
             "Lorem Ipsum",
-            "MD5 Hash",
+            "QR Code Generator",
             "Regex Tester",
-            "SHA-256 Hash",
+            "String Inspector",
             "Timestamp Converter",
             "URL Encode / Decode",
         ])
@@ -872,14 +886,12 @@ struct CmdBarTests {
         #expect(vm.activeTransformDirection == .decode)
         #expect(vm.transformResult.output == "abc")
 
-        // SHA-256 does not show Mode hint
+        // JWT Decode does not show Mode hint
         vm.navigateBack()
         #expect(vm.activeTransformSubcommand == nil)
         #expect(vm.activeRootCommand == .developerTools)
-        vm.enterTransformSubcommand(.sha256)
+        vm.enterTransformSubcommand(.jwtDecode)
         #expect(!vm.footerHints.contains(FooterShortcutHint(key: "⇥", label: "Mode")))
-        vm.transformInputText = "hello"
-        #expect(vm.transformResult.output == "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824")
 
         // Settings export/import round-trip
         let data = try settings.exportSettingsData()
@@ -890,6 +902,188 @@ struct CmdBarTests {
         #expect(destSettings.developerToolsAutoFillSelectedText == true)
         try destSettings.importSettingsData(data)
         #expect(destSettings.developerToolsAutoFillSelectedText == false)
+    }
+
+    // MARK: - Unified Hash Generator
+
+    @Test func hashGeneratorComputesDigestsHMACCompareAndFile() throws {
+        #expect(HashGenerator.compute(text: "") == .empty)
+
+        // Known digests for "hello"
+        let result = HashGenerator.compute(text: "hello")
+        #expect(result.isHMAC == false)
+        #expect(result.compareStatus == .none)
+        #expect(result.items.count == 5)
+        let byAlgo = Dictionary(uniqueKeysWithValues: result.items.map { ($0.algorithm, $0.value) })
+        #expect(byAlgo[.md5] == "5d41402abc4b2a76b9719d911017c592")
+        #expect(byAlgo[.sha1] == "aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d")
+        #expect(byAlgo[.sha256] == "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824")
+        #expect(byAlgo[.sha384] == "59e1748777448c69de6b800d7a33bbfb9ff1b463e44354c3553bcdb9c666fa90125a3c79f90397bdf5f6a13de828684f")
+        #expect(byAlgo[.sha512] == "9b71d224bd62f3785d96d46ad3ea3d73319bfbc2890caadae2dff72519673ca72323c3d99ba5c11d7c7acc6e14b8c5da0c4663475c2e5c3adef46f73bcdec043")
+
+        // Checksum compare (case-insensitive & whitespace-tolerant)
+        let matched = HashGenerator.compute(
+            text: "hello",
+            compareHash: "  2CF24DBA5FB0A30E26E83B2AC5B9E29E1B161E5C1FA7425E73043362938B9824 \n"
+        )
+        #expect(matched.compareStatus == .matched(.sha256))
+        #expect(matched.items.first(where: { $0.algorithm == .sha256 })?.isMatch == true)
+        #expect(matched.items.first(where: { $0.algorithm == .md5 })?.isMatch == false)
+
+        let mismatched = HashGenerator.compute(text: "hello", compareHash: "deadbeef")
+        #expect(mismatched.compareStatus == .mismatch)
+
+        // HMAC-SHA256 known vector (key="secret", message="hello")
+        let hmacResult = HashGenerator.compute(text: "hello", hmacKey: "secret")
+        #expect(hmacResult.isHMAC == true)
+        #expect(hmacResult.items.first(where: { $0.algorithm == .sha256 })?.label == "HMAC-SHA-256")
+        #expect(
+            hmacResult.items.first(where: { $0.algorithm == .sha256 })?.value
+                == "88aab3ede8d3adf94d26ab90d3bafd4a2083070c3bcce9c014ee04a443847c0b"
+        )
+
+        // Streaming file hash matches in-memory hash
+        let tmpURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cmdbar-hash-test-\(UUID().uuidString).txt")
+        defer { try? FileManager.default.removeItem(at: tmpURL) }
+        try Data("hello".utf8).write(to: tmpURL)
+        let fileResult = try HashGenerator.computeFile(at: tmpURL)
+        #expect(fileResult == result)
+    }
+
+    @Test @MainActor func hashGeneratorViewModelSearchAndCompare() {
+        let suiteName = "cmdbar.test.hash.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        settings.developerToolsAutoFillSelectedText = false
+        let apps = Apps(searchPaths: [])
+        let clipboardStore = ClipboardStore(databasePath: ":memory:", retentionDays: 30)
+        let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
+        let vm = LauncherViewModel(
+            settings: settings,
+            apps: apps,
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor
+        )
+
+        vm.query = "sha256"
+        #expect(vm.results.first?.title == HashGenerator.title)
+        vm.query = "md5"
+        #expect(vm.results.first?.title == HashGenerator.title)
+
+        vm.enterHashGenerator()
+        #expect(vm.isShowingHashGenerator == true)
+        vm.query = "hello"
+        #expect(vm.results.count == 5)
+        vm.hashCompareText = "5d41402abc4b2a76b9719d911017c592"
+        #expect(vm.hashResult.compareStatus == .matched(.md5))
+        #expect(vm.results.first?.badge == "Match")
+
+        vm.navigateBack()
+        #expect(vm.isShowingHashGenerator == false)
+    }
+
+    // MARK: - QR Code Generator
+
+    @Test func qrCodeGeneratorProducesValidPNGAndHandlesErrors() throws {
+        // Empty input returns error
+        switch QRCodeGenerator.generate(text: "") {
+        case .success:
+            Issue.record("Expected empty input to fail")
+        case .failure(let error):
+            #expect(error == .emptyInput)
+        }
+
+        // Valid URL produces a PNG with magic header bytes
+        let output = try QRCodeGenerator.generate(text: "https://github.com/ricoberger/CmdBar", correctionLevel: .high).get()
+        #expect(output.correctionLevel == .high)
+        #expect(output.byteCount == 36)
+        #expect(output.pixelSize >= 256)
+        let pngMagic: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+        #expect(Array(output.pngData.prefix(8)) == pngMagic)
+
+        // Excessively large payload fails cleanly
+        let huge = String(repeating: "A", count: 5_000)
+        switch QRCodeGenerator.generate(text: huge, correctionLevel: .high) {
+        case .success:
+            Issue.record("Expected oversized payload to fail")
+        case .failure(let error):
+            #expect(error == .payloadTooLarge(.high))
+        }
+    }
+
+    @Test @MainActor func qrCodeGeneratorViewModelNavigationAndHints() {
+        let suiteName = "cmdbar.test.qr.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        settings.developerToolsAutoFillSelectedText = false
+        let apps = Apps(searchPaths: [])
+        let clipboardStore = ClipboardStore(databasePath: ":memory:", retentionDays: 30)
+        let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
+        let vm = LauncherViewModel(
+            settings: settings,
+            apps: apps,
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor
+        )
+
+        vm.query = "qr"
+        #expect(vm.results.first?.title == QRCodeGenerator.title)
+
+        vm.enterQRCodeGenerator()
+        #expect(vm.isShowingQRCodeGenerator == true)
+        #expect(vm.activeQRCorrectionLevel == .medium)
+        vm.query = "https://example.com"
+        #expect(vm.qrCodeOutput != nil)
+        #expect(vm.footerHints.contains(FooterShortcutHint(key: "↩", label: "Save PNG…")))
+        #expect(vm.footerHints.contains(FooterShortcutHint(key: "⌘↩", label: "Copy")))
+
+        vm.cycleQRCorrectionLevel(by: 1)
+        #expect(vm.activeQRCorrectionLevel == .quartile)
+
+        vm.navigateBack()
+        #expect(vm.isShowingQRCodeGenerator == false)
+    }
+
+    // MARK: - String Inspector
+
+    @Test func stringInspectorComputesMetricsAndEntropy() {
+        #expect(StringInspector.inspect("") == nil)
+
+        // Single-character string has 0 entropy
+        let uniform = StringInspector.inspect("aaaa")!
+        #expect(uniform.characters == 4)
+        #expect(uniform.words == 1)
+        #expect(uniform.lines == 1)
+        #expect(uniform.utf8Bytes == 4)
+        #expect(uniform.isASCII == true)
+        #expect(uniform.lineEndings == "None")
+        #expect(uniform.entropyBitsPerChar == 0.0)
+
+        // Two equally frequent characters → 1.0 bit/char
+        let binary = StringInspector.inspect("abab")!
+        #expect(abs(binary.entropyBitsPerChar - 1.0) < 0.0001)
+        #expect(abs(binary.totalEntropyBits - 4.0) < 0.0001)
+
+        // Multiline with CRLF (each \r\n is 1 grapheme cluster / 2 scalars), blank line, and emoji
+        let multi = StringInspector.inspect("Hello 👋\r\n\r\nWorld\r\n")!
+        #expect(multi.characters == 15)
+        #expect(multi.unicodeScalars == 18)
+        #expect(multi.words == 2)
+        #expect(multi.lines == 3)
+        #expect(multi.nonEmptyLines == 2)
+        #expect(multi.lineEndings == "CRLF")
+        #expect(multi.isASCII == false)
+        #expect(multi.utf8Bytes > multi.characters)
+
+        // Mixed line endings
+        let mixed = StringInspector.inspect("a\nb\r\nc")!
+        #expect(mixed.lineEndings == "Mixed")
+        #expect(mixed.lines == 3)
     }
 
     // MARK: - Timestamp Converter
@@ -5862,7 +6056,7 @@ struct CmdBarTests {
 
         let recentTitles = vm.results.filter { $0.recentCommandID != nil }.map(\.title)
         #expect(recentTitles.count == 3)
-        #expect(recentTitles == ["Generate UUID", "Window: Switch", "Base64"])
+        #expect(recentTitles == ["Generate UUID", "Window: Switch", "Base64 Encode / Decode"])
 
         // Disabling Developer Tools skips Generate UUID and Base64 and backfills with Safari: Tabs and Timer
         settings.setCommandEnabled(.developerTools, false)
@@ -5941,7 +6135,7 @@ struct CmdBarTests {
 
         // Generate UUID is skipped in Recent and backfilled with Base64
         let recentTitles = vm.results.filter { $0.recentCommandID != nil }.map(\.title)
-        #expect(recentTitles == ["Timer", "Safari: Tabs", "Base64"])
+        #expect(recentTitles == ["Timer", "Safari: Tabs", "Base64 Encode / Decode"])
 
         // Footer does NOT show ⌘S on favorite rows
         vm.selectedIndex = 0

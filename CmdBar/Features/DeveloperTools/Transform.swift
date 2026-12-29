@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 nonisolated enum TransformDirection: String, CaseIterable, Identifiable, Sendable {
@@ -18,18 +17,16 @@ nonisolated enum TransformDirection: String, CaseIterable, Identifiable, Sendabl
 nonisolated enum TransformSubcommand: String, CaseIterable, Identifiable, Sendable {
     case base64
     case url
-    case md5
-    case sha256
+    case html
     case jwtDecode
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .base64: return "Base64"
+        case .base64: return "Base64 Encode / Decode"
         case .url: return "URL Encode / Decode"
-        case .md5: return "MD5 Hash"
-        case .sha256: return "SHA-256 Hash"
+        case .html: return "HTML Encode / Decode"
         case .jwtDecode: return "JWT Decode"
         }
     }
@@ -38,8 +35,7 @@ nonisolated enum TransformSubcommand: String, CaseIterable, Identifiable, Sendab
         switch self {
         case .base64: return "Encode or decode Base64 text"
         case .url: return "Encode or decode URL components"
-        case .md5: return "Compute MD5 hex digest"
-        case .sha256: return "Compute SHA-256 hex digest"
+        case .html: return "Encode or decode HTML entities"
         case .jwtDecode: return "Decode JWT header and payload"
         }
     }
@@ -48,8 +44,7 @@ nonisolated enum TransformSubcommand: String, CaseIterable, Identifiable, Sendab
         switch self {
         case .base64: return "arrow.left.arrow.right"
         case .url: return "link"
-        case .md5: return "number"
-        case .sha256: return "lock.shield"
+        case .html: return "chevron.left.forwardslash.chevron.right"
         case .jwtDecode: return "key"
         }
     }
@@ -58,22 +53,20 @@ nonisolated enum TransformSubcommand: String, CaseIterable, Identifiable, Sendab
         switch self {
         case .base64: return ["base64", "b64", "encode", "decode", "transform"]
         case .url: return ["url", "uri", "percent", "urlencode", "urldecode", "encode", "decode", "transform"]
-        case .md5: return ["md5", "hash", "digest", "checksum", "transform"]
-        case .sha256: return ["sha256", "sha-256", "sha", "hash", "digest", "checksum", "transform"]
+        case .html: return ["html", "entity", "entities", "escape", "unescape", "encode", "decode", "xml", "transform"]
         case .jwtDecode: return ["jwt", "token", "bearer", "jws", "decode", "claims", "transform"]
         }
     }
 
     var supportsDirection: Bool {
-        self == .base64 || self == .url
+        self == .base64 || self == .url || self == .html
     }
 
     var searchPlaceholder: String {
         switch self {
         case .base64: return "Base64"
         case .url: return "URL"
-        case .md5: return "MD5"
-        case .sha256: return "SHA-256"
+        case .html: return "HTML"
         case .jwtDecode: return "JWT Decode"
         }
     }
@@ -125,25 +118,127 @@ nonisolated enum Transform {
                 return TransformResult(output: decoded, errorMessage: nil, metadataLine: nil)
             }
 
-        case .md5:
-            let digest = Insecure.MD5.hash(data: Data(input.utf8))
-            return TransformResult(
-                output: digest.map { String(format: "%02x", $0) }.joined(),
-                errorMessage: nil,
-                metadataLine: nil
-            )
-
-        case .sha256:
-            let digest = SHA256.hash(data: Data(input.utf8))
-            return TransformResult(
-                output: digest.map { String(format: "%02x", $0) }.joined(),
-                errorMessage: nil,
-                metadataLine: nil
-            )
+        case .html:
+            switch direction {
+            case .encode:
+                return TransformResult(output: encodeHTML(input), errorMessage: nil, metadataLine: nil)
+            case .decode:
+                return TransformResult(output: decodeHTML(input), errorMessage: nil, metadataLine: nil)
+            }
 
         case .jwtDecode:
             return decodeJWT(input, now: now)
         }
+    }
+
+    private static let htmlNamedEntities: [String: String] = [
+        "amp": "&",
+        "lt": "<",
+        "gt": ">",
+        "quot": "\"",
+        "apos": "'",
+        "nbsp": "\u{00A0}",
+        "copy": "©",
+        "reg": "®",
+        "trade": "™",
+        "mdash": "—",
+        "ndash": "–",
+        "hellip": "…",
+        "lsquo": "‘",
+        "rsquo": "’",
+        "ldquo": "“",
+        "rdquo": "”",
+        "laquo": "«",
+        "raquo": "»",
+        "bull": "•",
+        "middot": "·",
+        "times": "×",
+        "divide": "÷",
+        "plusmn": "±",
+        "deg": "°",
+        "euro": "€",
+        "pound": "£",
+        "yen": "¥",
+        "cent": "¢",
+        "sect": "§",
+        "para": "¶",
+        "larr": "←",
+        "rarr": "→",
+        "uarr": "↑",
+        "darr": "↓",
+        "harr": "↔",
+        "frac12": "½",
+        "frac14": "¼",
+        "frac34": "¾",
+        "neq": "≠",
+        "le": "≤",
+        "ge": "≥",
+        "infin": "∞",
+        "micro": "µ",
+        "alpha": "α",
+        "beta": "β",
+        "gamma": "γ",
+        "delta": "δ",
+        "pi": "π",
+        "sigma": "σ",
+        "omega": "ω",
+    ]
+
+    private static func encodeHTML(_ input: String) -> String {
+        var result = ""
+        result.reserveCapacity(input.count)
+        for ch in input {
+            switch ch {
+            case "&": result.append("&amp;")
+            case "<": result.append("&lt;")
+            case ">": result.append("&gt;")
+            case "\"": result.append("&quot;")
+            case "'": result.append("&#39;")
+            default: result.append(ch)
+            }
+        }
+        return result
+    }
+
+    private static func decodeHTML(_ input: String) -> String {
+        guard input.contains("&") else { return input }
+        var result = ""
+        result.reserveCapacity(input.count)
+
+        var index = input.startIndex
+        while index < input.endIndex {
+            if input[index] == "&",
+               let semicolon = input[index...].firstIndex(of: ";") {
+                let entityStart = input.index(after: index)
+                let entity = String(input[entityStart..<semicolon])
+                if let decoded = decodeHTMLEntity(entity) {
+                    result.append(decoded)
+                    index = input.index(after: semicolon)
+                    continue
+                }
+            }
+            result.append(input[index])
+            index = input.index(after: index)
+        }
+        return result
+    }
+
+    private static func decodeHTMLEntity(_ entity: String) -> String? {
+        guard !entity.isEmpty, entity.count <= 16 else { return nil }
+        if entity.hasPrefix("#") {
+            let body = entity.dropFirst()
+            let codePoint: UInt32?
+            if body.hasPrefix("x") || body.hasPrefix("X") {
+                codePoint = UInt32(body.dropFirst(), radix: 16)
+            } else {
+                codePoint = UInt32(body, radix: 10)
+            }
+            guard let value = codePoint, value > 0, let scalar = UnicodeScalar(value) else {
+                return nil
+            }
+            return String(scalar)
+        }
+        return htmlNamedEntities[entity]
     }
 
     private static func decodeBase64Data(_ input: String) -> Data? {

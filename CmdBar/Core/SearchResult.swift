@@ -133,7 +133,8 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .developerTools: return [
             "developer", "dev", "dev tools", "tools",
             "generator", "generate", "random", "string", "password", "pw", "uuid", "hex", "pin", "lorem", "ipsum",
-            "transform", "encode", "decode", "base64", "b64", "url", "hash", "md5", "sha256", "jwt"
+            "transform", "encode", "decode", "base64", "b64", "url", "html", "hash", "hmac", "md5", "sha1", "sha256", "sha512", "jwt",
+            "qr", "qrcode", "inspector", "entropy"
         ]
         case .files: return ["files", "file", "folder", "folders", "find", "fzf", "fd", "finder", "documents", "downloads"]
         case .menuBar: return ["menu", "menubar", "actions", "commands", "app"]
@@ -193,6 +194,12 @@ enum RecentCommandID {
             return "developer-tools:color"
         case .caseConverterSubcommand:
             return "developer-tools:case"
+        case .hashGeneratorSubcommand:
+            return "developer-tools:hash"
+        case .qrCodeGeneratorSubcommand:
+            return "developer-tools:qrcode"
+        case .stringInspectorSubcommand:
+            return "developer-tools:string-inspector"
         case .safariSubcommand(let sub):
             return "safari:\(sub.rawValue)"
         case .windowSwitcher:
@@ -216,7 +223,7 @@ enum RecentCommandID {
              .safariBookmark, .safariReadingListItem, .calculator,
              .unitConversion, .calendarEvent, .menuBarItem, .note, .reminder,
              .file, .openWindow, .clipboard, .generatorValue, .timestampValue,
-             .colorValue, .caseValue, .startTimer, .activeTimer, .emoji, .scriptItem,
+             .colorValue, .caseValue, .hashValue, .startTimer, .activeTimer, .emoji, .scriptItem,
              .stockWatchlist, .stockSearchMatch, .audioDevice, .setVolume:
             return nil
         }
@@ -278,6 +285,9 @@ enum SearchResultKind {
     case regexTesterSubcommand
     case colorConverterSubcommand
     case caseConverterSubcommand
+    case hashGeneratorSubcommand
+    case qrCodeGeneratorSubcommand
+    case stringInspectorSubcommand
     case windowSwitcher
     case safariSubcommand(SafariSubcommand)
     case safariTab(SafariTab)
@@ -298,6 +308,7 @@ enum SearchResultKind {
     case timestampValue(TimestampFormatItem)
     case colorValue(ColorFormatItem)
     case caseValue(CaseFormatItem)
+    case hashValue(HashDigestItem)
     case startTimer(TimerDraft)
     case activeTimer(TimerItem)
     case emoji(EmojiItem, String)
