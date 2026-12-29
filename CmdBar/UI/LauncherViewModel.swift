@@ -221,6 +221,7 @@ final class LauncherViewModel {
     let translatorManager: TranslatorManager
     let dictationManager: DictationManager
     let stocksService: StocksService
+    let weatherService: WeatherService
     let aiManager: AIManager
     let aiSpeechService: AISpeechService
     private var nextAIReplyFromDictation: Bool = false
@@ -253,6 +254,21 @@ final class LauncherViewModel {
     private var stockSearchTask: Task<Void, Never>?
     private var stockDetailTask: Task<Void, Never>?
     private var lastStockSearchQuery: String = ""
+
+    private(set) var weatherCurrentLocation: WeatherSavedLocation?
+    private(set) var isLoadingWeatherList: Bool = false
+    private(set) var weatherDetailLocation: WeatherSavedLocation?
+    private(set) var weatherDetailIsCurrentLocation: Bool = false
+    private(set) var weatherDetailForecast: WeatherForecast?
+    private(set) var isLoadingWeatherDetail: Bool = false
+    private(set) var weatherDetailError: String?
+    private(set) var weatherSearchMatches: [WeatherSavedLocation] = []
+    private(set) var isSearchingWeather: Bool = false
+    private(set) var weatherSearchError: String?
+    private var weatherListTask: Task<Void, Never>?
+    private var weatherSearchTask: Task<Void, Never>?
+    private var weatherDetailTask: Task<Void, Never>?
+    private var lastWeatherSearchQuery: String = ""
 
     var dictationActiveLanguage: DictationLanguage = DictationLanguage(identifier: "en-US")
     private(set) var isAIChatDictating: Bool = false
@@ -541,6 +557,7 @@ final class LauncherViewModel {
         translatorManager: TranslatorManager = TranslatorManager(),
         dictationManager: DictationManager = DictationManager(),
         stocksService: StocksService = StocksService(),
+        weatherService: WeatherService = WeatherService(),
         aiManager: AIManager? = nil,
         aiSpeechService: AISpeechService = AISpeechService()
     ) {
@@ -565,6 +582,7 @@ final class LauncherViewModel {
         self.translatorManager = translatorManager
         self.dictationManager = dictationManager
         self.stocksService = stocksService
+        self.weatherService = weatherService
         self.aiManager = aiManager ?? AIManager(
             settings: settings,
             builtInTools: AIBuiltInToolRegistry(
@@ -578,7 +596,8 @@ final class LauncherViewModel {
                 clipboardStore: clipboardStore,
                 files: files,
                 scripts: scripts,
-                stocksService: stocksService
+                stocksService: stocksService,
+                weatherService: weatherService
             )
         )
         self.aiSpeechService = aiSpeechService
@@ -669,10 +688,15 @@ final class LauncherViewModel {
             || isCreatingReminder
             || isShowingScriptForm
             || isShowingStockDetail
+            || isShowingWeatherDetail
     }
 
     var isShowingStockDetail: Bool {
         stockDetailSymbol != nil
+    }
+
+    var isShowingWeatherDetail: Bool {
+        weatherDetailLocation != nil
     }
 
     var isAppleStocksInstalled: Bool {
@@ -693,6 +717,7 @@ final class LauncherViewModel {
             || isCreatingReminder
             || isShowingScriptForm
             || isShowingStockDetail
+            || isShowingWeatherDetail
             || isShowingMapsDirections
     }
 
@@ -734,6 +759,9 @@ final class LauncherViewModel {
         }
         if let symbol = stockDetailSymbol {
             return "Stocks: \(symbol)"
+        }
+        if let location = weatherDetailLocation {
+            return "Weather: \(location.name)"
         }
         if let sub = activeGeneratorSubcommand {
             return sub.title
@@ -883,6 +911,17 @@ final class LauncherViewModel {
             }
             hints.append(FooterShortcutHint(key: "⌘S", label: isStockDetailInWatchlist ? "Unwatch" : "Watch"))
             hints.append(FooterShortcutHint(key: "⇥", label: "Range"))
+            hints.append(FooterShortcutHint(key: "⌘R", label: "Refresh"))
+            hints.append(FooterShortcutHint(key: "⎋", label: "Back"))
+            return hints
+        }
+
+        if isShowingWeatherDetail {
+            hints.append(FooterShortcutHint(key: "↩", label: "Open in Weather"))
+            hints.append(FooterShortcutHint(key: "⌘↩", label: "Copy Summary"))
+            if !weatherDetailIsCurrentLocation {
+                hints.append(FooterShortcutHint(key: "⌘S", label: isWeatherDetailSaved ? "Remove" : "Save"))
+            }
             hints.append(FooterShortcutHint(key: "⌘R", label: "Refresh"))
             hints.append(FooterShortcutHint(key: "⎋", label: "Back"))
             return hints
@@ -1183,6 +1222,19 @@ final class LauncherViewModel {
             case .stockSearchMatch:
                 hints.append(FooterShortcutHint(key: "↩", label: "Details"))
                 hints.append(FooterShortcutHint(key: "⌘S", label: "Watch"))
+            case .weatherLocation(let location, let isCurrent, let forecast):
+                hints.append(FooterShortcutHint(key: "↩", label: "Forecast"))
+                if forecast != nil {
+                    hints.append(FooterShortcutHint(key: "⌘↩", label: "Copy Summary"))
+                }
+                if !isCurrent {
+                    let saved = isWeatherLocationSaved(location)
+                    hints.append(FooterShortcutHint(key: "⌘S", label: saved ? "Remove" : "Save"))
+                }
+            case .weatherSearchMatch(let location):
+                hints.append(FooterShortcutHint(key: "↩", label: "Forecast"))
+                let saved = isWeatherLocationSaved(location)
+                hints.append(FooterShortcutHint(key: "⌘S", label: saved ? "Remove" : "Save"))
             }
 
             if selected.recentCommandID != nil {
@@ -1201,6 +1253,10 @@ final class LauncherViewModel {
         }
 
         if activeRootCommand == .stocks && !isShowingStockDetail {
+            hints.append(FooterShortcutHint(key: "⌘R", label: "Refresh"))
+        }
+
+        if activeRootCommand == .weather && !isShowingWeatherDetail {
             hints.append(FooterShortcutHint(key: "⌘R", label: "Refresh"))
         }
 
@@ -1407,6 +1463,7 @@ final class LauncherViewModel {
         clearUninstallState()
         clearTransformState()
         clearStocksState()
+        clearWeatherState()
         aiManager.resetQuickActionState()
         let effectiveRoot: RootCommand? = {
             guard let initialRootCommand,
@@ -1573,6 +1630,8 @@ final class LauncherViewModel {
             scripts.refresh()
         } else if self.activeRootCommand == .stocks {
             loadStocksWatchlist(force: false)
+        } else if self.activeRootCommand == .weather {
+            loadWeatherLocations(force: false)
         } else if self.activeRootCommand == .translator {
             enterTranslator()
         } else if self.activeRootCommand == .dictation {
@@ -1594,6 +1653,7 @@ final class LauncherViewModel {
         clearUninstallState()
         clearTransformState()
         clearStocksState()
+        clearWeatherState()
         activeRootCommand = command
         windowSwitcherOnly = false
         activeGeneratorSubcommand = nil
@@ -1690,6 +1750,8 @@ final class LauncherViewModel {
             scripts.refresh()
         } else if command == .stocks {
             loadStocksWatchlist(force: false)
+        } else if command == .weather {
+            loadWeatherLocations(force: false)
         } else if command == .translator {
             enterTranslator()
         } else if command == .dictation {
@@ -3277,6 +3339,17 @@ final class LauncherViewModel {
             return
         }
 
+        if isShowingWeatherDetail {
+            weatherDetailTask?.cancel()
+            weatherDetailTask = nil
+            weatherDetailLocation = nil
+            weatherDetailIsCurrentLocation = false
+            weatherDetailForecast = nil
+            weatherDetailError = nil
+            isLoadingWeatherDetail = false
+            return
+        }
+
         if isCreatingCalendarEvent {
             isCreatingCalendarEvent = false
             newEventErrorMessage = nil
@@ -3705,6 +3778,8 @@ final class LauncherViewModel {
             clearDictationState()
         } else if activeRootCommand == .stocks {
             clearStocksState()
+        } else if activeRootCommand == .weather {
+            clearWeatherState()
         }
         activeRootCommand = nil
         windowSwitcherOnly = false
@@ -3726,6 +3801,7 @@ final class LauncherViewModel {
         stopAISpeech()
         nextAIReplyFromDictation = false
         clearStocksState()
+        clearWeatherState()
         aiManager.resetQuickActionState()
         activeAISubcommand = nil
         activeAIQuickAction = nil
@@ -3828,6 +3904,7 @@ final class LauncherViewModel {
               !isShowingAIChat,
               !isShowingAIQuickAction,
               !isShowingStockDetail,
+              !isShowingWeatherDetail,
               activeGeneratorPreview == nil,
               activeRootCommand != .translator,
               activeRootCommand != .dictation,
@@ -3975,6 +4052,14 @@ final class LauncherViewModel {
         }
         if activeRootCommand == .stocks {
             loadStocksWatchlist(force: true)
+            return
+        }
+        if isShowingWeatherDetail {
+            refreshWeatherDetail()
+            return
+        }
+        if activeRootCommand == .weather {
+            loadWeatherLocations(force: true)
             return
         }
         if activeScriptSource != nil {
@@ -4603,6 +4688,19 @@ final class LauncherViewModel {
         case .stockSearchMatch(let match):
             guard !copyOnly else { return }
             openStockDetail(symbol: match.symbol, fallbackName: match.name)
+
+        case .weatherLocation(let location, let isCurrent, let forecast):
+            if copyOnly {
+                if let forecast {
+                    copyWeatherSummary(location: location, forecast: forecast)
+                }
+            } else {
+                openWeatherDetail(location: location, isCurrentLocation: isCurrent)
+            }
+
+        case .weatherSearchMatch(let location):
+            guard !copyOnly else { return }
+            openWeatherDetail(location: location, isCurrentLocation: false)
 
         case .scriptSource(let source):
             enterScriptSource(source)
@@ -5787,6 +5885,8 @@ final class LauncherViewModel {
             return buildScriptsResults(query: trimmed)
         case .stocks:
             return buildStocksResults(query: trimmed)
+        case .weather:
+            return buildWeatherResults(query: trimmed)
         case .system:
             return buildSystemResults(query: trimmed)
         case .quicklinks:
@@ -8763,6 +8863,368 @@ final class LauncherViewModel {
         guard let symbol = stockDetailSymbol else { return }
         let name = stockDetailChart?.quote.displayName ?? stockDetailFallbackName
         toggleStockWatchlist(symbol: symbol, name: name)
+    }
+
+    // MARK: - Weather
+
+    private func clearWeatherState() {
+        weatherListTask?.cancel()
+        weatherListTask = nil
+        weatherSearchTask?.cancel()
+        weatherSearchTask = nil
+        weatherDetailTask?.cancel()
+        weatherDetailTask = nil
+        weatherCurrentLocation = nil
+        isLoadingWeatherList = false
+        weatherDetailLocation = nil
+        weatherDetailIsCurrentLocation = false
+        weatherDetailForecast = nil
+        isLoadingWeatherDetail = false
+        weatherDetailError = nil
+        weatherSearchMatches = []
+        isSearchingWeather = false
+        weatherSearchError = nil
+        lastWeatherSearchQuery = ""
+    }
+
+    func loadWeatherLocations(force: Bool = false) {
+        weatherListTask?.cancel()
+        isLoadingWeatherList = true
+
+        // Seed Current Location immediately from the persisted/cached snapshot if available
+        if mapsManager.locationAccessState != .denied,
+           let cachedSnapshot = mapsManager.cachedLocation {
+            weatherCurrentLocation = WeatherSavedLocation.currentLocation(from: cachedSnapshot)
+        }
+
+        weatherListTask = Task { [weak self] in
+            guard let self else { return }
+            var locationsToFetch: [WeatherSavedLocation] = []
+
+            if self.mapsManager.locationAccessState != .denied {
+                if let snapshot = await self.mapsManager.fetchCurrentLocation(forceRefresh: force) {
+                    guard !Task.isCancelled, self.activeRootCommand == .weather else { return }
+                    let currentLoc = WeatherSavedLocation.currentLocation(from: snapshot)
+                    self.weatherCurrentLocation = currentLoc
+                    locationsToFetch.append(currentLoc)
+                }
+            } else {
+                self.weatherCurrentLocation = nil
+            }
+
+            locationsToFetch.append(contentsOf: self.settings.weatherLocations)
+
+            guard !Task.isCancelled, self.activeRootCommand == .weather else { return }
+            if !locationsToFetch.isEmpty {
+                // Rebuild immediately with cached forecasts if available
+                self.rebuildResults()
+                _ = await self.weatherService.fetchForecasts(for: locationsToFetch, forceRefresh: force)
+            }
+            guard !Task.isCancelled, self.activeRootCommand == .weather else { return }
+            self.isLoadingWeatherList = false
+            let prevIndex = self.selectedIndex
+            self.rebuildResults()
+            if !self.results.isEmpty {
+                self.selectedIndex = min(prevIndex, self.results.count - 1)
+            }
+        }
+    }
+
+    private func scheduleWeatherSearch(for trimmed: String) {
+        if trimmed.isEmpty {
+            weatherSearchTask?.cancel()
+            weatherSearchTask = nil
+            lastWeatherSearchQuery = ""
+            weatherSearchMatches = []
+            isSearchingWeather = false
+            weatherSearchError = nil
+            return
+        }
+
+        guard trimmed != lastWeatherSearchQuery else { return }
+        lastWeatherSearchQuery = trimmed
+        weatherSearchTask?.cancel()
+        isSearchingWeather = true
+        weatherSearchError = nil
+
+        weatherSearchTask = Task { [weak self] in
+            do {
+                try await Task.sleep(for: .milliseconds(300))
+            } catch {
+                return
+            }
+            guard let self, !Task.isCancelled, self.activeRootCommand == .weather else { return }
+            do {
+                let matches = try await self.weatherService.searchLocations(query: trimmed)
+                guard !Task.isCancelled, self.lastWeatherSearchQuery == trimmed else { return }
+                self.weatherSearchMatches = matches
+                self.isSearchingWeather = false
+                self.weatherSearchError = nil
+                let prevIndex = self.selectedIndex
+                self.rebuildResults()
+                if !self.results.isEmpty {
+                    self.selectedIndex = min(prevIndex, self.results.count - 1)
+                }
+            } catch {
+                guard !Task.isCancelled, self.lastWeatherSearchQuery == trimmed else { return }
+                self.weatherSearchMatches = []
+                self.isSearchingWeather = false
+                self.weatherSearchError = error.localizedDescription
+                self.rebuildResults()
+            }
+        }
+    }
+
+    private func buildWeatherResults(query trimmed: String) -> [SearchResult] {
+        scheduleWeatherSearch(for: trimmed)
+
+        var output: [SearchResult] = []
+        var includedKeys = Set<String>()
+        let units = settings.weatherUnits
+
+        if trimmed.isEmpty {
+            if let currentLoc = weatherCurrentLocation {
+                includedKeys.insert(currentLoc.cacheKey)
+                let forecast = weatherService.cachedForecast(for: currentLoc)
+                output.append(makeWeatherLocationResult(
+                    location: currentLoc,
+                    isCurrentLocation: true,
+                    forecast: forecast,
+                    units: units,
+                    score: 1100
+                ))
+            }
+
+            for (index, item) in settings.weatherLocations.enumerated() {
+                includedKeys.insert(item.cacheKey)
+                let forecast = weatherService.cachedForecast(for: item)
+                output.append(makeWeatherLocationResult(
+                    location: item,
+                    isCurrentLocation: false,
+                    forecast: forecast,
+                    units: units,
+                    score: 1000 - index
+                ))
+            }
+
+            if output.isEmpty {
+                if isLoadingWeatherList {
+                    emptyStateMessage = "Loading weather…"
+                    emptyStateActionTitle = nil
+                    emptyStateAction = nil
+                } else if MapsManager.currentLocationAccessState() != .authorized {
+                    emptyStateMessage = "Search for any city, or enable Location Services for Current Location."
+                    emptyStateActionTitle = "Open Location Settings"
+                    emptyStateAction = {
+                        MapsManager.openLocationPrivacySettings()
+                    }
+                } else {
+                    emptyStateMessage = "No saved locations. Type a city name to search."
+                    emptyStateActionTitle = nil
+                    emptyStateAction = nil
+                }
+            } else {
+                emptyStateMessage = nil
+                emptyStateActionTitle = nil
+                emptyStateAction = nil
+            }
+            return output
+        }
+
+        // Local matches across Current Location + Saved Locations
+        var localMatches: [(location: WeatherSavedLocation, isCurrent: Bool, forecast: WeatherForecast?, score: Int)] = []
+        if let currentLoc = weatherCurrentLocation,
+           let score = FuzzyMatcher.score(query: trimmed, candidate: "\(currentLoc.name) current location") {
+            localMatches.append((currentLoc, true, weatherService.cachedForecast(for: currentLoc), score))
+        }
+        for item in settings.weatherLocations {
+            if let score = FuzzyMatcher.score(query: trimmed, candidate: item.displayTitle) {
+                localMatches.append((item, false, weatherService.cachedForecast(for: item), score))
+            }
+        }
+        localMatches.sort { $0.score > $1.score }
+        for match in localMatches {
+            includedKeys.insert(match.location.cacheKey)
+            output.append(makeWeatherLocationResult(
+                location: match.location,
+                isCurrentLocation: match.isCurrent,
+                forecast: match.forecast,
+                units: units,
+                score: match.score + 500
+            ))
+        }
+
+        // Remote Open-Meteo geocoding matches
+        for (index, match) in weatherSearchMatches.enumerated() {
+            if includedKeys.contains(match.cacheKey) { continue }
+            includedKeys.insert(match.cacheKey)
+            output.append(SearchResult(
+                id: "weather-search-\(match.id)",
+                title: match.name,
+                subtitle: match.subtitle.isEmpty ? "Weather location" : match.subtitle,
+                category: .weather,
+                symbolName: "mappin.and.ellipse",
+                badge: nil,
+                appIcon: nil,
+                kind: .weatherSearchMatch(match),
+                score: 300 - index
+            ))
+        }
+
+        if output.isEmpty {
+            if isSearchingWeather {
+                emptyStateMessage = "Searching cities…"
+            } else if let error = weatherSearchError {
+                emptyStateMessage = error
+            } else {
+                emptyStateMessage = "No cities found for \"\(trimmed)\""
+            }
+            emptyStateActionTitle = nil
+            emptyStateAction = nil
+        } else {
+            emptyStateMessage = nil
+            emptyStateActionTitle = nil
+            emptyStateAction = nil
+        }
+
+        return output
+    }
+
+    private func makeWeatherLocationResult(
+        location: WeatherSavedLocation,
+        isCurrentLocation: Bool,
+        forecast: WeatherForecast?,
+        units: WeatherUnits,
+        score: Int
+    ) -> SearchResult {
+        let title = isCurrentLocation ? "\(location.name) (Current)" : location.name
+        let symbolName = forecast?.current.condition.symbolName ?? (isCurrentLocation ? "location" : "cloud.sun")
+        let subtitle: String
+        let badge: String?
+        if let forecast {
+            subtitle = forecast.subtitleText(units: units)
+            badge = units.formatTemperature(forecast.current.temperatureC, includeUnit: true)
+        } else {
+            subtitle = location.subtitle.isEmpty
+                ? (isLoadingWeatherList ? "Loading…" : "Weather location")
+                : location.subtitle
+            badge = isLoadingWeatherList ? "…" : nil
+        }
+        return SearchResult(
+            id: "weather-loc-\(isCurrentLocation ? "current" : location.id)",
+            title: title,
+            subtitle: subtitle,
+            category: .weather,
+            symbolName: symbolName,
+            badge: badge,
+            appIcon: nil,
+            kind: .weatherLocation(location: location, isCurrentLocation: isCurrentLocation, forecast: forecast),
+            score: score
+        )
+    }
+
+    func openWeatherDetail(location: WeatherSavedLocation, isCurrentLocation: Bool) {
+        weatherDetailLocation = location
+        weatherDetailIsCurrentLocation = isCurrentLocation
+        weatherDetailError = nil
+        weatherDetailForecast = weatherService.cachedForecast(for: location)
+        loadWeatherDetail(force: false)
+    }
+
+    func refreshWeatherDetail() {
+        loadWeatherDetail(force: true)
+    }
+
+    private func loadWeatherDetail(force: Bool) {
+        guard let location = weatherDetailLocation else { return }
+        weatherDetailTask?.cancel()
+        isLoadingWeatherDetail = true
+        weatherDetailError = nil
+
+        weatherDetailTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let forecast = try await self.weatherService.fetchForecast(for: location, forceRefresh: force)
+                guard !Task.isCancelled, self.weatherDetailLocation?.cacheKey == location.cacheKey else { return }
+                self.weatherDetailForecast = forecast
+                self.isLoadingWeatherDetail = false
+                self.weatherDetailError = nil
+            } catch {
+                guard !Task.isCancelled, self.weatherDetailLocation?.cacheKey == location.cacheKey else { return }
+                self.isLoadingWeatherDetail = false
+                if self.weatherDetailForecast == nil {
+                    self.weatherDetailError = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    func openWeatherDetailInAppleWeather() {
+        guard let url = weatherDetailForecast?.appleWeatherURL ?? weatherDetailLocation?.appleWeatherURL else {
+            return
+        }
+        onDismiss?()
+        NSWorkspace.shared.open(url)
+    }
+
+    func copyWeatherDetailSummary() {
+        guard let location = weatherDetailLocation,
+              let forecast = weatherDetailForecast else { return }
+        copyWeatherSummary(location: location, forecast: forecast)
+    }
+
+    private func copyWeatherSummary(location: WeatherSavedLocation, forecast: WeatherForecast) {
+        let text = forecast.summaryText(locationName: location.name, units: settings.weatherUnits)
+        clipboardMonitor.copyToPasteboard(text, trackInHistory: true)
+        let target = previousApp
+        onDismiss?()
+        clipboardMonitor.pasteIntoPreviousApp(previousApp: target, autoPaste: false)
+    }
+
+    func isWeatherLocationSaved(_ location: WeatherSavedLocation) -> Bool {
+        settings.weatherLocations.contains { $0.cacheKey == location.cacheKey || $0.id == location.id }
+    }
+
+    var isWeatherDetailSaved: Bool {
+        guard let location = weatherDetailLocation, !weatherDetailIsCurrentLocation else { return false }
+        return isWeatherLocationSaved(location)
+    }
+
+    func toggleWeatherSaved(_ location: WeatherSavedLocation) {
+        if isWeatherLocationSaved(location) {
+            settings.weatherLocations.removeAll { $0.cacheKey == location.cacheKey || $0.id == location.id }
+            statusMessage = "Removed \(location.name) from Weather"
+        } else {
+            settings.weatherLocations.append(location)
+            statusMessage = "Saved \(location.name) to Weather"
+            loadWeatherLocations(force: false)
+        }
+        if !isShowingWeatherDetail {
+            let prevIndex = selectedIndex
+            rebuildResults()
+            if !results.isEmpty {
+                selectedIndex = min(prevIndex, results.count - 1)
+            }
+        }
+    }
+
+    func toggleSelectedWeatherSaved() {
+        guard activeRootCommand == .weather, !isShowingWeatherDetail,
+              let selected = selectedResult else { return }
+        switch selected.kind {
+        case .weatherLocation(let location, let isCurrent, _):
+            guard !isCurrent else { return }
+            toggleWeatherSaved(location)
+        case .weatherSearchMatch(let location):
+            toggleWeatherSaved(location)
+        default:
+            break
+        }
+    }
+
+    func toggleWeatherDetailSaved() {
+        guard let location = weatherDetailLocation, !weatherDetailIsCurrentLocation else { return }
+        toggleWeatherSaved(location)
     }
 
     // MARK: - AI Navigation & Actions

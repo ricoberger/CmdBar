@@ -29,6 +29,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     case system
     case timer
     case translator
+    case weather
     case windows
 
     var id: String { rawValue }
@@ -54,6 +55,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .safari: return "Safari"
         case .timer: return "Timer"
         case .translator: return "Translator"
+        case .weather: return "Weather"
         case .quicklinks: return "Quicklinks"
         case .emoji: return "Emoji"
         case .scripts: return "Scripts"
@@ -83,6 +85,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .safari: return "safari"
         case .timer: return "timer"
         case .translator: return "translate"
+        case .weather: return "cloud.sun"
         case .quicklinks: return "link"
         case .emoji: return "face.smiling"
         case .scripts: return "terminal"
@@ -112,6 +115,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .safari: return ["safari", "tabs", "bookmarks", "reading list", "browser", "shortcut", "hotkey"]
         case .timer: return ["timer", "countdown", "alarm", "clock", "presets", "menu bar", "shortcut", "hotkey"]
         case .translator: return ["translate", "translator", "translation", "language", "languages", "pack", "packs", "download", "shortcut", "hotkey"]
+        case .weather: return ["weather", "forecast", "temperature", "units", "celsius", "fahrenheit", "metric", "imperial", "cities", "locations", "menu bar", "open-meteo", "shortcut", "hotkey"]
         case .quicklinks: return ["quicklinks", "quicklink", "links", "link", "web", "search", "google", "duckduckgo", "bing", "kagi", "github", "custom", "url", "folder", "alias", "fallback", "shortcut", "hotkey"]
         case .emoji: return ["emoji", "emojis", "smiley", "skin", "tone", "recent", "shortcut", "hotkey"]
         case .scripts: return ["scripts", "script", "commands", "custom", "extensions", "folder", "directory", "shortcut", "hotkey"]
@@ -140,6 +144,7 @@ struct SettingsView: View {
     let translatorManager: TranslatorManager
     let dictationManager: DictationManager
     let stocksService: StocksService
+    let weatherService: WeatherService
     let aiManager: AIManager
 
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
@@ -150,6 +155,11 @@ struct SettingsView: View {
     @State private var editingQuicklinkSheet: QuicklinkSheetMode?
     @State private var stockSearchError: String?
     @State private var stockSearchTask: Task<Void, Never>?
+    @State private var weatherSearchQuery: String = ""
+    @State private var weatherSearchMatches: [WeatherSavedLocation] = []
+    @State private var isSearchingWeatherLocations: Bool = false
+    @State private var weatherSearchError: String?
+    @State private var weatherSearchTask: Task<Void, Never>?
     @State private var translationDownloadConfig: TranslationSession.Configuration?
     @State private var downloadingLanguageID: String?
     @State private var newQuickSwitchLanguageID: String = ""
@@ -281,6 +291,8 @@ struct SettingsView: View {
             scriptsPane
         case .stocks:
             stocksPane
+        case .weather:
+            weatherPane
         case .system:
             systemPane
         case .quicklinks:
@@ -681,6 +693,178 @@ struct SettingsView: View {
         guard settings.stockWatchlist.indices.contains(index),
               settings.stockWatchlist.indices.contains(target) else { return }
         settings.stockWatchlist.swapAt(index, target)
+    }
+
+    private var weatherPane: some View {
+        commandSettingsForm(.weather) {
+            Section {
+                LabeledContent("Toggle Weather") {
+                    OptionalHotkeyRecorderView(hotkey: $settings.weatherHotkey)
+                }
+
+                Picker("Units", selection: $settings.weatherUnits) {
+                    ForEach(WeatherUnits.allCases) { unit in
+                        Text(unit.title).tag(unit)
+                    }
+                }
+
+                Toggle("Show in menu bar", isOn: $settings.showWeatherInMenuBar)
+            }
+
+            Section("Add Location") {
+                HStack(alignment: .center, spacing: 8) {
+                    TextField(
+                        "",
+                        text: $weatherSearchQuery,
+                        prompt: Text("Search city…")
+                    )
+                    .labelsHidden()
+                    .textFieldStyle(.roundedBorder)
+                    .onChange(of: weatherSearchQuery) { _, newValue in
+                        scheduleSettingsWeatherSearch(query: newValue)
+                    }
+
+                    if isSearchingWeatherLocations {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+                }
+
+                if let error = weatherSearchError {
+                    Text(error)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+
+                ForEach(weatherSearchMatches) { match in
+                    let alreadyAdded = settings.weatherLocations.contains {
+                        $0.cacheKey == match.cacheKey || $0.id == match.id
+                    }
+                    HStack(spacing: 10) {
+                        Text(match.name)
+                            .font(.body.weight(.medium))
+                        if !match.subtitle.isEmpty {
+                            Text(match.subtitle)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                        }
+                        Spacer()
+                        Button(alreadyAdded ? "Added" : "Add") {
+                            addWeatherLocation(match)
+                        }
+                        .disabled(alreadyAdded)
+                    }
+                }
+            }
+
+            Section("Saved Locations") {
+                if settings.weatherLocations.isEmpty {
+                    Text("No saved locations")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(Array(settings.weatherLocations.enumerated()), id: \.element.id) { index, item in
+                        HStack(spacing: 10) {
+                            Text(item.name)
+                                .font(.body.weight(.medium))
+                            if !item.subtitle.isEmpty {
+                                Text(item.subtitle)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                            }
+                            Spacer()
+                            Button {
+                                moveWeatherLocation(at: index, delta: -1)
+                            } label: {
+                                Image(systemName: "chevron.up")
+                            }
+                            .buttonStyle(.borderless)
+                            .disabled(index == 0)
+                            .help("Move up")
+
+                            Button {
+                                moveWeatherLocation(at: index, delta: 1)
+                            } label: {
+                                Image(systemName: "chevron.down")
+                            }
+                            .buttonStyle(.borderless)
+                            .disabled(index == settings.weatherLocations.count - 1)
+                            .help("Move down")
+
+                            Button(role: .destructive) {
+                                removeWeatherLocation(item)
+                            } label: {
+                                Image(systemName: "trash")
+                            }
+                            .buttonStyle(.borderless)
+                            .help("Remove location")
+                        }
+                    }
+
+                    HStack {
+                        Spacer()
+                        Button("Reset") {
+                            settings.weatherLocations = []
+                            weatherService.pruneCache(keeping: [])
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func scheduleSettingsWeatherSearch(query: String) {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        weatherSearchTask?.cancel()
+        weatherSearchError = nil
+
+        guard !trimmed.isEmpty else {
+            weatherSearchMatches = []
+            isSearchingWeatherLocations = false
+            return
+        }
+
+        isSearchingWeatherLocations = true
+        weatherSearchTask = Task {
+            do {
+                try await Task.sleep(for: .milliseconds(300))
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
+            do {
+                let matches = try await weatherService.searchLocations(query: trimmed)
+                guard !Task.isCancelled else { return }
+                weatherSearchMatches = matches
+                isSearchingWeatherLocations = false
+                weatherSearchError = matches.isEmpty ? "No matching cities found" : nil
+            } catch {
+                guard !Task.isCancelled else { return }
+                weatherSearchMatches = []
+                isSearchingWeatherLocations = false
+                weatherSearchError = error.localizedDescription
+            }
+        }
+    }
+
+    private func addWeatherLocation(_ location: WeatherSavedLocation) {
+        guard !settings.weatherLocations.contains(where: { $0.cacheKey == location.cacheKey || $0.id == location.id }) else {
+            return
+        }
+        settings.weatherLocations.append(location)
+    }
+
+    private func removeWeatherLocation(_ location: WeatherSavedLocation) {
+        settings.weatherLocations.removeAll { $0.cacheKey == location.cacheKey || $0.id == location.id }
+        weatherService.pruneCache(keeping: Set(settings.weatherLocations.map(\.cacheKey)))
+    }
+
+    private func moveWeatherLocation(at index: Int, delta: Int) {
+        let target = index + delta
+        guard settings.weatherLocations.indices.contains(index),
+              settings.weatherLocations.indices.contains(target) else { return }
+        settings.weatherLocations.swapAt(index, target)
     }
 
     private func chooseScriptsFolder() {

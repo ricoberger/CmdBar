@@ -306,6 +306,10 @@ nonisolated struct SettingsSnapshot: Codable, Equatable, Sendable {
     var dictationQuickSwitchLanguages: [String]?
     var dictationMuteAudioWhileRecording: Bool?
     var stockWatchlist: [StockWatchlistItem]?
+    var weatherHotkey: HotkeyCombo?
+    var weatherUnits: WeatherUnits?
+    var weatherLocations: [WeatherSavedLocation]?
+    var showWeatherInMenuBar: Bool?
     var aiSearchFallback: Bool?
     var aiHistoryRetention: AIHistoryRetention?
     var aiAutoSpeak: AIAutoSpeakMode?
@@ -618,6 +622,31 @@ final class SettingsStore {
         didSet { saveCodable(stockWatchlist, forKey: Keys.stockWatchlist) }
     }
 
+    var weatherHotkey: HotkeyCombo? {
+        didSet { saveOptionalCodable(weatherHotkey, forKey: Keys.weatherHotkey); onHotkeysChanged?() }
+    }
+
+    var weatherUnits: WeatherUnits {
+        didSet {
+            defaults.set(weatherUnits.rawValue, forKey: Keys.weatherUnits)
+            onWeatherDisplayChanged?()
+        }
+    }
+
+    var weatherLocations: [WeatherSavedLocation] {
+        didSet {
+            saveCodable(weatherLocations, forKey: Keys.weatherLocations)
+            onWeatherDisplayChanged?()
+        }
+    }
+
+    var showWeatherInMenuBar: Bool {
+        didSet {
+            defaults.set(showWeatherInMenuBar, forKey: Keys.showWeatherInMenuBar)
+            onWeatherDisplayChanged?()
+        }
+    }
+
     var scriptsDirectoryPath: String {
         didSet {
             defaults.set(scriptsDirectoryPath, forKey: Keys.scriptsDirectoryPath)
@@ -723,6 +752,7 @@ final class SettingsStore {
     var onTimerDisplayChanged: (() -> Void)?
     var onCalendarDisplayChanged: (() -> Void)?
     var onMailDisplayChanged: (() -> Void)?
+    var onWeatherDisplayChanged: (() -> Void)?
     var onRemindersDisplayChanged: (() -> Void)?
 
     static let defaultTimerPresets: [String] = ["30m", "1h", "1h 30m"]
@@ -841,6 +871,10 @@ final class SettingsStore {
         static let scriptsHotkey = "cmdbar.scriptsHotkey"
         static let stocksHotkey = "cmdbar.stocksHotkey"
         static let stockWatchlist = "cmdbar.stockWatchlist"
+        static let weatherHotkey = "cmdbar.weatherHotkey"
+        static let weatherUnits = "cmdbar.weatherUnits"
+        static let weatherLocations = "cmdbar.weatherLocations"
+        static let showWeatherInMenuBar = "cmdbar.showWeatherInMenuBar"
         static let scriptsDirectoryPath = "cmdbar.scriptsDirectoryPath"
         static let scriptSourceHotkeys = "cmdbar.scriptSourceHotkeys"
         static let fileSearchPaths = "cmdbar.fileSearchPaths"
@@ -1009,6 +1043,10 @@ final class SettingsStore {
         self.scriptsHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.scriptsHotkey)
         self.stocksHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.stocksHotkey)
         self.stockWatchlist = Self.loadCodable([StockWatchlistItem].self, from: defaults, forKey: Keys.stockWatchlist) ?? StockWatchlistItem.defaultWatchlist
+        self.weatherHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.weatherHotkey)
+        self.weatherUnits = defaults.string(forKey: Keys.weatherUnits).flatMap(WeatherUnits.init(rawValue:)) ?? .system
+        self.weatherLocations = Self.loadCodable([WeatherSavedLocation].self, from: defaults, forKey: Keys.weatherLocations) ?? []
+        self.showWeatherInMenuBar = defaults.object(forKey: Keys.showWeatherInMenuBar) as? Bool ?? false
         self.scriptsDirectoryPath = defaults.string(forKey: Keys.scriptsDirectoryPath) ?? Scripts.defaultDirectoryPath
         self.scriptSourceHotkeys = Self.loadCodable([String: HotkeyCombo].self, from: defaults, forKey: Keys.scriptSourceHotkeys) ?? [:]
         self.fileSearchPaths = defaults.stringArray(forKey: Keys.fileSearchPaths) ?? Self.defaultFileSearchPaths
@@ -1295,6 +1333,10 @@ final class SettingsStore {
             dictationQuickSwitchLanguages: dictationQuickSwitchLanguages,
             dictationMuteAudioWhileRecording: dictationMuteAudioWhileRecording,
             stockWatchlist: stockWatchlist,
+            weatherHotkey: weatherHotkey,
+            weatherUnits: weatherUnits,
+            weatherLocations: weatherLocations,
+            showWeatherInMenuBar: showWeatherInMenuBar,
             aiSearchFallback: aiSearchFallback,
             aiHistoryRetention: aiHistoryRetention,
             aiAutoSpeak: aiAutoSpeak,
@@ -1428,6 +1470,16 @@ final class SettingsStore {
         }
         if let v = snapshot.stockWatchlist {
             stockWatchlist = v
+        }
+        weatherHotkey = snapshot.weatherHotkey
+        if let v = snapshot.weatherUnits {
+            weatherUnits = v
+        }
+        if let v = snapshot.weatherLocations {
+            weatherLocations = v
+        }
+        if let v = snapshot.showWeatherInMenuBar {
+            showWeatherInMenuBar = v
         }
         if let v = snapshot.aiSearchFallback {
             aiSearchFallback = v

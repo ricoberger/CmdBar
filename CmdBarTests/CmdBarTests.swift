@@ -695,9 +695,9 @@ struct CmdBarTests {
             clipboardMonitor: clipboardMonitor
         )
 
-        // Root overview shows exactly the 24 root commands (alphabetical, Settings last)
+        // Root overview shows exactly the 25 root commands (alphabetical, Settings last)
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 24)
+        #expect(vm.results.count == 25)
         #expect(vm.results.map(\.title) == [
             "AI",
             "Apps",
@@ -721,6 +721,7 @@ struct CmdBarTests {
             "System",
             "Timer",
             "Translator",
+            "Weather",
             "Windows",
             "Settings",
         ])
@@ -740,10 +741,10 @@ struct CmdBarTests {
         #expect(vm.results.count == 1)
         #expect(vm.results[0].category == .clipboard)
 
-        // Exiting returns to the 24 root commands
+        // Exiting returns to the 25 root commands
         vm.exitToRoot()
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 24)
+        #expect(vm.results.count == 25)
     }
 
     // MARK: - Transform
@@ -7568,5 +7569,266 @@ struct CmdBarTests {
         vm.query = "directions"
         #expect(vm.results.contains(where: { $0.title == "Maps" }))
         #expect(!vm.results.contains(where: { $0.title == "Maps: Directions" }))
+    }
+
+    // MARK: - Weather
+
+    @Test func weatherUnitsAndCompassFormatting() {
+        #expect(WeatherUnits.metric.formatTemperature(20.4, includeUnit: true) == "20°C")
+        #expect(WeatherUnits.imperial.formatTemperature(20.0, includeUnit: true) == "68°F")
+        #expect(WeatherUnits.metric.formatWindSpeed(15.6) == "16 km/h")
+        #expect(WeatherUnits.imperial.formatWindSpeed(16.0934) == "10 mph")
+
+        #expect(WeatherUnits.compassDirection(fromDegrees: 0) == "N")
+        #expect(WeatherUnits.compassDirection(fromDegrees: 45) == "NE")
+        #expect(WeatherUnits.compassDirection(fromDegrees: 90) == "E")
+        #expect(WeatherUnits.compassDirection(fromDegrees: 180) == "S")
+        #expect(WeatherUnits.compassDirection(fromDegrees: 270) == "W")
+        #expect(WeatherUnits.compassDirection(fromDegrees: 350) == "N")
+    }
+
+    @Test func weatherWMOConditionMapping() {
+        let clearDay = WeatherCondition.from(wmoCode: 0, isDay: true)
+        #expect(clearDay.description == "Clear")
+        #expect(clearDay.symbolName == "sun.max")
+
+        let clearNight = WeatherCondition.from(wmoCode: 0, isDay: false)
+        #expect(clearNight.symbolName == "moon.stars")
+
+        let partlyNight = WeatherCondition.from(wmoCode: 2, isDay: false)
+        #expect(partlyNight.description == "Partly Cloudy")
+        #expect(partlyNight.symbolName == "cloud.moon")
+
+        let rain = WeatherCondition.from(wmoCode: 63, isDay: true)
+        #expect(rain.description == "Rain")
+        #expect(rain.symbolName == "cloud.rain")
+
+        let storm = WeatherCondition.from(wmoCode: 95, isDay: true)
+        #expect(storm.description == "Thunderstorm")
+        #expect(storm.symbolName == "cloud.bolt.rain")
+    }
+
+    @Test func weatherOpenMeteoForecastAndGeocodingDecoding() throws {
+        let forecastJSON = """
+        {
+          "latitude": 52.52,
+          "longitude": 13.405,
+          "utc_offset_seconds": 7200,
+          "timezone": "Europe/Berlin",
+          "current": {
+            "time": "2026-04-12T14:15",
+            "temperature_2m": 18.4,
+            "relative_humidity_2m": 55,
+            "apparent_temperature": 17.8,
+            "is_day": 1,
+            "weather_code": 2,
+            "wind_speed_10m": 12.6,
+            "wind_direction_10m": 225
+          },
+          "hourly": {
+            "time": ["2026-04-12T13:00", "2026-04-12T14:00", "2026-04-12T15:00"],
+            "temperature_2m": [17.0, 18.4, 19.2],
+            "precipitation_probability": [5, 10, 20],
+            "weather_code": [1, 2, 3],
+            "is_day": [1, 1, 1]
+          },
+          "daily": {
+            "time": ["2026-04-12", "2026-04-13"],
+            "weather_code": [2, 61],
+            "temperature_2m_max": [21.1, 16.5],
+            "temperature_2m_min": [10.4, 8.2],
+            "sunrise": ["2026-04-12T06:18", "2026-04-13T06:16"],
+            "sunset": ["2026-04-12T19:58", "2026-04-13T20:00"],
+            "uv_index_max": [4.8, 2.3],
+            "precipitation_probability_max": [15, 75]
+          }
+        }
+        """
+
+        let forecast = try WeatherService.decodeForecastResponse(
+            data: Data(forecastJSON.utf8),
+            locationKey: "52.520,13.405"
+        )
+        #expect(forecast.timezone == "Europe/Berlin")
+        #expect(forecast.current.temperatureC == 18.4)
+        #expect(forecast.current.humidityPercent == 55)
+        #expect(forecast.current.condition.description == "Partly Cloudy")
+        // Hourly should start at the 14:00 bucket matching current.time "14:15"
+        #expect(forecast.hourly.count == 2)
+        #expect(forecast.hourly.first?.time == "2026-04-12T14:00")
+        #expect(forecast.daily.count == 2)
+        #expect(forecast.daily.first?.sunriseTimeText == "06:18")
+        #expect(forecast.daily.first?.sunsetTimeText == "19:58")
+        #expect(forecast.summaryText(locationName: "Berlin", units: .metric) == "Berlin: 18°C, Partly Cloudy (H: 21° / L: 10°)")
+        #expect(forecast.appleWeatherURL?.absoluteString == "https://weather.apple.com/?lat=52.5200&long=13.4050")
+
+        let geoJSON = """
+        {
+          "results": [
+            {
+              "id": 2950159,
+              "name": "Berlin",
+              "latitude": 52.52437,
+              "longitude": 13.41053,
+              "country_code": "DE",
+              "country": "Germany",
+              "admin1": "Berlin",
+              "timezone": "Europe/Berlin"
+            },
+            {
+              "id": 5391959,
+              "name": "San Francisco",
+              "latitude": 37.77493,
+              "longitude": -122.41942,
+              "country_code": "US",
+              "country": "United States",
+              "admin1": "California",
+              "timezone": "America/Los_Angeles"
+            }
+          ]
+        }
+        """
+
+        let locations = try WeatherService.decodeGeocodingResponse(data: Data(geoJSON.utf8))
+        #expect(locations.count == 2)
+        // Berlin has admin1 == name, so subtitle should avoid "Berlin, Germany" duplication
+        #expect(locations[0].subtitle == "Germany")
+        #expect(locations[1].subtitle == "California, United States")
+        #expect(locations[1].appleWeatherURL?.absoluteString == "https://weather.apple.com/?lat=37.7749&long=-122.4194")
+    }
+
+    @MainActor
+    @Test func weatherSettingsSnapshotRoundTrip() {
+        let suiteName = "cmdbar.test.weather-settings.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suiteName) else {
+            Issue.record("Failed to create UserDefaults suite")
+            return
+        }
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        #expect(settings.weatherUnits == .system)
+        #expect(settings.weatherLocations.isEmpty)
+        #expect(settings.showWeatherInMenuBar == false)
+
+        let berlin = WeatherSavedLocation(
+            id: "geo:2950159",
+            name: "Berlin",
+            admin1: "Berlin",
+            country: "Germany",
+            countryCode: "DE",
+            latitude: 52.52437,
+            longitude: 13.41053,
+            timezone: "Europe/Berlin"
+        )
+        settings.weatherUnits = .metric
+        settings.weatherLocations = [berlin]
+        settings.showWeatherInMenuBar = true
+
+        let snapshot = settings.makeSnapshot()
+        let restoredSuite = "cmdbar.test.weather-settings-restore.\(UUID().uuidString)"
+        guard let restoredDefaults = UserDefaults(suiteName: restoredSuite) else {
+            Issue.record("Failed to create restore UserDefaults suite")
+            return
+        }
+        defer { restoredDefaults.removePersistentDomain(forName: restoredSuite) }
+
+        let restored = SettingsStore(defaults: restoredDefaults)
+        restored.applySnapshot(snapshot)
+        #expect(restored.weatherUnits == .metric)
+        #expect(restored.weatherLocations == [berlin])
+        #expect(restored.showWeatherInMenuBar == true)
+    }
+
+    @MainActor
+    @Test func weatherBuiltInToolsGatingAndSavedLocations() async {
+        let suiteName = "cmdbar.test.weather-ai.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suiteName) else {
+            Issue.record("Failed to create UserDefaults suite")
+            return
+        }
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        let clipboardStore = ClipboardStore(databasePath: ":memory:")
+        let registry = AIBuiltInToolRegistry(
+            settings: settings,
+            calendarManager: CalendarManager(),
+            remindersManager: RemindersManager(),
+            notesManager: NotesManager(),
+            timerManager: TimerManager(),
+            clipboardStore: clipboardStore,
+            files: Files(searchPaths: [], exclusions: []),
+            stocksService: StocksService(cacheURL: nil),
+            weatherService: WeatherService(cacheURL: nil)
+        )
+
+        // Disabled by default
+        #expect(!settings.isBuiltInAIToolEnabled(.weather))
+        #expect(registry.activeSpecs().filter { $0.feature == .weather }.isEmpty)
+
+        // Enabling Weather exposes get_weather & list_saved_locations (both read-only)
+        settings.setBuiltInAITool(.weather, enabled: true)
+        let weatherSpecs = registry.activeSpecs().filter { $0.feature == .weather }
+        #expect(Set(weatherSpecs.map(\.name)) == Set(["get_weather", "list_saved_locations"]))
+        #expect(weatherSpecs.allSatisfy { !$0.isWrite })
+
+        // Disabling Weather root command disables its AI tools too
+        settings.setCommandEnabled(.weather, false)
+        #expect(registry.activeSpecs().filter { $0.feature == .weather }.isEmpty)
+        settings.setCommandEnabled(.weather, true)
+
+        // Execute list_saved_locations
+        let berlin = WeatherSavedLocation(
+            id: "geo:2950159",
+            name: "Berlin",
+            admin1: "Berlin",
+            country: "Germany",
+            countryCode: "DE",
+            latitude: 52.52,
+            longitude: 13.405,
+            timezone: "Europe/Berlin"
+        )
+        settings.weatherLocations = [berlin]
+        if let listSpec = weatherSpecs.first(where: { $0.name == "list_saved_locations" }) {
+            let result = await registry.execute(spec: listSpec, argumentsJSON: "{}")
+            #expect(!result.isError)
+            #expect(result.output.contains("Berlin"))
+        } else {
+            Issue.record("Missing list_saved_locations spec")
+        }
+    }
+
+    @MainActor
+    @Test func weatherRootCommandOrdering() {
+        let suiteName = "cmdbar.test.weather-root.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suiteName) else {
+            Issue.record("Failed to create UserDefaults suite")
+            return
+        }
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        let clipboardStore = ClipboardStore(databasePath: ":memory:")
+        let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
+        let vm = LauncherViewModel(
+            settings: settings,
+            apps: Apps(searchPaths: []),
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor,
+            weatherService: WeatherService(cacheURL: nil)
+        )
+        vm.query = ""
+        let rootTitles = vm.results.compactMap { result -> String? in
+            if case .rootCommand(let cmd) = result.kind { return cmd.title }
+            return nil
+        }
+        if let translatorIdx = rootTitles.firstIndex(of: "Translator"),
+           let weatherIdx = rootTitles.firstIndex(of: "Weather"),
+           let windowsIdx = rootTitles.firstIndex(of: "Windows") {
+            #expect(translatorIdx < weatherIdx && weatherIdx < windowsIdx)
+        } else {
+            Issue.record("Expected Translator, Weather, and Windows in root overview")
+        }
     }
 }

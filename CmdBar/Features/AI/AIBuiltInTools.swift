@@ -15,6 +15,7 @@ nonisolated enum AIBuiltInToolFeature: String, CaseIterable, Identifiable, Codab
     case scripts
     case stocks
     case timer
+    case weather
 
     var id: String { rawValue }
 
@@ -31,6 +32,7 @@ nonisolated enum AIBuiltInToolFeature: String, CaseIterable, Identifiable, Codab
         case .scripts: return "Scripts"
         case .stocks: return "Stocks"
         case .timer: return "Timer"
+        case .weather: return "Weather"
         }
     }
 
@@ -47,6 +49,7 @@ nonisolated enum AIBuiltInToolFeature: String, CaseIterable, Identifiable, Codab
         case .scripts: return .scripts
         case .stocks: return .stocks
         case .timer: return .timer
+        case .weather: return .weather
         }
     }
 
@@ -54,7 +57,7 @@ nonisolated enum AIBuiltInToolFeature: String, CaseIterable, Identifiable, Codab
         switch self {
         case .calendar, .mail, .notes, .reminders, .timer:
             return true
-        case .clipboard, .files, .maps, .safari, .scripts, .stocks:
+        case .clipboard, .files, .maps, .safari, .scripts, .stocks, .weather:
             return false
         }
     }
@@ -76,6 +79,7 @@ nonisolated enum AIBuiltInToolFeature: String, CaseIterable, Identifiable, Codab
         case .scripts: return UUID(uuidString: "A1B2C3D4-0001-4000-8000-000000000009")!
         case .mail: return UUID(uuidString: "A1B2C3D4-0001-4000-8000-000000000010")!
         case .maps: return UUID(uuidString: "A1B2C3D4-0001-4000-8000-000000000011")!
+        case .weather: return UUID(uuidString: "A1B2C3D4-0001-4000-8000-000000000012")!
         }
     }
 }
@@ -234,6 +238,7 @@ final class AIBuiltInToolRegistry {
     private let files: Files
     private let scripts: Scripts
     private let stocksService: StocksService
+    private let weatherService: WeatherService
 
     init(
         settings: SettingsStore,
@@ -246,7 +251,8 @@ final class AIBuiltInToolRegistry {
         clipboardStore: ClipboardStore,
         files: Files,
         scripts: Scripts = Scripts(directoryPath: Scripts.defaultDirectoryPath, scanOnInit: false),
-        stocksService: StocksService
+        stocksService: StocksService,
+        weatherService: WeatherService = WeatherService()
     ) {
         self.settings = settings
         self.calendarManager = calendarManager
@@ -259,6 +265,7 @@ final class AIBuiltInToolRegistry {
         self.files = files
         self.scripts = scripts
         self.stocksService = stocksService
+        self.weatherService = weatherService
     }
 
     // MARK: - Tool Discovery
@@ -428,6 +435,12 @@ final class AIBuiltInToolRegistry {
             return await executeStocksWatchlist(args: args)
         case (.stocks, "search_stocks"):
             return await executeStocksSearch(args: args)
+
+        // Weather
+        case (.weather, "get_weather"):
+            return await executeWeatherGet(args: args)
+        case (.weather, "list_saved_locations"):
+            return executeWeatherListSavedLocations()
 
         default:
             return ("Unknown built-in tool '\(spec.name)'.", true)
@@ -1702,6 +1715,170 @@ final class AIBuiltInToolRegistry {
         }
     }
 
+    // MARK: - Weather Handlers
+
+    private func executeWeatherListSavedLocations() -> (String, Bool) {
+        let items: [[String: Any]] = settings.weatherLocations.map { loc in
+            var dict: [String: Any] = [
+                "name": loc.name,
+                "latitude": loc.latitude,
+                "longitude": loc.longitude,
+            ]
+            if !loc.subtitle.isEmpty {
+                dict["region"] = loc.subtitle
+            }
+            if let tz = loc.timezone, !tz.isEmpty {
+                dict["timezone"] = tz
+            }
+            return dict
+        }
+
+        let payload: [String: Any] = [
+            "current_location_available": MapsManager.currentLocationAccessState() == .authorized,
+            "units": settings.weatherUnits.rawValue,
+            "saved_locations": items,
+        ]
+        return (AIBuiltInToolHelpers.encodeJSON(payload), false)
+    }
+
+    private func executeWeatherGet(args: [String: Any]) async -> (String, Bool) {
+        let rawLocation = stringArg(args, "location")
+        let days = clampedIntArg(args, "days", defaultValue: 3, min: 1, max: 7)
+        let includeHourly = boolArg(args, "include_hourly") ?? false
+        let units: WeatherUnits = {
+            switch stringArg(args, "units")?.lowercased() {
+            case "metric", "celsius", "c":
+                return .metric
+            case "imperial", "fahrenheit", "f":
+                return .imperial
+            default:
+                return settings.weatherUnits
+            }
+        }()
+
+        let resolvedLocation: WeatherSavedLocation
+        if rawLocation == nil || MapsFormatting.isCurrentLocationQuery(rawLocation) {
+            if MapsManager.currentLocationAccessState() == .authorized,
+               let snapshot = await mapsManager.fetchCurrentLocation() {
+                resolvedLocation = WeatherSavedLocation.currentLocation(from: snapshot)
+            } else if let firstSaved = settings.weatherLocations.first {
+                resolvedLocation = firstSaved
+            } else {
+                return (
+                    "Location Services access is not granted and no saved weather locations are configured. Provide a city name in 'location' or enable Location Services in CmdBar Settings → General → Permissions.",
+                    true
+                )
+            }
+        } else if let query = rawLocation {
+            if let coords = Self.parseCoordinates(query) {
+                resolvedLocation = WeatherSavedLocation(
+                    id: "coord:\(WeatherSavedLocation.makeCacheKey(latitude: coords.lat, longitude: coords.lon))",
+                    name: String(format: "%.3f, %.3f", coords.lat, coords.lon),
+                    admin1: nil,
+                    country: nil,
+                    countryCode: nil,
+                    latitude: coords.lat,
+                    longitude: coords.lon,
+                    timezone: nil
+                )
+            } else if let saved = settings.weatherLocations.first(where: {
+                $0.name.caseInsensitiveCompare(query) == .orderedSame
+                    || $0.displayTitle.caseInsensitiveCompare(query) == .orderedSame
+            }) {
+                resolvedLocation = saved
+            } else {
+                do {
+                    let matches = try await weatherService.searchLocations(query: query, count: 1)
+                    guard let top = matches.first else {
+                        return ("Could not find a weather location matching '\(query)'.", true)
+                    }
+                    resolvedLocation = top
+                } catch {
+                    return (error.localizedDescription, true)
+                }
+            }
+        } else {
+            return ("Missing location.", true)
+        }
+
+        do {
+            let forecast = try await weatherService.fetchForecast(for: resolvedLocation, forceRefresh: false)
+            let tempUnit = units.temperatureUnitSymbol
+            let windUnit = units.windSpeedUnitSymbol
+
+            var currentDict: [String: Any] = [
+                "temperature": (units.convertTemperature(forecast.current.temperatureC) * 10).rounded() / 10,
+                "feels_like": (units.convertTemperature(forecast.current.apparentTemperatureC) * 10).rounded() / 10,
+                "condition": forecast.current.condition.description,
+                "humidity_percent": forecast.current.humidityPercent,
+                "wind_speed": (units.convertWindSpeed(forecast.current.windSpeedKmh) * 10).rounded() / 10,
+                "wind_direction": WeatherUnits.compassDirection(fromDegrees: forecast.current.windDirectionDegrees),
+                "is_day": forecast.current.isDay,
+            ]
+            if let localTime = forecast.localTimeText() {
+                currentDict["local_time"] = localTime
+            }
+
+            let dailyList: [[String: Any]] = forecast.daily.prefix(days).map { day in
+                var dict: [String: Any] = [
+                    "date": day.date,
+                    "condition": day.condition.description,
+                    "temperature_max": (units.convertTemperature(day.temperatureMaxC) * 10).rounded() / 10,
+                    "temperature_min": (units.convertTemperature(day.temperatureMinC) * 10).rounded() / 10,
+                    "precipitation_probability_max": day.precipitationProbabilityMax,
+                ]
+                if let sunrise = day.sunriseTimeText {
+                    dict["sunrise"] = sunrise
+                }
+                if let sunset = day.sunsetTimeText {
+                    dict["sunset"] = sunset
+                }
+                if let uv = day.uvIndexMax {
+                    dict["uv_index_max"] = (uv * 10).rounded() / 10
+                }
+                return dict
+            }
+
+            var payload: [String: Any] = [
+                "location": resolvedLocation.displayTitle,
+                "latitude": forecast.latitude,
+                "longitude": forecast.longitude,
+                "timezone": forecast.timezone,
+                "temperature_unit": tempUnit,
+                "wind_speed_unit": windUnit,
+                "summary": forecast.summaryText(locationName: resolvedLocation.name, units: units),
+                "current": currentDict,
+                "daily": dailyList,
+            ]
+
+            if includeHourly {
+                payload["hourly"] = forecast.hourly.map { point -> [String: Any] in
+                    [
+                        "time": point.time,
+                        "temperature": (units.convertTemperature(point.temperatureC) * 10).rounded() / 10,
+                        "condition": point.condition.description,
+                        "precipitation_probability": point.precipitationProbability,
+                    ]
+                }
+            }
+
+            return (AIBuiltInToolHelpers.encodeJSON(payload), false)
+        } catch {
+            return (error.localizedDescription, true)
+        }
+    }
+
+    private static func parseCoordinates(_ text: String) -> (lat: Double, lon: Double)? {
+        let parts = text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        guard parts.count == 2,
+              let lat = Double(parts[0]),
+              let lon = Double(parts[1]),
+              (-90.0...90.0).contains(lat),
+              (-180.0...180.0).contains(lon)
+        else { return nil }
+        return (lat, lon)
+    }
+
     // MARK: - Argument Parsing Helpers
 
     private func stringArg(_ args: [String: Any], _ key: String) -> String? {
@@ -2131,6 +2308,31 @@ final class AIBuiltInToolRegistry {
                         ],
                         required: ["query"]
                     )
+                ),
+            ]
+
+        case .weather:
+            return [
+                AIBuiltInToolSpec(
+                    feature: .weather,
+                    name: "get_weather",
+                    isWrite: false,
+                    description: "Get current weather conditions, multi-day forecast, and optional 24-hour hourly forecast for a city, 'lat, lon' coordinates, or the user's current location via Open-Meteo.",
+                    inputSchema: schema(
+                        properties: [
+                            "location": prop("string", "Optional city name (e.g. 'Berlin', 'Tokyo') or 'lat, lon' coordinates. Omit or pass 'current' to use the user's current location (or first saved location)."),
+                            "days": prop("integer", "Number of forecast days to return (1–7, default 3)."),
+                            "include_hourly": prop("boolean", "Include the next 24 hours of hourly forecast data (default false)."),
+                            "units": prop("string", "Optional unit override: 'metric' (°C, km/h) or 'imperial' (°F, mph). Defaults to the user's Weather setting."),
+                        ]
+                    )
+                ),
+                AIBuiltInToolSpec(
+                    feature: .weather,
+                    name: "list_saved_locations",
+                    isWrite: false,
+                    description: "List the user's saved Weather locations in CmdBar and whether Current Location is available.",
+                    inputSchema: schema(properties: [:])
                 ),
             ]
         }

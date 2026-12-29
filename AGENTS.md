@@ -14,15 +14,15 @@ Core features:
   **Calendar**, **Clipboard**, **Developer Tools**, **Dictation**, **Emoji**,
   **Files**, **Mail**, **Maps**, **Menu Bar**, **Music**, **Notes**,
   **Podcasts**, **Quicklinks**, **Reminders**, **Safari**, **Scripts**,
-  **Stocks**, **System**, **Timer**, **Translator**, **Windows**, **Settings**),
-  plus any active timers or available update at the top. Searching from root
-  searches enabled root commands, subcommands, custom script sources, quicklinks
-  (including inline `<alias> <arg>` triggers), apps, window layouts, and inline
-  calculator/converter expressions (with **Ask AI** and fallback-enabled
-  **Quicklinks** when nothing matches locally) while excluding individual files,
-  clipboard entries, open windows, menu bar items, emojis, and Safari
-  tabs/bookmarks. Pressing `⎋` inside a sub-view navigates back one level; `⌫`
-  only deletes text.
+  **Stocks**, **System**, **Timer**, **Translator**, **Weather**, **Windows**,
+  **Settings**), plus any active timers or available update at the top.
+  Searching from root searches enabled root commands, subcommands, custom script
+  sources, quicklinks (including inline `<alias> <arg>` triggers), apps, window
+  layouts, and inline calculator/converter expressions (with **Ask AI** and
+  fallback-enabled **Quicklinks** when nothing matches locally) while excluding
+  individual files, clipboard entries, open windows, menu bar items, emojis, and
+  Safari tabs/bookmarks. Pressing `⎋` inside a sub-view navigates back one
+  level; `⌫` only deletes text.
 - **AI & MCP**: Native AI Chat, Quick Actions, and SQLite chat history
   (`Features/AI/`, `~/Library/Application Support/CmdBar/ai-chats.sqlite`)
   supporting on-device **Apple Intelligence** (`FoundationModels`) and HTTP API
@@ -38,8 +38,8 @@ Core features:
   images for HTTP models, persisted in `message_attachments` in
   `ai-chats.sqlite`, with Apple Intelligence image guard), opt-in **Built-in
   Tools** (`AIBuiltInTools.swift`) exposing Calendar, Clipboard, Files, Mail,
-  Maps, Notes, Reminders, Safari, Scripts (`@cmdbar.ai`-aware), Stocks, and
-  Timer to HTTP chat models (gated off by default via per-feature toggles,
+  Maps, Notes, Reminders, Safari, Scripts (`@cmdbar.ai`-aware), Stocks, Timer,
+  and Weather to HTTP chat models (gated off by default via per-feature toggles,
   `disabledRootCommands`, and a global **Allow write actions** toggle in
   **Settings → AI → Built-in Tools**, round-tripped in `SettingsSnapshot`), and
   a zero-dependency **Model Context Protocol (MCP)** client (`MCPModels.swift`,
@@ -246,6 +246,17 @@ Core features:
   responses, `⌘S` in-panel watchlist toggle (in both list and detail views),
   watchlist management in **Settings → Stocks**, and an optional direct global
   shortcut.
+- **Weather**: Current conditions, 24-hour hourly, and 7-day forecasts
+  (`Weather.swift`, `WeatherDetailView.swift`) powered by Open-Meteo
+  (`api.open-meteo.com` + `geocoding-api.open-meteo.com`) with 15-minute disk
+  caching (`~/Library/Application Support/CmdBar/weather-cache.json`), optional
+  `CoreLocation` Current Location row, saved cities (`⌘S` toggle in list and
+  detail views), `↩` View Forecast / Open in Apple Weather
+  (`https://weather.apple.com/?lat=…&long=…`), `⌘↩` Copy Summary, `⌘R` Refresh,
+  optional menu bar item (`WeatherMenuBarController`, 30-minute refresh), opt-in
+  read-only AI Built-in Tools (`get_weather`, `list_saved_locations`), and
+  **Settings → Weather** (Enable Weather, Toggle Weather shortcut, Units
+  `System`/`Metric`/`Imperial`, Show in menu bar, and Saved Locations).
 - **Calculator**: Inline pure-Swift recursive-descent math parser in root search
   (`+`, `-`, `*`/`×`, `/`/`÷`, `^`, parentheses, implicit multiplication,
   percentages like `15% of 200` and `200 * 15%`, constants `pi`/`e`, and
@@ -333,6 +344,7 @@ CmdBar/
 │   ├── SystemCommands.swift        # Native macOS system actions, NSAlert confirmations & CoreAudio switchers
 │   ├── Timer.swift                 # Countdown TimerManager, duration parser, notifications & sound
 │   ├── Translator.swift            # Apple Translation on-device translator, language packs & AXSelectedText
+│   ├── Weather.swift               # Open-Meteo forecast & geocoding client, WMO mapping, units & disk cache
 │   └── Windows.swift               # AXUIElement layouts, geometry helpers, open window search
 └── UI/
     ├── AISettingsView.swift        # Settings → AI pane (connections, MCP servers, quick actions, history)
@@ -341,8 +353,9 @@ CmdBar/
     ├── LauncherView.swift          # Spotlight-style SwiftUI search panel with breadcrumb & empty states
     ├── LauncherViewModel.swift     # Root/sub-view navigation, search ranking, and command execution
     ├── MapsLauncherViews.swift     # Inline MapKit Places split preview & Directions launcher UI
-    ├── MenuBarItems.swift          # Dedicated Timer & opt-in Script NSStatusItem menu bar controllers
-    └── SettingsView.swift          # macOS System Settings-style NavigationSplitView Settings UI
+    ├── MenuBarItems.swift          # Dedicated Timer, Calendar, Mail, Reminders, Weather & Script NSStatusItem controllers
+    ├── SettingsView.swift          # macOS System Settings-style NavigationSplitView Settings UI
+    └── WeatherDetailView.swift     # Weather forecast detail view (current, 24h hourly, 7-day, metrics grid)
 CmdBarTests/
 └── CmdBarTests.swift               # Swift Testing unit tests
 ```

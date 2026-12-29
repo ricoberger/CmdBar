@@ -212,7 +212,7 @@ nonisolated struct MapDirectionsResult: Equatable, Sendable {
     let routes: [MapRouteOption]
 }
 
-nonisolated struct CurrentLocationSnapshot: Equatable, Sendable {
+nonisolated struct CurrentLocationSnapshot: Codable, Equatable, Sendable {
     let latitude: Double
     let longitude: Double
     let formattedAddress: String?
@@ -439,6 +439,8 @@ final class MapsManager: NSObject {
     // Location state
     private(set) var cachedLocation: CurrentLocationSnapshot?
     private(set) var isFetchingLocation = false
+    private(set) var locationAccessState: LocationAccessState = .notDetermined
+    var onLocationAccessChanged: (() -> Void)?
 
     private var locationManager: CLLocationManager?
     private var pendingLocationContinuations: [CheckedContinuation<CLLocation?, Never>] = []
@@ -453,12 +455,57 @@ final class MapsManager: NSObject {
 
     override init() {
         super.init()
+        let manager = ensureLocationManager()
+        let state = Self.mapAuthorizationStatus(manager.authorizationStatus)
+        locationAccessState = state
+        if state != .denied {
+            cachedLocation = Self.loadPersistedLocation()
+        }
+    }
+
+    private static func deletePersistedLocation() {
+        guard let url = persistedLocationURL() else { return }
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    private static func persistedLocationURL() -> URL? {
+        guard let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+            return nil
+        }
+        return appSupport
+            .appendingPathComponent("CmdBar", isDirectory: true)
+            .appendingPathComponent("last-location.json")
+    }
+
+    private static func loadPersistedLocation() -> CurrentLocationSnapshot? {
+        guard let url = persistedLocationURL(),
+              let data = try? Data(contentsOf: url),
+              let snapshot = try? JSONDecoder().decode(CurrentLocationSnapshot.self, from: data)
+        else { return nil }
+        return snapshot
+    }
+
+    private static func savePersistedLocation(_ snapshot: CurrentLocationSnapshot) {
+        guard let url = persistedLocationURL() else { return }
+        Task.detached(priority: .utility) {
+            do {
+                let dir = url.deletingLastPathComponent()
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                let data = try JSONEncoder().encode(snapshot)
+                try data.write(to: url, options: .atomic)
+            } catch {
+                // Best-effort cache write
+            }
+        }
     }
 
     // MARK: - Location Permissions
 
     static func currentLocationAccessState() -> LocationAccessState {
-        let status = CLLocationManager().authorizationStatus
+        mapAuthorizationStatus(CLLocationManager().authorizationStatus)
+    }
+
+    static func mapAuthorizationStatus(_ status: CLAuthorizationStatus) -> LocationAccessState {
         switch status {
         case .authorizedAlways, .authorizedWhenInUse:
             return .authorized
@@ -494,8 +541,13 @@ final class MapsManager: NSObject {
     }
 
     func fetchCurrentLocation(forceRefresh: Bool = false) async -> CurrentLocationSnapshot? {
-        guard Self.currentLocationAccessState() == .authorized else {
-            return nil
+        let manager = ensureLocationManager()
+        let currentState = Self.mapAuthorizationStatus(manager.authorizationStatus)
+        if currentState != locationAccessState {
+            locationAccessState = currentState
+        }
+        guard currentState == .authorized else {
+            return currentState == .denied ? nil : cachedLocation
         }
 
         if !forceRefresh,
@@ -504,7 +556,6 @@ final class MapsManager: NSObject {
             return cached
         }
 
-        let manager = ensureLocationManager()
         isFetchingLocation = true
         defer { isFetchingLocation = false }
 
@@ -541,30 +592,25 @@ final class MapsManager: NSObject {
             capturedAt: Date()
         )
         cachedLocation = snapshot
+        Self.savePersistedLocation(snapshot)
         return snapshot
     }
 
     private func fetchSingleLiveLocation(fallbackManager: CLLocationManager) async -> CLLocation? {
-        await withTaskGroup(of: CLLocation?.self) { group in
-            group.addTask {
-                do {
-                    for try await update in CLLocationUpdate.liveUpdates(.default) {
-                        if let loc = update.location {
-                            return loc
-                        }
-                    }
-                } catch {
-                    return nil
+        await withCheckedContinuation { continuation in
+            let wasEmpty = pendingLocationContinuations.isEmpty
+            pendingLocationContinuations.append(continuation)
+
+            if wasEmpty {
+                fallbackManager.startUpdatingLocation()
+                locationTimeoutTask?.cancel()
+                locationTimeoutTask = Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(10))
+                    guard !Task.isCancelled, let self else { return }
+                    self.locationManager?.stopUpdatingLocation()
+                    self.resolvePendingLocations(with: self.locationManager?.location)
                 }
-                return nil
             }
-            group.addTask {
-                try? await Task.sleep(for: .seconds(6))
-                return nil
-            }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first ?? fallbackManager.location
         }
     }
 
@@ -1129,9 +1175,19 @@ extension MapsManager: CLLocationManagerDelegate {
 
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         let status = manager.authorizationStatus
-        if status == .denied || status == .restricted {
-            Task { @MainActor in
+        Task { @MainActor in
+            let newState = Self.mapAuthorizationStatus(status)
+            let previousState = self.locationAccessState
+            self.locationAccessState = newState
+            if newState == .denied {
+                self.cachedLocation = nil
+                Self.deletePersistedLocation()
                 self.resolvePendingLocations(with: nil)
+            } else if newState == .authorized, self.cachedLocation == nil {
+                self.cachedLocation = Self.loadPersistedLocation()
+            }
+            if newState != previousState {
+                self.onLocationAccessChanged?()
             }
         }
     }
