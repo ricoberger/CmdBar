@@ -23,6 +23,7 @@ Welcome to the **CmdBar** documentation.
 | [Dictation](commands/dictation.md)                         | On-device speech-to-text with live waveform and auto-paste                                                   |
 | [Emoji](commands/emoji.md)                                 | Unicode 16.0 emoji grid with frecency ranking and skin tones                                                 |
 | [Files](commands/files.md)                                 | fzf-style full-path fuzzy finder for files and folders                                                       |
+| [Mail](commands/mail.md)                                   | Search Apple Mail across Inbox and folders, triage messages, and compose drafts                              |
 | [Menu Bar](commands/menu-bar.md)                           | Search and trigger menu bar items of the frontmost app                                                       |
 | [Notes](commands/notes.md)                                 | Search and create Apple Notes                                                                                |
 | [Quicklinks](commands/quicklinks.md)                       | Static and parameterized URLs, app deep links, folders, aliases, and fallbacks                               |

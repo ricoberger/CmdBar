@@ -19,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private var statusItem: NSStatusItem?
     private var timerMenuBar: TimerMenuBarController?
     private var calendarMenuBar: CalendarMenuBarController?
+    private var mailMenuBar: MailMenuBarController?
     private var remindersMenuBar: RemindersMenuBarController?
     private var scriptMenuBar: ScriptMenuBarController?
     private var panel: FloatingPanel?
@@ -29,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private let updateCheckService = UpdateCheckService()
     private let timerManager = TimerManager()
     private let calendarManager = CalendarManager()
+    private let mailManager = MailManager()
     private let notesManager = NotesManager()
     private let remindersManager = RemindersManager()
     private let translatorManager = TranslatorManager()
@@ -71,6 +73,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         static let openAINewChat: UInt32 = 23
         static let openAIHistory: UInt32 = 24
         static let openDeveloperTools: UInt32 = 25
+        static let openMail: UInt32 = 26
         static let windowLayoutBase: UInt32 = 100
         static let scriptSourceBase: UInt32 = 200
         static let systemActionBase: UInt32 = 300
@@ -96,6 +99,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         let builtInAITools = AIBuiltInToolRegistry(
             settings: settings,
             calendarManager: calendarManager,
+            mailManager: mailManager,
             remindersManager: remindersManager,
             notesManager: notesManager,
             timerManager: timerManager,
@@ -117,6 +121,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             updateCheckService: updateCheckService,
             timerManager: timerManager,
             calendarManager: calendarManager,
+            mailManager: mailManager,
             notesManager: notesManager,
             remindersManager: remindersManager,
             translatorManager: translatorManager,
@@ -146,6 +151,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
         viewModel.onSaveQRCodePNG = { [weak self] pngData in
             self?.presentQRCodeSavePanel(pngData: pngData)
+        }
+        viewModel.onMailChanged = { [weak self] in
+            self?.mailMenuBar?.refresh()
         }
 
         UNUserNotificationCenter.current().delegate = self
@@ -192,6 +200,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             }
             self.timerMenuBar?.update()
             self.calendarMenuBar?.update()
+            self.mailMenuBar?.update()
             self.remindersMenuBar?.update()
             self.scriptMenuBar?.sync()
             if self.panel?.isVisible == true {
@@ -221,6 +230,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         settings.onCalendarDisplayChanged = { [weak self] in
             self?.calendarMenuBar?.update()
         }
+        settings.onMailDisplayChanged = { [weak self] in
+            self?.mailMenuBar?.update()
+        }
         settings.onRemindersDisplayChanged = { [weak self] in
             self?.remindersMenuBar?.update()
         }
@@ -238,6 +250,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         timerManager.stop()
         timerMenuBar?.removeStatusItem()
         calendarMenuBar?.removeStatusItem()
+        mailMenuBar?.removeStatusItem()
         remindersMenuBar?.removeStatusItem()
         scriptMenuBar?.stopAll()
         clipboardMonitor?.stop()
@@ -289,6 +302,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         if settings.isCommandEnabled(.calendar), let calendarHotkey = settings.calendarHotkey {
             hotkeyManager.register(id: HotkeyID.openCalendar, hotkey: calendarHotkey) { [weak self] in
                 self?.toggleLauncher(rootCommand: .calendar)
+            }
+        }
+
+        if settings.isCommandEnabled(.mail), let mailHotkey = settings.mailHotkey {
+            hotkeyManager.register(id: HotkeyID.openMail, hotkey: mailHotkey) { [weak self] in
+                self?.toggleLauncher(rootCommand: .mail)
             }
         }
 
@@ -547,6 +566,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         )
         remindersController.update()
         self.remindersMenuBar = remindersController
+
+        let mailController = MailMenuBarController(
+            settings: settings,
+            mailManager: mailManager,
+            onOpenMail: { [weak self] in
+                self?.showLauncher(rootCommand: .mail)
+            }
+        )
+        mailController.update()
+        self.mailMenuBar = mailController
 
         let scriptController = ScriptMenuBarController(
             scripts: scripts,
@@ -1148,6 +1177,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             // When creating a new calendar event, note, reminder, or script form, let text fields & pickers
             // handle normal typing/arrows/Return, while intercepting Esc and Cmd+Return.
             if self.viewModel.isCreatingCalendarEvent
+                || self.viewModel.isCreatingMailDraft
                 || self.viewModel.isCreatingNote
                 || self.viewModel.isCreatingReminder
                 || self.viewModel.isShowingScriptForm {
@@ -1159,6 +1189,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                     if mods.contains(.command) {
                         if self.viewModel.isCreatingCalendarEvent {
                             self.viewModel.saveNewCalendarEvent()
+                        } else if self.viewModel.isCreatingMailDraft {
+                            self.viewModel.saveNewMailDraft()
                         } else if self.viewModel.isCreatingNote {
                             self.viewModel.saveNewNote()
                         } else if self.viewModel.isCreatingReminder {
@@ -1296,6 +1328,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                     self.viewModel.cycleCalendarRange(by: mods == .shift ? -1 : 1)
                     return nil
                 }
+                if self.viewModel.activeRootCommand == .mail && !self.viewModel.isCreatingMailDraft {
+                    self.viewModel.cycleMailFilter(by: mods == .shift ? -1 : 1)
+                    return nil
+                }
                 if self.viewModel.activeRootCommand == .reminders && !self.viewModel.isCreatingReminder {
                     self.viewModel.cycleRemindersFilter(by: mods == .shift ? -1 : 1)
                     return nil
@@ -1313,6 +1349,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             case kVK_ANSI_N where mods == .command:
                 if self.viewModel.activeRootCommand == .calendar && !self.viewModel.isCreatingCalendarEvent {
                     self.viewModel.beginCreateCalendarEvent()
+                    return nil
+                }
+                if self.viewModel.activeRootCommand == .mail && !self.viewModel.isCreatingMailDraft {
+                    self.viewModel.beginCreateMailDraft()
                     return nil
                 }
                 if self.viewModel.activeRootCommand == .notes && !self.viewModel.isCreatingNote {

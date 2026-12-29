@@ -41,6 +41,9 @@ final class LauncherViewModel {
 
             if query != oldValue {
                 selectedIndex = 0
+                if activeRootCommand == .mail && !isCreatingMailDraft {
+                    scheduleMailSearch(query: query)
+                }
                 rebuildResults()
             }
         }
@@ -205,6 +208,7 @@ final class LauncherViewModel {
     let currencyRateStore: CurrencyRateStore
     let timerManager: TimerManager
     let calendarManager: CalendarManager
+    let mailManager: MailManager
     let notesManager: NotesManager
     let remindersManager: RemindersManager
     let translatorManager: TranslatorManager
@@ -310,6 +314,25 @@ final class LauncherViewModel {
     private(set) var notes: [NoteItem] = []
     private(set) var noteFolders: [NoteFolderOption] = []
     private(set) var isCreatingNote: Bool = false
+    private(set) var mailMessages: [MailMessageItem] = []
+    private(set) var mailAccounts: [MailSenderOption] = []
+    private(set) var isLoadingMail: Bool = false
+    private(set) var isCreatingMailDraft: Bool = false
+    var activeMailFilter: MailFilter = .inbox {
+        didSet {
+            guard activeMailFilter != oldValue, activeRootCommand == .mail else { return }
+            selectedIndex = 0
+            loadMailData(query: query)
+            rebuildResults()
+        }
+    }
+    var newMailFrom: String = ""
+    var newMailTo: String = ""
+    var newMailSubject: String = ""
+    var newMailBody: String = ""
+    var newMailErrorMessage: String?
+    private var mailSearchTask: Task<Void, Never>?
+    var onMailChanged: (() -> Void)?
     var activeNotesFolderName: String? = nil {
         didSet {
             guard activeNotesFolderName != oldValue, activeRootCommand == .notes else { return }
@@ -404,6 +427,7 @@ final class LauncherViewModel {
         currencyRateStore: CurrencyRateStore = CurrencyRateStore(),
         timerManager: TimerManager = TimerManager(enableNotifications: false),
         calendarManager: CalendarManager = CalendarManager(),
+        mailManager: MailManager = MailManager(),
         notesManager: NotesManager = NotesManager(),
         remindersManager: RemindersManager = RemindersManager(),
         translatorManager: TranslatorManager = TranslatorManager(),
@@ -423,6 +447,7 @@ final class LauncherViewModel {
         self.currencyRateStore = currencyRateStore
         self.timerManager = timerManager
         self.calendarManager = calendarManager
+        self.mailManager = mailManager
         self.notesManager = notesManager
         self.remindersManager = remindersManager
         self.translatorManager = translatorManager
@@ -433,6 +458,7 @@ final class LauncherViewModel {
             builtInTools: AIBuiltInToolRegistry(
                 settings: settings,
                 calendarManager: calendarManager,
+                mailManager: mailManager,
                 remindersManager: remindersManager,
                 notesManager: notesManager,
                 timerManager: timerManager,
@@ -447,6 +473,7 @@ final class LauncherViewModel {
             self?.handleCompletedAssistantReply(messageID: messageID, content: content)
         }
         self.activeCalendarRange = settings.calendarRange
+        self.activeMailFilter = settings.mailFilter
         self.activeRemindersFilter = settings.remindersFilter
         self.translatorTargetLanguage = TranslatorLanguage(identifier: settings.translatorDefaultTargetLanguage)
         self.dictationActiveLanguage = DictationLanguage(identifier: settings.dictationDefaultLanguage)
@@ -484,6 +511,7 @@ final class LauncherViewModel {
             || activeQuicklink != nil
             || uninstallingApp != nil
             || isCreatingCalendarEvent
+            || isCreatingMailDraft
             || isCreatingNote
             || isCreatingReminder
             || isShowingScriptForm
@@ -507,6 +535,7 @@ final class LauncherViewModel {
             || isShowingStringInspector
             || uninstallingApp != nil
             || isCreatingCalendarEvent
+            || isCreatingMailDraft
             || isCreatingNote
             || isCreatingReminder
             || isShowingScriptForm
@@ -527,6 +556,9 @@ final class LauncherViewModel {
         }
         if isCreatingCalendarEvent {
             return "New Event"
+        }
+        if isCreatingMailDraft {
+            return "New Email"
         }
         if isCreatingNote {
             return "New Note"
@@ -692,6 +724,12 @@ final class LauncherViewModel {
 
         if isCreatingCalendarEvent {
             hints.append(FooterShortcutHint(key: "⌘↩", label: "Create"))
+            hints.append(FooterShortcutHint(key: "⎋", label: "Cancel"))
+            return hints
+        }
+
+        if isCreatingMailDraft {
+            hints.append(FooterShortcutHint(key: "⌘↩", label: "Open Draft"))
             hints.append(FooterShortcutHint(key: "⎋", label: "Cancel"))
             return hints
         }
@@ -872,6 +910,10 @@ final class LauncherViewModel {
                 }
             case .note:
                 hints.append(FooterShortcutHint(key: "↩", label: "Open"))
+            case .mailMessage(let message):
+                hints.append(FooterShortcutHint(key: "↩", label: "Open"))
+                hints.append(FooterShortcutHint(key: "⌘↩", label: message.isRead ? "Mark Unread" : "Mark Read"))
+                hints.append(FooterShortcutHint(key: "⌘⌫", label: "Trash"))
             case .reminder(let item):
                 hints.append(FooterShortcutHint(key: "↩", label: "Open"))
                 hints.append(FooterShortcutHint(key: "⌘↩", label: item.isCompleted ? "Uncomplete" : "Complete"))
@@ -973,6 +1015,12 @@ final class LauncherViewModel {
             }
         }
 
+        if activeRootCommand == .mail && !isCreatingMailDraft {
+            hints.append(FooterShortcutHint(key: "⇥", label: "Filter"))
+            hints.append(FooterShortcutHint(key: "⌘R", label: "Refresh"))
+            hints.append(FooterShortcutHint(key: "⌘N", label: "New"))
+        }
+
         if activeRootCommand == .notes && !isCreatingNote {
             if !noteFolders.isEmpty {
                 hints.append(FooterShortcutHint(key: "⇥", label: "Folder"))
@@ -1008,6 +1056,9 @@ final class LauncherViewModel {
         }
         if isCreatingCalendarEvent {
             return "Create a new calendar event"
+        }
+        if isCreatingMailDraft {
+            return "Compose a new email draft"
         }
         if isCreatingNote {
             return "Create a new note"
@@ -1175,6 +1226,10 @@ final class LauncherViewModel {
         self.isLoadingScript = false
         self.isCreatingCalendarEvent = false
         self.newEventErrorMessage = nil
+        self.isCreatingMailDraft = false
+        self.newMailErrorMessage = nil
+        self.mailSearchTask?.cancel()
+        self.mailSearchTask = nil
         self.isCreatingNote = false
         self.newNoteErrorMessage = nil
         self.isCreatingReminder = false
@@ -1248,6 +1303,9 @@ final class LauncherViewModel {
         } else if self.activeRootCommand == .calendar {
             activeCalendarRange = settings.calendarRange
             loadCalendarData()
+        } else if self.activeRootCommand == .mail {
+            activeMailFilter = settings.mailFilter
+            loadMailData(query: "")
         } else if self.activeRootCommand == .menuBar {
             loadMenuBarData()
         } else if self.activeRootCommand == .notes {
@@ -1343,6 +1401,9 @@ final class LauncherViewModel {
         } else if command == .calendar {
             activeCalendarRange = settings.calendarRange
             loadCalendarData()
+        } else if command == .mail {
+            activeMailFilter = settings.mailFilter
+            loadMailData(query: "")
         } else if command == .menuBar {
             loadMenuBarData()
         } else if command == .notes {
@@ -2594,6 +2655,110 @@ final class LauncherViewModel {
         }
     }
 
+    func cycleMailFilter(by delta: Int) {
+        guard activeRootCommand == .mail && !isCreatingMailDraft else { return }
+        let all = MailFilter.allCases
+        let currentIndex = all.firstIndex(of: activeMailFilter) ?? 0
+        let nextIndex = (currentIndex + delta + all.count) % all.count
+        activeMailFilter = all[nextIndex]
+    }
+
+    func scheduleMailSearch(query searchText: String) {
+        mailSearchTask?.cancel()
+        let filter = activeMailFilter
+        let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let manager = mailManager
+        isLoadingMail = true
+        mailSearchTask = Task { [weak self] in
+            if !trimmed.isEmpty {
+                try? await Task.sleep(nanoseconds: 120_000_000)
+            }
+            guard !Task.isCancelled else { return }
+            let result = await Task.detached(priority: .userInitiated) {
+                manager.loadMessages(filter: filter, query: trimmed, limit: 200)
+            }.value
+            guard !Task.isCancelled, let self else { return }
+            self.applyMailLoadResult(result)
+        }
+    }
+
+    func loadMailData(query searchText: String = "") {
+        mailSearchTask?.cancel()
+        let filter = activeMailFilter
+        let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let manager = mailManager
+        isLoadingMail = true
+        mailSearchTask = Task { [weak self] in
+            let result = await Task.detached(priority: .userInitiated) {
+                manager.loadMessages(filter: filter, query: trimmed, limit: 200)
+            }.value
+            guard !Task.isCancelled, let self else { return }
+            self.applyMailLoadResult(result)
+        }
+    }
+
+    private func applyMailLoadResult(_ result: MailLoadResult) {
+        isLoadingMail = false
+        switch result {
+        case .success(let loaded):
+            mailMessages = loaded
+            emptyStateMessage = nil
+            emptyStateActionTitle = nil
+            emptyStateAction = nil
+
+        case .permissionDenied:
+            mailMessages = []
+            emptyStateMessage = "Full Disk Access is required to search Apple Mail."
+            emptyStateActionTitle = "Open Full Disk Access Settings"
+            emptyStateAction = {
+                Safari.openFullDiskAccessSettings()
+            }
+
+        case .failure(let message):
+            mailMessages = []
+            emptyStateMessage = message
+            emptyStateActionTitle = nil
+            emptyStateAction = nil
+        }
+
+        if activeRootCommand == .mail && !isCreatingMailDraft {
+            rebuildResults()
+        }
+    }
+
+    func beginCreateMailDraft() {
+        guard activeRootCommand == .mail else { return }
+        mailAccounts = mailManager.loadSendableAccounts()
+        newMailFrom = ""
+        newMailTo = ""
+        newMailSubject = ""
+        newMailBody = ""
+        newMailErrorMessage = nil
+        isCreatingMailDraft = true
+        statusMessage = nil
+    }
+
+    func saveNewMailDraft() {
+        guard isCreatingMailDraft else { return }
+        let from = newMailFrom.trimmingCharacters(in: .whitespacesAndNewlines)
+        let to = newMailTo
+        let subject = newMailSubject
+        let body = newMailBody
+        do {
+            try mailManager.createDraft(
+                from: from.isEmpty ? nil : from,
+                to: to,
+                subject: subject,
+                body: body
+            )
+            isCreatingMailDraft = false
+            newMailErrorMessage = nil
+            onDismiss?()
+        } catch {
+            newMailErrorMessage = error.localizedDescription
+        }
+    }
+
     func cycleNotesFolder(by delta: Int) {
         guard activeRootCommand == .notes && !isCreatingNote, !noteFolders.isEmpty else { return }
         let choices: [String?] = [nil] + noteFolders.map(\.name)
@@ -2811,6 +2976,14 @@ final class LauncherViewModel {
             isCreatingCalendarEvent = false
             newEventErrorMessage = nil
             loadCalendarData()
+            rebuildResults()
+            return
+        }
+
+        if isCreatingMailDraft {
+            isCreatingMailDraft = false
+            newMailErrorMessage = nil
+            loadMailData(query: query)
             rebuildResults()
             return
         }
@@ -3247,6 +3420,10 @@ final class LauncherViewModel {
         systemSettingsPanes = []
         isCreatingCalendarEvent = false
         newEventErrorMessage = nil
+        isCreatingMailDraft = false
+        newMailErrorMessage = nil
+        mailSearchTask?.cancel()
+        mailSearchTask = nil
         isCreatingNote = false
         newNoteErrorMessage = nil
         isCreatingReminder = false
@@ -3296,6 +3473,7 @@ final class LauncherViewModel {
         guard !isEmojiGridActive,
               uninstallingApp == nil,
               !isCreatingCalendarEvent,
+              !isCreatingMailDraft,
               !isCreatingNote,
               !isCreatingReminder,
               !isShowingScriptForm,
@@ -3461,6 +3639,10 @@ final class LauncherViewModel {
             rebuildResults()
             return
         }
+        if activeRootCommand == .mail && !isCreatingMailDraft {
+            loadMailData(query: query)
+            return
+        }
         if isShowingTimestampConverter {
             rebuildResults()
             return
@@ -3522,6 +3704,33 @@ final class LauncherViewModel {
             rebuildResults()
             if !results.isEmpty {
                 selectedIndex = min(prevIndex, results.count - 1)
+            }
+        case .mailMessage(let message):
+            let prevIndex = selectedIndex
+            let manager = mailManager
+            mailMessages.removeAll { $0.id == message.id }
+            rebuildResults()
+            if !results.isEmpty {
+                selectedIndex = min(prevIndex, results.count - 1)
+            }
+            statusMessage = "Moved \"\(message.subject)\" to Trash"
+            Task { [weak self] in
+                do {
+                    try await Task.detached(priority: .userInitiated) {
+                        try manager.trashMessage(messageIDHeader: message.messageIDHeader)
+                    }.value
+                    guard let self else { return }
+                    self.onMailChanged?()
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                    guard self.activeRootCommand == .mail, !self.isCreatingMailDraft else { return }
+                    self.loadMailData(query: self.query)
+                } catch {
+                    guard let self else { return }
+                    self.statusMessage = error.localizedDescription
+                    if self.activeRootCommand == .mail && !self.isCreatingMailDraft {
+                        self.loadMailData(query: self.query)
+                    }
+                }
             }
         case .reminder(let item):
             let prevIndex = selectedIndex
@@ -3747,6 +3956,60 @@ final class LauncherViewModel {
         case .note(let note):
             onDismiss?()
             NotesManager.openInNotes(note: note)
+
+        case .mailMessage(let message):
+            if copyOnly {
+                let targetIsRead = !message.isRead
+                let prevIndex = selectedIndex
+                if let idx = mailMessages.firstIndex(where: { $0.id == message.id }) {
+                    let updated = MailMessageItem(
+                        id: message.id,
+                        rowID: message.rowID,
+                        messageIDHeader: message.messageIDHeader,
+                        subject: message.subject,
+                        senderName: message.senderName,
+                        senderAddress: message.senderAddress,
+                        snippet: message.snippet,
+                        mailboxURL: message.mailboxURL,
+                        folderName: message.folderName,
+                        dateReceived: message.dateReceived,
+                        isRead: targetIsRead,
+                        isFlagged: message.isFlagged
+                    )
+                    if activeMailFilter == .unread && targetIsRead {
+                        mailMessages.remove(at: idx)
+                    } else {
+                        mailMessages[idx] = updated
+                    }
+                    rebuildResults()
+                    if !results.isEmpty {
+                        selectedIndex = min(prevIndex, results.count - 1)
+                    }
+                }
+                statusMessage = targetIsRead ? "Marked as read" : "Marked as unread"
+                let manager = mailManager
+                Task { [weak self] in
+                    do {
+                        try await Task.detached(priority: .userInitiated) {
+                            try manager.setReadStatus(messageIDHeader: message.messageIDHeader, isRead: targetIsRead)
+                        }.value
+                        guard let self else { return }
+                        self.onMailChanged?()
+                        try? await Task.sleep(nanoseconds: 500_000_000)
+                        guard self.activeRootCommand == .mail, !self.isCreatingMailDraft else { return }
+                        self.loadMailData(query: self.query)
+                    } catch {
+                        guard let self else { return }
+                        self.statusMessage = error.localizedDescription
+                        if self.activeRootCommand == .mail && !self.isCreatingMailDraft {
+                            self.loadMailData(query: self.query)
+                        }
+                    }
+                }
+            } else {
+                onDismiss?()
+                MailManager.openInMail(message: message)
+            }
 
         case .reminder(let item):
             if copyOnly {
@@ -5039,6 +5302,8 @@ final class LauncherViewModel {
             return buildAppsResults(query: trimmed)
         case .calendar:
             return buildCalendarResults(query: trimmed)
+        case .mail:
+            return buildMailResults(query: trimmed)
         case .menuBar:
             return buildMenuBarResults(query: trimmed)
         case .notes:
@@ -5857,6 +6122,57 @@ final class LauncherViewModel {
 
     private func buildFilesResults(query trimmed: String) -> [SearchResult] {
         mapFileMatches(Files.search(indexData: files.indexData, query: trimmed, limit: 50))
+    }
+
+    private func buildMailResults(query trimmed: String) -> [SearchResult] {
+        if emptyStateActionTitle != nil {
+            return []
+        }
+
+        if mailMessages.isEmpty {
+            if isLoadingMail {
+                emptyStateMessage = "Loading messages…"
+            } else if !trimmed.isEmpty {
+                emptyStateMessage = "No matching messages"
+            } else {
+                switch activeMailFilter {
+                case .inbox: emptyStateMessage = "No messages in Inbox"
+                case .unread: emptyStateMessage = "No unread messages"
+                case .flagged: emptyStateMessage = "No flagged messages"
+                case .sent: emptyStateMessage = "No sent messages"
+                case .all: emptyStateMessage = "No messages found"
+                }
+            }
+            return []
+        }
+
+        let now = Date()
+        return mailMessages.enumerated().map { idx, message in
+            let symbolName: String
+            let symbolColor: ScriptIconColor?
+            if message.isFlagged {
+                symbolName = "flag.fill"
+                symbolColor = .orange
+            } else if !message.isRead {
+                symbolName = "envelope.badge"
+                symbolColor = .blue
+            } else {
+                symbolName = "envelope.open"
+                symbolColor = nil
+            }
+            return SearchResult(
+                id: "mail-\(message.id)",
+                title: message.subject,
+                subtitle: message.formattedSubtitle(relativeTo: now),
+                category: .mail,
+                symbolName: symbolName,
+                symbolColor: symbolColor,
+                badge: message.folderName,
+                appIcon: nil,
+                kind: .mailMessage(message),
+                score: 10_000 - idx
+            )
+        }
     }
 
     private func buildNotesResults(query trimmed: String) -> [SearchResult] {

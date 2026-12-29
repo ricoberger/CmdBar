@@ -12,16 +12,16 @@ Core features:
   hotkey (default `⌘Space`). Opening with an empty query shows only the enabled
   root commands in alphabetical order with **Settings** last (**AI**, **Apps**,
   **Calendar**, **Clipboard**, **Developer Tools**, **Dictation**, **Emoji**,
-  **Files**, **Menu Bar**, **Notes**, **Quicklinks**, **Reminders**, **Safari**,
-  **Scripts**, **Stocks**, **System**, **Timer**, **Translator**, **Windows**,
-  **Settings**), plus any active timers or available update at the top.
-  Searching from root searches enabled root commands, subcommands, custom script
-  sources, quicklinks (including inline `<alias> <arg>` triggers), apps, window
-  layouts, and inline calculator/converter expressions (with **Ask AI** and
-  fallback-enabled **Quicklinks** when nothing matches locally) while excluding
-  individual files, clipboard entries, open windows, menu bar items, emojis, and
-  Safari tabs/bookmarks. Pressing `⎋` inside a sub-view navigates back one
-  level; `⌫` only deletes text.
+  **Files**, **Mail**, **Menu Bar**, **Notes**, **Quicklinks**, **Reminders**,
+  **Safari**, **Scripts**, **Stocks**, **System**, **Timer**, **Translator**,
+  **Windows**, **Settings**), plus any active timers or available update at the
+  top. Searching from root searches enabled root commands, subcommands, custom
+  script sources, quicklinks (including inline `<alias> <arg>` triggers), apps,
+  window layouts, and inline calculator/converter expressions (with **Ask AI**
+  and fallback-enabled **Quicklinks** when nothing matches locally) while
+  excluding individual files, clipboard entries, open windows, menu bar items,
+  emojis, and Safari tabs/bookmarks. Pressing `⎋` inside a sub-view navigates
+  back one level; `⌫` only deletes text.
 - **AI & MCP**: Native AI Chat, Quick Actions, and SQLite chat history
   (`Features/AI/`, `~/Library/Application Support/CmdBar/ai-chats.sqlite`)
   supporting on-device **Apple Intelligence** (`FoundationModels`) and HTTP API
@@ -36,9 +36,9 @@ Core features:
   local text/code/RTF/PDF extraction via `PDFKit` and auto-downscaled base64
   images for HTTP models, persisted in `message_attachments` in
   `ai-chats.sqlite`, with Apple Intelligence image guard), opt-in **Built-in
-  Tools** (`AIBuiltInTools.swift`) exposing Calendar, Clipboard, Files, Notes,
-  Reminders, Safari, Scripts (`@cmdbar.ai`-aware), Stocks, and Timer to HTTP
-  chat models (gated off by default via per-feature toggles,
+  Tools** (`AIBuiltInTools.swift`) exposing Calendar, Clipboard, Files, Mail,
+  Notes, Reminders, Safari, Scripts (`@cmdbar.ai`-aware), Stocks, and Timer to
+  HTTP chat models (gated off by default via per-feature toggles,
   `disabledRootCommands`, and a global **Allow write actions** toggle in
   **Settings → AI → Built-in Tools**, round-tripped in `SettingsSnapshot`), and
   a zero-dependency **Model Context Protocol (MCP)** client (`MCPModels.swift`,
@@ -117,6 +117,17 @@ Core features:
     JSON + `exp` caption, `↩` Paste / `⌘↩` Copy / `⇧↩` Newline). Configurable in
     **Settings → Developer Tools** (optional global shortcut, `AXSelectedText`
     auto-fill, default generator lengths, and random string character sets).
+- **Mail**: Read-only SQLite Apple Mail integration (`Mail.swift`) querying
+  `~/Library/Mail/V*/MailData/Envelope Index` (via Full Disk Access) with inline
+  filter dropdown (**Inbox**, **Unread**, **Flagged**, **Sent**, **All Mail**
+  excluding Trash/Junk; `⇥` / `⇧⇥` cycles filters), direct SQLite search across
+  all folders, `↩` Open in Mail (`message://`), `⌘↩` Toggle Read/Unread, `⌘⌫`
+  Move to Trash, `⌘N` in-panel Compose form opening a visible draft in Apple
+  Mail, `⌘R` Refresh, optional unread Inbox menu bar item
+  (`MailMenuBarController`), `.emlx` body extraction for opt-in AI Built-in
+  Tools (`list_messages`, `get_message`, `create_draft`, `set_read_status`), and
+  **Settings → Mail** (Enable Mail, Toggle Mail shortcut, Default Filter, Show
+  in menu bar).
 - **Menu Bar**: Indexes enabled leaf menu bar items of the frontmost app
   (`previousApp`) via Accessibility (`AXUIElement`) in `MenuBar.swift`
   (excluding Apple menu, separators, disabled items, and non-leaf submenu
@@ -277,6 +288,7 @@ CmdBar/
 │   ├── Dictation.swift             # SpeechAnalyzer/SpeechTranscriber on-device dictation & AVCaptureSession capture
 │   ├── Emoji.swift                 # Bundled Unicode emoji catalog, skin-tone rendering & search
 │   ├── Files.swift                 # mmap-backed UTF-8 file/folder index (files.index), exclusions & open/reveal
+│   ├── Mail.swift                  # Read-only Envelope Index SQLite search, .emlx parser, message:// open & AppleScript triage/drafts
 │   ├── MenuBar.swift               # AXUIElement menu bar indexing, shortcut decoding & item triggering
 │   ├── Notes.swift                 # Read-only NoteStore.sqlite search, applenotes:// open & AppleScript creation
 │   ├── Quicklinks.swift            # Parameterized URL/deep-link/folder shortcuts, alias triggers & fallbacks

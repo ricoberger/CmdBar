@@ -7,15 +7,15 @@ you enable.
 All permissions can be checked and managed under **Settings → General →
 Permissions**.
 
-| Permission             | Used By                                                                                    | Notes                                                                                                                             |
-| ---------------------- | ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| **Accessibility**      | Windows, Menu Bar, Auto-paste (`⌘V`), Translator & AI Quick Actions selected-text pre-fill | Required for moving/resizing windows, listing open windows, reading app menu bars, synthetic paste, and reading `AXSelectedText`. |
-| **Full Disk Access**   | Safari (Bookmarks & Reading List), Notes                                                   | Required to read `~/Library/Safari/Bookmarks.plist` and Apple Notes' `NoteStore.sqlite` (read-only).                              |
-| **Automation**         | Safari (Tabs), Notes (Create Note)                                                         | Prompted automatically by macOS when listing/focusing Safari tabs or creating a note via AppleScript.                             |
-| **Calendar**           | Calendar                                                                                   | EventKit access to read upcoming events and create new events.                                                                    |
-| **Reminders**          | Reminders                                                                                  | EventKit access to read, complete, delete, and create reminders.                                                                  |
-| **Microphone**         | Dictation                                                                                  | Audio input capture for on-device speech-to-text.                                                                                 |
-| **Speech Recognition** | Dictation                                                                                  | Apple `SpeechAnalyzer` / `SpeechTranscriber` on-device transcription.                                                             |
+| Permission             | Used By                                                                                    | Notes                                                                                                                                                |
+| ---------------------- | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Accessibility**      | Windows, Menu Bar, Auto-paste (`⌘V`), Translator & AI Quick Actions selected-text pre-fill | Required for moving/resizing windows, listing open windows, reading app menu bars, synthetic paste, and reading `AXSelectedText`.                    |
+| **Full Disk Access**   | Safari (Bookmarks & Reading List), Notes, Mail                                             | Required to read `~/Library/Safari/Bookmarks.plist`, Apple Notes' `NoteStore.sqlite`, and Apple Mail's `Envelope Index` / `.emlx` files (read-only). |
+| **Automation**         | Safari (Tabs), Notes (Create Note), Mail (Read/Unread, Trash, Compose Draft)               | Prompted automatically by macOS when interacting with Safari, Notes, or Mail via AppleScript.                                                        |
+| **Calendar**           | Calendar                                                                                   | EventKit access to read upcoming events and create new events.                                                                                       |
+| **Reminders**          | Reminders                                                                                  | EventKit access to read, complete, delete, and create reminders.                                                                                     |
+| **Microphone**         | Dictation                                                                                  | Audio input capture for on-device speech-to-text.                                                                                                    |
+| **Speech Recognition** | Dictation                                                                                  | Apple `SpeechAnalyzer` / `SpeechTranscriber` on-device transcription.                                                                                |
 
 ## Troubleshooting: Permissions Not Recognized After Switching Builds
 

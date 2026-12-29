@@ -237,6 +237,7 @@ nonisolated struct SettingsSnapshot: Codable, Equatable, Sendable {
     var aiHistoryHotkey: HotkeyCombo?
     var appsHotkey: HotkeyCombo?
     var calendarHotkey: HotkeyCombo?
+    var mailHotkey: HotkeyCombo?
     var menuBarHotkey: HotkeyCombo?
     var notesHotkey: HotkeyCombo?
     var remindersHotkey: HotkeyCombo?
@@ -275,6 +276,7 @@ nonisolated struct SettingsSnapshot: Codable, Equatable, Sendable {
     var clipboardRetentionDays: Int?
     var showTimerInMenuBar: Bool?
     var showCalendarInMenuBar: Bool?
+    var showMailInMenuBar: Bool?
     var showRemindersInMenuBar: Bool?
     var timerPresets: [String]?
     var emojiSkinTone: EmojiSkinTone?
@@ -285,6 +287,7 @@ nonisolated struct SettingsSnapshot: Codable, Equatable, Sendable {
     var favoriteCommandIDs: [String]?
     var quicklinks: [Quicklink]?
     var calendarRange: CalendarRange?
+    var mailFilter: MailFilter?
     var remindersFilter: ReminderFilter?
     var translatorDefaultTargetLanguage: String?
     var translatorFallbackTargetLanguage: String?
@@ -404,6 +407,21 @@ final class SettingsStore {
 
     var menuBarHotkey: HotkeyCombo? {
         didSet { saveOptionalCodable(menuBarHotkey, forKey: Keys.menuBarHotkey); onHotkeysChanged?() }
+    }
+
+    var mailHotkey: HotkeyCombo? {
+        didSet { saveOptionalCodable(mailHotkey, forKey: Keys.mailHotkey); onHotkeysChanged?() }
+    }
+
+    var mailFilter: MailFilter {
+        didSet { defaults.set(mailFilter.rawValue, forKey: Keys.mailFilter) }
+    }
+
+    var showMailInMenuBar: Bool {
+        didSet {
+            defaults.set(showMailInMenuBar, forKey: Keys.showMailInMenuBar)
+            onMailDisplayChanged?()
+        }
     }
 
     var notesHotkey: HotkeyCombo? {
@@ -669,6 +687,7 @@ final class SettingsStore {
     var onScriptsDirectoryChanged: ((String) -> Void)?
     var onTimerDisplayChanged: (() -> Void)?
     var onCalendarDisplayChanged: (() -> Void)?
+    var onMailDisplayChanged: (() -> Void)?
     var onRemindersDisplayChanged: (() -> Void)?
 
     static let defaultTimerPresets: [String] = ["30m", "1h", "1h 30m"]
@@ -741,6 +760,9 @@ final class SettingsStore {
         static let calendarRange = "cmdbar.calendarRange"
         static let showCalendarInMenuBar = "cmdbar.showCalendarInMenuBar"
         static let remindersHotkey = "cmdbar.remindersHotkey"
+        static let mailHotkey = "cmdbar.mailHotkey"
+        static let mailFilter = "cmdbar.mailFilter"
+        static let showMailInMenuBar = "cmdbar.showMailInMenuBar"
         static let menuBarHotkey = "cmdbar.menuBarHotkey"
         static let notesHotkey = "cmdbar.notesHotkey"
         static let remindersFilter = "cmdbar.remindersFilter"
@@ -847,6 +869,9 @@ final class SettingsStore {
         self.calendarRange = defaults.string(forKey: Keys.calendarRange).flatMap(CalendarRange.init(rawValue:)) ?? .next7Days
         self.showCalendarInMenuBar = defaults.object(forKey: Keys.showCalendarInMenuBar) as? Bool ?? false
         self.remindersHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.remindersHotkey)
+        self.mailHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.mailHotkey)
+        self.mailFilter = defaults.string(forKey: Keys.mailFilter).flatMap(MailFilter.init(rawValue:)) ?? .inbox
+        self.showMailInMenuBar = defaults.object(forKey: Keys.showMailInMenuBar) as? Bool ?? false
         self.menuBarHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.menuBarHotkey)
         self.notesHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.notesHotkey)
         self.remindersFilter = defaults.string(forKey: Keys.remindersFilter).flatMap(ReminderFilter.init(rawValue:)) ?? .all
@@ -1156,6 +1181,7 @@ final class SettingsStore {
             aiHistoryHotkey: aiHistoryHotkey,
             appsHotkey: appsHotkey,
             calendarHotkey: calendarHotkey,
+            mailHotkey: mailHotkey,
             menuBarHotkey: menuBarHotkey,
             notesHotkey: notesHotkey,
             remindersHotkey: remindersHotkey,
@@ -1190,6 +1216,7 @@ final class SettingsStore {
             clipboardRetentionDays: clipboardRetentionDays,
             showTimerInMenuBar: showTimerInMenuBar,
             showCalendarInMenuBar: showCalendarInMenuBar,
+            showMailInMenuBar: showMailInMenuBar,
             showRemindersInMenuBar: showRemindersInMenuBar,
             timerPresets: timerPresets,
             emojiSkinTone: emojiSkinTone,
@@ -1200,6 +1227,7 @@ final class SettingsStore {
             favoriteCommandIDs: favoriteCommandIDs,
             quicklinks: quicklinks,
             calendarRange: calendarRange,
+            mailFilter: mailFilter,
             remindersFilter: remindersFilter,
             translatorDefaultTargetLanguage: translatorDefaultTargetLanguage,
             translatorFallbackTargetLanguage: translatorFallbackTargetLanguage,
@@ -1239,6 +1267,7 @@ final class SettingsStore {
         aiHistoryHotkey = snapshot.aiHistoryHotkey
         appsHotkey = snapshot.appsHotkey
         calendarHotkey = snapshot.calendarHotkey
+        mailHotkey = snapshot.mailHotkey
         menuBarHotkey = snapshot.menuBarHotkey
         notesHotkey = snapshot.notesHotkey
         remindersHotkey = snapshot.remindersHotkey
@@ -1291,6 +1320,7 @@ final class SettingsStore {
         if let v = snapshot.clipboardRetentionDays, v > 0 { clipboardRetentionDays = v }
         if let v = snapshot.showTimerInMenuBar { showTimerInMenuBar = v }
         if let v = snapshot.showCalendarInMenuBar { showCalendarInMenuBar = v }
+        if let v = snapshot.showMailInMenuBar { showMailInMenuBar = v }
         if let v = snapshot.showRemindersInMenuBar { showRemindersInMenuBar = v }
         if let v = snapshot.timerPresets { timerPresets = v }
         if let v = snapshot.emojiSkinTone { emojiSkinTone = v }
@@ -1301,6 +1331,7 @@ final class SettingsStore {
         if let v = snapshot.favoriteCommandIDs { favoriteCommandIDs = v }
         if let v = snapshot.quicklinks { quicklinks = v }
         if let v = snapshot.calendarRange { calendarRange = v }
+        if let v = snapshot.mailFilter { mailFilter = v }
         if let v = snapshot.remindersFilter { remindersFilter = v }
         if let v = snapshot.translatorDefaultTargetLanguage, !v.isEmpty {
             translatorDefaultTargetLanguage = v
