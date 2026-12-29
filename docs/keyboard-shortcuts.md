@@ -15,7 +15,7 @@ in the search field.
 | `⇥` / `⇧⇥`                              | Cycle inline dropdown filters, date ranges, or Quick Switch languages                                                                           |
 | `⌘N`                                    | Create a new item (Calendar event, Mail draft, Note, Reminder, or Script form)                                                                  |
 | `⌘R`                                    | Refresh results, regenerate values, or restart Dictation                                                                                        |
-| `⌘S`                                    | Toggle Favorite on selected command (or Watchlist in **Stocks** / swap languages in **Translator**)                                             |
+| `⌘S`                                    | Toggle Favorite on selected command (or Watchlist in **Stocks** / swap languages in **Translator** / swap endpoints in **Maps**)                |
 | `⌘Y`                                    | Toggle split-pane preview (Clipboard, Files, Calendar, Reminders, and Scripts with `preview`)                                                   |
 | `⌘⌫`                                    | Delete, remove, or uninstall selected item (Top Commands row, Clipboard entry, Mail message to Trash, Reminder, active Timer, or App uninstall) |
 | `⌘,`                                    | Open **Settings**                                                                                                                               |

@@ -24,6 +24,7 @@ Welcome to the **CmdBar** documentation.
 | [Emoji](commands/emoji.md)                                 | Unicode 16.0 emoji grid with frecency ranking and skin tones                                                 |
 | [Files](commands/files.md)                                 | fzf-style full-path fuzzy finder for files and folders                                                       |
 | [Mail](commands/mail.md)                                   | Search Apple Mail across Inbox and folders, triage messages, and compose drafts                              |
+| [Maps](commands/maps.md)                                   | Search places and calculate directions and travel times with inline Apple Maps previews                      |
 | [Menu Bar](commands/menu-bar.md)                           | Search and trigger menu bar items of the frontmost app                                                       |
 | [Music](commands/music.md)                                 | Browse Apple Music playlists, songs, albums, and artists and start playback                                  |
 | [Notes](commands/notes.md)                                 | Search and create Apple Notes                                                                                |

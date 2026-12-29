@@ -12,11 +12,11 @@ Core features:
   hotkey (default `⌘Space`). Opening with an empty query shows only the enabled
   root commands in alphabetical order with **Settings** last (**AI**, **Apps**,
   **Calendar**, **Clipboard**, **Developer Tools**, **Dictation**, **Emoji**,
-  **Files**, **Mail**, **Menu Bar**, **Music**, **Notes**, **Podcasts**,
-  **Quicklinks**, **Reminders**, **Safari**, **Scripts**, **Stocks**,
-  **System**, **Timer**, **Translator**, **Windows**, **Settings**), plus any
-  active timers or available update at the top. Searching from root searches
-  enabled root commands, subcommands, custom script sources, quicklinks
+  **Files**, **Mail**, **Maps**, **Menu Bar**, **Music**, **Notes**,
+  **Podcasts**, **Quicklinks**, **Reminders**, **Safari**, **Scripts**,
+  **Stocks**, **System**, **Timer**, **Translator**, **Windows**, **Settings**),
+  plus any active timers or available update at the top. Searching from root
+  searches enabled root commands, subcommands, custom script sources, quicklinks
   (including inline `<alias> <arg>` triggers), apps, window layouts, and inline
   calculator/converter expressions (with **Ask AI** and fallback-enabled
   **Quicklinks** when nothing matches locally) while excluding individual files,
@@ -38,8 +38,8 @@ Core features:
   images for HTTP models, persisted in `message_attachments` in
   `ai-chats.sqlite`, with Apple Intelligence image guard), opt-in **Built-in
   Tools** (`AIBuiltInTools.swift`) exposing Calendar, Clipboard, Files, Mail,
-  Notes, Reminders, Safari, Scripts (`@cmdbar.ai`-aware), Stocks, and Timer to
-  HTTP chat models (gated off by default via per-feature toggles,
+  Maps, Notes, Reminders, Safari, Scripts (`@cmdbar.ai`-aware), Stocks, and
+  Timer to HTTP chat models (gated off by default via per-feature toggles,
   `disabledRootCommands`, and a global **Allow write actions** toggle in
   **Settings → AI → Built-in Tools**, round-tripped in `SettingsSnapshot`), and
   a zero-dependency **Model Context Protocol (MCP)** client (`MCPModels.swift`,
@@ -129,6 +129,20 @@ Core features:
   Tools (`list_messages`, `get_message`, `create_draft`, `set_read_status`), and
   **Settings → Mail** (Enable Mail, Toggle Mail shortcut, Default Filter, Show
   in menu bar).
+- **Maps**: Native Apple `MapKit` + optional `CoreLocation` place search and
+  directions/ETA viewer (`Maps.swift`, `MapsLauncherViews.swift`) with an inline
+  search-bar mode dropdown (**Places**, **Directions**; `⇥` / `⇧⇥` cycles
+  modes), split-pane inline SwiftUI `Map` preview with place metadata (`↩` Open
+  in Apple Maps, `⌘↩` Copy Address, `⌘D` Directions to Place), two-field
+  Origin/Destination **Directions** with `MKLocalSearchCompleter` autocomplete
+  (`↑`/`↓` navigate suggestions or switch fields, `⌘S` swap, `⌘1`–`⌘4` switch
+  **Driving**, **Walking**, **Transit** via `calculateETA()`, and **Cycling**,
+  selectable alternate routes and route polyline preview, `↩` Calculate / Open
+  in Apple Maps, `⌘↩` Copy Summary), opt-in read-only AI Built-in Tools
+  (`search_places`, `get_directions`, `get_current_location`), optional Location
+  Services row in **Settings → General → Permissions**
+  (`com.apple.security.personal-information.location`), and **Settings → Maps**
+  (Enable Maps, Toggle Maps shortcut, Default View, Default Transport).
 - **Menu Bar**: Indexes enabled leaf menu bar items of the frontmost app
   (`previousApp`) via Accessibility (`AXUIElement`) in `MenuBar.swift`
   (excluding Apple menu, separators, disabled items, and non-leaf submenu
@@ -306,6 +320,7 @@ CmdBar/
 │   ├── Emoji.swift                 # Bundled Unicode emoji catalog, skin-tone rendering & search
 │   ├── Files.swift                 # mmap-backed UTF-8 file/folder index (files.index), exclusions & open/reveal
 │   ├── Mail.swift                  # Read-only Envelope Index SQLite search, .emlx parser, message:// open & AppleScript triage/drafts
+│   ├── Maps.swift                  # MapKit place search, directions/ETA, autocomplete & optional CoreLocation provider
 │   ├── MenuBar.swift               # AXUIElement menu bar indexing, shortcut decoding & item triggering
 │   ├── Music.swift                 # iTunesLibrary browser (Playlists/Songs/Albums/Artists) & Music.app AppleScript playback
 │   ├── Notes.swift                 # Read-only NoteStore.sqlite search, applenotes:// open & AppleScript creation
@@ -325,6 +340,7 @@ CmdBar/
     ├── HotkeyRecorderView.swift    # Required & optional shortcut recorders for Settings
     ├── LauncherView.swift          # Spotlight-style SwiftUI search panel with breadcrumb & empty states
     ├── LauncherViewModel.swift     # Root/sub-view navigation, search ranking, and command execution
+    ├── MapsLauncherViews.swift     # Inline MapKit Places split preview & Directions launcher UI
     ├── MenuBarItems.swift          # Dedicated Timer & opt-in Script NSStatusItem menu bar controllers
     └── SettingsView.swift          # macOS System Settings-style NavigationSplitView Settings UI
 CmdBarTests/

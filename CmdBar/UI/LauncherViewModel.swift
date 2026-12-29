@@ -43,6 +43,8 @@ final class LauncherViewModel {
                 selectedIndex = 0
                 if activeRootCommand == .mail && !isCreatingMailDraft {
                     scheduleMailSearch(query: query)
+                } else if activeRootCommand == .maps && activeMapsViewMode == .places {
+                    scheduleMapsPlacesSearch(query: query)
                 } else if activeRootCommand == .podcasts && (activePodcastShow != nil || activePodcastsFilter == .episodes) {
                     schedulePodcastsSearch(query: query)
                 }
@@ -211,6 +213,7 @@ final class LauncherViewModel {
     let timerManager: TimerManager
     let calendarManager: CalendarManager
     let mailManager: MailManager
+    let mapsManager: MapsManager
     let musicManager: MusicManager
     let notesManager: NotesManager
     let podcastsManager: PodcastsManager
@@ -369,6 +372,72 @@ final class LauncherViewModel {
     }
     private(set) var activePodcastShow: PodcastShow?
     private var podcastsSearchTask: Task<Void, Never>?
+
+    // Maps state
+    enum MapsDirectionsField: Equatable {
+        case origin
+        case destination
+    }
+
+    var activeMapsViewMode: MapsViewMode = .places {
+        didSet {
+            guard activeMapsViewMode != oldValue, activeRootCommand == .maps else { return }
+            mapsManager.clearAutocomplete()
+            if activeMapsViewMode == .places {
+                mapsDirectionsFromPlaces = false
+                if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    scheduleMapsPlacesSearch(query: query)
+                } else {
+                    rebuildResults()
+                }
+            } else {
+                mapsActiveDirectionsField = MapsManager.currentLocationAccessState() == .authorized || !mapsOriginText.isEmpty
+                    ? .destination
+                    : .origin
+                rebuildResults()
+            }
+        }
+    }
+    var mapsTransportMode: MapsTransportMode = .driving
+    var mapsOriginText: String = ""
+    var mapsDestinationText: String = ""
+    var mapsActiveDirectionsField: MapsDirectionsField = .destination
+    var mapsSelectedSuggestionIndex: Int = 0
+    var mapsSelectedRouteIndex: Int = 0
+    private(set) var mapsDirectionsFromPlaces: Bool = false
+    private var mapsPlacesSearchTask: Task<Void, Never>?
+    private var mapsDirectionsTask: Task<Void, Never>?
+    private var lastMapsDirectionsKey: String?
+
+    var isShowingMapsPlaces: Bool {
+        activeRootCommand == .maps && activeMapsViewMode == .places
+    }
+
+    var isShowingMapsDirections: Bool {
+        activeRootCommand == .maps && activeMapsViewMode == .directions
+    }
+
+    var selectedMapPlace: MapPlace? {
+        guard isShowingMapsPlaces, let selected = selectedResult else { return nil }
+        if case .mapPlace(let place) = selected.kind {
+            return place
+        }
+        return nil
+    }
+
+    var mapsSuggestions: [MapPlaceSuggestion] {
+        mapsManager.suggestions
+    }
+
+    var mapsDirectionsResult: MapDirectionsResult? {
+        mapsManager.directionsResult
+    }
+
+    var selectedMapsRoute: MapRouteOption? {
+        guard let routes = mapsDirectionsResult?.routes, !routes.isEmpty else { return nil }
+        let idx = min(max(0, mapsSelectedRouteIndex), routes.count - 1)
+        return routes[idx]
+    }
     var activeNotesFolderName: String? = nil {
         didSet {
             guard activeNotesFolderName != oldValue, activeRootCommand == .notes else { return }
@@ -464,6 +533,7 @@ final class LauncherViewModel {
         timerManager: TimerManager = TimerManager(enableNotifications: false),
         calendarManager: CalendarManager = CalendarManager(),
         mailManager: MailManager = MailManager(),
+        mapsManager: MapsManager? = nil,
         musicManager: MusicManager = MusicManager(),
         notesManager: NotesManager = NotesManager(),
         podcastsManager: PodcastsManager = PodcastsManager(),
@@ -484,8 +554,10 @@ final class LauncherViewModel {
         self.updateCheckService = updateCheckService
         self.currencyRateStore = currencyRateStore
         self.timerManager = timerManager
+        let resolvedMapsManager = mapsManager ?? MapsManager()
         self.calendarManager = calendarManager
         self.mailManager = mailManager
+        self.mapsManager = resolvedMapsManager
         self.musicManager = musicManager
         self.notesManager = notesManager
         self.podcastsManager = podcastsManager
@@ -499,6 +571,7 @@ final class LauncherViewModel {
                 settings: settings,
                 calendarManager: calendarManager,
                 mailManager: mailManager,
+                mapsManager: resolvedMapsManager,
                 remindersManager: remindersManager,
                 notesManager: notesManager,
                 timerManager: timerManager,
@@ -514,6 +587,8 @@ final class LauncherViewModel {
         }
         self.activeCalendarRange = settings.calendarRange
         self.activeMailFilter = settings.mailFilter
+        self.activeMapsViewMode = settings.mapsDefaultView
+        self.mapsTransportMode = settings.mapsDefaultTransport
         self.activeMusicFilter = settings.musicFilter
         self.activePodcastsFilter = settings.podcastsFilter
         self.activeRemindersFilter = settings.remindersFilter
@@ -524,6 +599,14 @@ final class LauncherViewModel {
         }
         self.stocksService.onQuotesUpdated = { [weak self] in
             guard let self, self.activeRootCommand == .stocks else { return }
+            let prevIndex = self.selectedIndex
+            self.rebuildResults()
+            if !self.results.isEmpty {
+                self.selectedIndex = min(prevIndex, self.results.count - 1)
+            }
+        }
+        self.mapsManager.onPlacesUpdated = { [weak self] in
+            guard let self, self.isShowingMapsPlaces else { return }
             let prevIndex = self.selectedIndex
             self.rebuildResults()
             if !self.results.isEmpty {
@@ -610,6 +693,7 @@ final class LauncherViewModel {
             || isCreatingReminder
             || isShowingScriptForm
             || isShowingStockDetail
+            || isShowingMapsDirections
     }
 
     var uninstallSelectedCount: Int {
@@ -877,6 +961,26 @@ final class LauncherViewModel {
             return hints
         }
 
+        if isShowingMapsDirections {
+            if !mapsSuggestions.isEmpty {
+                hints.append(FooterShortcutHint(key: "↩", label: "Select"))
+                hints.append(FooterShortcutHint(key: "↑↓", label: "Navigate"))
+                hints.append(FooterShortcutHint(key: "⎋", label: "Dismiss"))
+                return hints
+            }
+            let currentKey = mapsDirectionsInputKey()
+            if mapsDirectionsResult != nil && lastMapsDirectionsKey == currentKey {
+                hints.append(FooterShortcutHint(key: "↩", label: "Open in Maps"))
+                hints.append(FooterShortcutHint(key: "⌘↩", label: "Copy"))
+            } else {
+                hints.append(FooterShortcutHint(key: "↩", label: "Route"))
+            }
+            hints.append(FooterShortcutHint(key: "⇥", label: "Mode"))
+            hints.append(FooterShortcutHint(key: "⌘S", label: "Swap"))
+            hints.append(FooterShortcutHint(key: "⎋", label: "Back"))
+            return hints
+        }
+
         if activeRootCommand == .translator {
             if !translatorOutputText.isEmpty {
                 hints.append(FooterShortcutHint(
@@ -996,6 +1100,10 @@ final class LauncherViewModel {
                 hints.append(FooterShortcutHint(key: "↩", label: "Open"))
                 hints.append(FooterShortcutHint(key: "⌘↩", label: message.isRead ? "Mark Unread" : "Mark Read"))
                 hints.append(FooterShortcutHint(key: "⌘⌫", label: "Trash"))
+            case .mapPlace:
+                hints.append(FooterShortcutHint(key: "↩", label: "Open in Maps"))
+                hints.append(FooterShortcutHint(key: "⌘↩", label: "Copy"))
+                hints.append(FooterShortcutHint(key: "⌘D", label: "Directions"))
             case .musicPlaylist, .musicAlbum, .musicArtist:
                 hints.append(FooterShortcutHint(key: "↩", label: "Play"))
                 hints.append(FooterShortcutHint(key: "⌘↩", label: "Open"))
@@ -1111,6 +1219,10 @@ final class LauncherViewModel {
             hints.append(FooterShortcutHint(key: "⇥", label: "Filter"))
             hints.append(FooterShortcutHint(key: "⌘R", label: "Refresh"))
             hints.append(FooterShortcutHint(key: "⌘N", label: "New"))
+        }
+
+        if isShowingMapsPlaces {
+            hints.append(FooterShortcutHint(key: "⇥", label: "Mode"))
         }
 
         if activeRootCommand == .music {
@@ -1435,6 +1547,8 @@ final class LauncherViewModel {
         } else if self.activeRootCommand == .mail {
             activeMailFilter = settings.mailFilter
             loadMailData(query: "")
+        } else if self.activeRootCommand == .maps {
+            enterMaps()
         } else if self.activeRootCommand == .menuBar {
             loadMenuBarData()
         } else if self.activeRootCommand == .music {
@@ -1550,6 +1664,8 @@ final class LauncherViewModel {
         } else if command == .mail {
             activeMailFilter = settings.mailFilter
             loadMailData(query: "")
+        } else if command == .maps {
+            enterMaps()
         } else if command == .menuBar {
             loadMenuBarData()
         } else if command == .music {
@@ -3273,6 +3389,13 @@ final class LauncherViewModel {
             return
         }
 
+        if isShowingMapsDirections && mapsDirectionsFromPlaces {
+            mapsDirectionsFromPlaces = false
+            mapsManager.clearAutocomplete()
+            activeMapsViewMode = .places
+            return
+        }
+
         if activePodcastShow != nil {
             activePodcastShow = nil
             podcastsSearchTask?.cancel()
@@ -4266,6 +4389,15 @@ final class LauncherViewModel {
             } else {
                 onDismiss?()
                 PodcastsManager.openShow(show)
+            }
+
+        case .mapPlace(let place):
+            if copyOnly {
+                clipboardMonitor.copyToPasteboard(place.copyAddressText, trackInHistory: true)
+                statusMessage = "Copied address"
+            } else {
+                onDismiss?()
+                mapsManager.openPlaceInMaps(place)
             }
 
         case .podcastEpisode(let episode):
@@ -5619,6 +5751,8 @@ final class LauncherViewModel {
             return buildCalendarResults(query: trimmed)
         case .mail:
             return buildMailResults(query: trimmed)
+        case .maps:
+            return buildMapsResults(query: trimmed)
         case .menuBar:
             return buildMenuBarResults(query: trimmed)
         case .music:
@@ -6804,6 +6938,289 @@ final class LauncherViewModel {
                     score: 10_000 - idx
                 )
             }
+        }
+    }
+
+    // MARK: - Maps
+
+    func enterMaps() {
+        mapsPlacesSearchTask?.cancel()
+        mapsPlacesSearchTask = nil
+        mapsDirectionsTask?.cancel()
+        mapsDirectionsTask = nil
+        mapsManager.clearPlaces()
+        mapsManager.clearDirections()
+        mapsManager.clearAutocomplete()
+        mapsDirectionsFromPlaces = false
+        mapsSelectedRouteIndex = 0
+        lastMapsDirectionsKey = nil
+        activeMapsViewMode = settings.mapsDefaultView
+        mapsTransportMode = settings.mapsDefaultTransport
+        mapsOriginText = ""
+        mapsDestinationText = ""
+        mapsActiveDirectionsField = MapsManager.currentLocationAccessState() == .authorized ? .destination : .origin
+        if MapsManager.currentLocationAccessState() == .authorized {
+            Task { [weak self] in
+                guard let self else { return }
+                _ = await self.mapsManager.fetchCurrentLocation()
+                if self.isShowingMapsPlaces && self.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    self.selectedIndex = 0
+                    self.rebuildResults()
+                }
+            }
+        }
+    }
+
+    func cycleMapsViewMode(by delta: Int) {
+        guard activeRootCommand == .maps else { return }
+        let modes = MapsViewMode.allCases
+        guard let currentIndex = modes.firstIndex(of: activeMapsViewMode) else { return }
+        let nextIndex = (currentIndex + delta + modes.count) % modes.count
+        activeMapsViewMode = modes[nextIndex]
+    }
+
+    func scheduleMapsPlacesSearch(query rawQuery: String) {
+        mapsPlacesSearchTask?.cancel()
+        let trimmed = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            mapsManager.clearPlaces()
+            return
+        }
+        mapsPlacesSearchTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled, let self, self.isShowingMapsPlaces else { return }
+            await self.mapsManager.searchPlacesForUI(query: trimmed)
+        }
+    }
+
+    func openDirectionsToSelectedPlace() {
+        guard let place = selectedMapPlace else { return }
+        mapsDirectionsFromPlaces = true
+        mapsOriginText = ""
+        mapsDestinationText = place.isCurrentLocation ? "" : place.copyAddressText
+        mapsSelectedRouteIndex = 0
+        lastMapsDirectionsKey = nil
+        mapsManager.clearDirections()
+        mapsManager.clearAutocomplete()
+        activeMapsViewMode = .directions
+        if place.isCurrentLocation {
+            mapsActiveDirectionsField = .destination
+        } else if MapsManager.currentLocationAccessState() == .authorized {
+            mapsActiveDirectionsField = .destination
+            triggerMapsDirectionsCalculation()
+        } else {
+            mapsActiveDirectionsField = .origin
+        }
+    }
+
+    func updateMapsDirectionsField(_ field: MapsDirectionsField, text: String) {
+        let previous = (field == .origin) ? mapsOriginText : mapsDestinationText
+        guard text != previous else { return }
+        mapsActiveDirectionsField = field
+        mapsSelectedSuggestionIndex = 0
+        switch field {
+        case .origin:
+            mapsOriginText = text
+        case .destination:
+            mapsDestinationText = text
+        }
+        mapsManager.updateAutocomplete(query: text)
+    }
+
+    func selectMapsSuggestion(_ suggestion: MapPlaceSuggestion) {
+        mapsSelectedSuggestionIndex = 0
+        switch mapsActiveDirectionsField {
+        case .origin:
+            mapsOriginText = suggestion.fullQuery
+            if mapsDestinationText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                mapsActiveDirectionsField = .destination
+            }
+        case .destination:
+            mapsDestinationText = suggestion.fullQuery
+        }
+        mapsManager.clearAutocomplete()
+        if !mapsDestinationText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           !mapsOriginText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || MapsManager.currentLocationAccessState() == .authorized {
+            triggerMapsDirectionsCalculation()
+        }
+    }
+
+    func dismissMapsSuggestions() {
+        mapsSelectedSuggestionIndex = 0
+        mapsManager.clearAutocomplete()
+    }
+
+    func moveMapsSuggestionSelection(delta: Int) {
+        let count = mapsSuggestions.count
+        if count > 0 {
+            let clamped = min(max(0, mapsSelectedSuggestionIndex), count - 1)
+            mapsSelectedSuggestionIndex = (clamped + delta + count) % count
+        } else {
+            mapsActiveDirectionsField = (mapsActiveDirectionsField == .origin) ? .destination : .origin
+        }
+    }
+
+    func toggleMapsDirectionsFocus() {
+        mapsSelectedSuggestionIndex = 0
+        mapsManager.clearAutocomplete()
+        mapsActiveDirectionsField = (mapsActiveDirectionsField == .origin) ? .destination : .origin
+    }
+
+    func swapMapsDirectionsEndpoints() {
+        mapsManager.clearAutocomplete()
+        let oldOrigin = mapsOriginText
+        mapsOriginText = mapsDestinationText
+        mapsDestinationText = oldOrigin
+        lastMapsDirectionsKey = nil
+        if !mapsDestinationText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            triggerMapsDirectionsCalculation()
+        }
+    }
+
+    func setMapsTransportMode(_ mode: MapsTransportMode) {
+        guard mapsTransportMode != mode else { return }
+        mapsTransportMode = mode
+        lastMapsDirectionsKey = nil
+        if !mapsDestinationText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            triggerMapsDirectionsCalculation()
+        }
+    }
+
+    func selectMapsRoute(index: Int) {
+        guard let routes = mapsDirectionsResult?.routes, routes.indices.contains(index) else { return }
+        mapsSelectedRouteIndex = index
+    }
+
+    func mapsDirectionsInputKey() -> String {
+        let o = mapsOriginText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let d = mapsDestinationText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return "\(o)|\(d)|\(mapsTransportMode.rawValue)"
+    }
+
+    func triggerMapsDirectionsCalculation() {
+        mapsManager.clearAutocomplete()
+        mapsDirectionsTask?.cancel()
+        let dest = mapsDestinationText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !dest.isEmpty else {
+            mapsManager.clearDirections()
+            lastMapsDirectionsKey = nil
+            return
+        }
+        let origin = mapsOriginText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let mode = mapsTransportMode
+        let requestKey = mapsDirectionsInputKey()
+        mapsSelectedRouteIndex = 0
+        mapsDirectionsTask = Task { [weak self] in
+            guard let self else { return }
+            await self.mapsManager.calculateDirectionsForUI(
+                originQuery: origin.isEmpty ? nil : origin,
+                destinationQuery: dest,
+                transportMode: mode
+            )
+            guard !Task.isCancelled, self.isShowingMapsDirections else { return }
+            if self.mapsManager.directionsResult != nil {
+                self.lastMapsDirectionsKey = requestKey
+            }
+        }
+    }
+
+    func handleMapsDirectionsReturn() {
+        if !mapsSuggestions.isEmpty {
+            let idx = min(max(0, mapsSelectedSuggestionIndex), mapsSuggestions.count - 1)
+            selectMapsSuggestion(mapsSuggestions[idx])
+            return
+        }
+        if mapsActiveDirectionsField == .origin
+            && mapsDestinationText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            mapsActiveDirectionsField = .destination
+            return
+        }
+        let currentKey = mapsDirectionsInputKey()
+        if mapsDirectionsResult != nil && lastMapsDirectionsKey == currentKey {
+            openMapsDirections()
+        } else {
+            triggerMapsDirectionsCalculation()
+        }
+    }
+
+    func openMapsDirections() {
+        guard let result = mapsDirectionsResult else { return }
+        onDismiss?()
+        mapsManager.openDirectionsInMaps(result)
+    }
+
+    func copyMapsDirectionsSummary() {
+        guard let result = mapsDirectionsResult, let route = selectedMapsRoute else { return }
+        let summary = route.copySummary(
+            originName: result.origin.name,
+            destinationName: result.destination.name
+        )
+        clipboardMonitor.copyToPasteboard(summary, trackInHistory: true)
+        statusMessage = "Copied route summary"
+    }
+
+    private func buildMapsResults(query trimmed: String) -> [SearchResult] {
+        guard activeMapsViewMode == .places else {
+            emptyStateMessage = nil
+            return []
+        }
+
+        if trimmed.isEmpty {
+            if MapsManager.currentLocationAccessState() == .authorized {
+                if let current = mapsManager.cachedLocation {
+                    let place = current.asMapPlace()
+                    emptyStateMessage = nil
+                    return [
+                        SearchResult(
+                            id: "map-place-\(place.id)",
+                            title: place.name,
+                            subtitle: place.formattedAddress,
+                            category: .maps,
+                            symbolName: place.symbolName,
+                            badge: nil,
+                            appIcon: nil,
+                            kind: .mapPlace(place),
+                            score: 1000
+                        )
+                    ]
+                }
+                if mapsManager.isFetchingLocation {
+                    emptyStateMessage = "Locating…"
+                    return []
+                }
+            }
+            emptyStateMessage = "Type a place, address, or point of interest to search"
+            return []
+        }
+
+        if mapsManager.isSearchingPlaces && mapsManager.places.isEmpty {
+            emptyStateMessage = "Searching places…"
+            return []
+        }
+
+        if let error = mapsManager.placesError {
+            emptyStateMessage = error
+            return []
+        }
+
+        if mapsManager.places.isEmpty {
+            emptyStateMessage = "No matching places found"
+            return []
+        }
+
+        emptyStateMessage = nil
+        return mapsManager.places.enumerated().map { index, place in
+            SearchResult(
+                id: "map-place-\(place.id)",
+                title: place.name,
+                subtitle: place.subtitleText,
+                category: .maps,
+                symbolName: place.symbolName,
+                badge: place.category,
+                appIcon: nil,
+                kind: .mapPlace(place),
+                score: 1000 - index
+            )
         }
     }
 

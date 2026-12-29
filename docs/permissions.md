@@ -17,6 +17,7 @@ Permissions**.
 | **Reminders**           | Reminders                                                                                  | EventKit access to read, complete, delete, and create reminders.                                                                                                                         |
 | **Microphone**          | Dictation                                                                                  | Audio input capture for on-device speech-to-text.                                                                                                                                        |
 | **Speech Recognition**  | Dictation                                                                                  | Apple `SpeechAnalyzer` / `SpeechTranscriber` on-device transcription.                                                                                                                    |
+| **Location**            | Maps (optional)                                                                            | Optional CoreLocation access for nearby place biasing, distances, and **Current Location** directions / AI `get_current_location`. Explicit A→B queries work without permission.         |
 
 ## Troubleshooting: Permissions Not Recognized After Switching Builds
 

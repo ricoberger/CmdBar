@@ -8,6 +8,7 @@ nonisolated enum AIBuiltInToolFeature: String, CaseIterable, Identifiable, Codab
     case clipboard
     case files
     case mail
+    case maps
     case notes
     case reminders
     case safari
@@ -23,6 +24,7 @@ nonisolated enum AIBuiltInToolFeature: String, CaseIterable, Identifiable, Codab
         case .clipboard: return "Clipboard"
         case .files: return "Files"
         case .mail: return "Mail"
+        case .maps: return "Maps"
         case .notes: return "Notes"
         case .reminders: return "Reminders"
         case .safari: return "Safari"
@@ -38,6 +40,7 @@ nonisolated enum AIBuiltInToolFeature: String, CaseIterable, Identifiable, Codab
         case .clipboard: return .clipboard
         case .files: return .files
         case .mail: return .mail
+        case .maps: return .maps
         case .notes: return .notes
         case .reminders: return .reminders
         case .safari: return .safari
@@ -51,7 +54,7 @@ nonisolated enum AIBuiltInToolFeature: String, CaseIterable, Identifiable, Codab
         switch self {
         case .calendar, .mail, .notes, .reminders, .timer:
             return true
-        case .clipboard, .files, .safari, .scripts, .stocks:
+        case .clipboard, .files, .maps, .safari, .scripts, .stocks:
             return false
         }
     }
@@ -72,6 +75,7 @@ nonisolated enum AIBuiltInToolFeature: String, CaseIterable, Identifiable, Codab
         case .timer: return UUID(uuidString: "A1B2C3D4-0001-4000-8000-000000000008")!
         case .scripts: return UUID(uuidString: "A1B2C3D4-0001-4000-8000-000000000009")!
         case .mail: return UUID(uuidString: "A1B2C3D4-0001-4000-8000-000000000010")!
+        case .maps: return UUID(uuidString: "A1B2C3D4-0001-4000-8000-000000000011")!
         }
     }
 }
@@ -222,6 +226,7 @@ final class AIBuiltInToolRegistry {
     private let settings: SettingsStore
     private let calendarManager: CalendarManager
     private let mailManager: MailManager
+    private let mapsManager: MapsManager
     private let remindersManager: RemindersManager
     private let notesManager: NotesManager
     private let timerManager: TimerManager
@@ -234,6 +239,7 @@ final class AIBuiltInToolRegistry {
         settings: SettingsStore,
         calendarManager: CalendarManager,
         mailManager: MailManager = MailManager(),
+        mapsManager: MapsManager? = nil,
         remindersManager: RemindersManager,
         notesManager: NotesManager,
         timerManager: TimerManager,
@@ -245,6 +251,7 @@ final class AIBuiltInToolRegistry {
         self.settings = settings
         self.calendarManager = calendarManager
         self.mailManager = mailManager
+        self.mapsManager = mapsManager ?? MapsManager()
         self.remindersManager = remindersManager
         self.notesManager = notesManager
         self.timerManager = timerManager
@@ -365,6 +372,14 @@ final class AIBuiltInToolRegistry {
             return executeMailCreateDraft(args: args)
         case (.mail, "set_read_status"):
             return executeMailSetReadStatus(args: args)
+
+        // Maps
+        case (.maps, "search_places"):
+            return await executeMapsSearchPlaces(args: args)
+        case (.maps, "get_directions"):
+            return await executeMapsGetDirections(args: args)
+        case (.maps, "get_current_location"):
+            return await executeMapsGetCurrentLocation()
 
         // Notes
         case (.notes, "search_notes"):
@@ -718,6 +733,171 @@ final class AIBuiltInToolRegistry {
         } catch {
             return (error.localizedDescription, true)
         }
+    }
+
+    // MARK: - Maps Handlers
+
+    private func executeMapsSearchPlaces(args: [String: Any]) async -> (String, Bool) {
+        let query = (args["query"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !query.isEmpty else {
+            return ("'query' is required.", true)
+        }
+        let near = (args["near"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawLimit = (args["limit"] as? Int) ?? (args["limit"] as? Double).map(Int.init) ?? 5
+        let limit = max(1, min(rawLimit, 15))
+
+        do {
+            let places = try await mapsManager.performPlaceSearch(
+                query: query,
+                near: (near?.isEmpty == false) ? near : nil,
+                limit: limit
+            )
+            let payload: [[String: Any]] = places.map { place in
+                var entry: [String: Any] = [
+                    "name": place.name,
+                    "address": place.formattedAddress,
+                    "latitude": place.latitude,
+                    "longitude": place.longitude,
+                ]
+                if let category = place.category { entry["category"] = category }
+                if let phone = place.phoneNumber { entry["phone"] = phone }
+                if let url = place.url { entry["url"] = url.absoluteString }
+                if let tz = place.timeZoneIdentifier { entry["time_zone"] = tz }
+                if let dist = place.distanceMeters {
+                    entry["distance_meters"] = Int(dist.rounded())
+                    entry["distance"] = MapsFormatting.formatDistance(dist)
+                }
+                return entry
+            }
+            return (AIBuiltInToolHelpers.encodeJSON(["places": payload, "count": payload.count]), false)
+        } catch {
+            return ("Failed to search places: \(error.localizedDescription)", true)
+        }
+    }
+
+    private func executeMapsGetDirections(args: [String: Any]) async -> (String, Bool) {
+        let destination = (args["destination"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !destination.isEmpty else {
+            return ("'destination' is required.", true)
+        }
+        let origin = (args["origin"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let transportRaw = (args["transport_type"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let transportMode: MapsTransportMode
+        if let transportRaw, !transportRaw.isEmpty {
+            guard let parsed = MapsTransportMode.parse(transportRaw) else {
+                return ("Invalid transport_type '\(transportRaw)'. Use 'driving', 'walking', 'transit', or 'cycling'.", true)
+            }
+            transportMode = parsed
+        } else {
+            transportMode = .driving
+        }
+
+        let departureDate: Date?
+        if let depRaw = args["departure_time"] as? String, !depRaw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            guard let parsed = AIBuiltInToolHelpers.parseFlexibleDate(depRaw) else {
+                return ("Invalid departure_time '\(depRaw)'. Use ISO 8601 format.", true)
+            }
+            departureDate = parsed.date
+        } else {
+            departureDate = nil
+        }
+
+        let arrivalDate: Date?
+        if let arrRaw = args["arrival_time"] as? String, !arrRaw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            guard let parsed = AIBuiltInToolHelpers.parseFlexibleDate(arrRaw) else {
+                return ("Invalid arrival_time '\(arrRaw)'. Use ISO 8601 format.", true)
+            }
+            arrivalDate = parsed.date
+        } else {
+            arrivalDate = nil
+        }
+
+        let includeSteps = (args["include_steps"] as? Bool) ?? false
+
+        do {
+            let result = try await mapsManager.calculateDirections(
+                originQuery: (origin?.isEmpty == false) ? origin : nil,
+                destinationQuery: destination,
+                transportMode: transportMode,
+                departureDate: departureDate,
+                arrivalDate: arrivalDate,
+                includeSteps: includeSteps
+            )
+
+            let routesPayload: [[String: Any]] = result.routes.map { route in
+                var entry: [String: Any] = [
+                    "name": route.name,
+                    "transport_type": route.transportMode.rawValue,
+                    "duration": route.formattedDuration,
+                    "duration_seconds": Int(route.expectedTravelTime.rounded()),
+                    "distance": route.formattedDistance,
+                    "distance_meters": Int(route.distanceMeters.rounded()),
+                    "has_tolls": route.hasTolls,
+                    "has_highways": route.hasHighways,
+                ]
+                if let dep = route.expectedDepartureDate {
+                    entry["expected_departure"] = AIBuiltInToolHelpers.formatISO(dep)
+                }
+                if let arr = route.expectedArrivalDate {
+                    entry["expected_arrival"] = AIBuiltInToolHelpers.formatISO(arr)
+                }
+                if !route.advisoryNotices.isEmpty {
+                    entry["advisory_notices"] = route.advisoryNotices
+                }
+                if includeSteps && !route.steps.isEmpty {
+                    entry["steps"] = route.steps.map { step -> [String: Any] in
+                        var s: [String: Any] = [
+                            "instructions": step.instructions,
+                            "distance_meters": Int(step.distanceMeters.rounded()),
+                        ]
+                        if let notice = step.notice, !notice.isEmpty {
+                            s["notice"] = notice
+                        }
+                        return s
+                    }
+                }
+                return entry
+            }
+
+            let response: [String: Any] = [
+                "origin": [
+                    "name": result.origin.name,
+                    "address": result.origin.formattedAddress,
+                    "latitude": result.origin.latitude,
+                    "longitude": result.origin.longitude,
+                ],
+                "destination": [
+                    "name": result.destination.name,
+                    "address": result.destination.formattedAddress,
+                    "latitude": result.destination.latitude,
+                    "longitude": result.destination.longitude,
+                ],
+                "transport_type": result.transportMode.rawValue,
+                "routes": routesPayload,
+            ]
+            return (AIBuiltInToolHelpers.encodeJSON(response), false)
+        } catch {
+            return ("Failed to calculate directions: \(error.localizedDescription)", true)
+        }
+    }
+
+    private func executeMapsGetCurrentLocation() async -> (String, Bool) {
+        let state = MapsManager.currentLocationAccessState()
+        guard state == .authorized else {
+            return ("Location Services access is not granted for CmdBar. Enable it in CmdBar Settings → General → Permissions.", true)
+        }
+        guard let location = await mapsManager.fetchCurrentLocation() else {
+            return ("Unable to determine current location right now.", true)
+        }
+        var payload: [String: Any] = [
+            "latitude": location.latitude,
+            "longitude": location.longitude,
+            "captured_at": AIBuiltInToolHelpers.formatISO(location.capturedAt),
+        ]
+        if let address = location.formattedAddress { payload["address"] = address }
+        if let locality = location.locality { payload["city"] = locality }
+        if let country = location.country { payload["country"] = country }
+        return (AIBuiltInToolHelpers.encodeJSON(payload), false)
     }
 
     // MARK: - Notes Handlers
@@ -1706,6 +1886,48 @@ final class AIBuiltInToolRegistry {
                         ],
                         required: ["message_id", "is_read"]
                     )
+                ),
+            ]
+
+        case .maps:
+            return [
+                AIBuiltInToolSpec(
+                    feature: .maps,
+                    name: "search_places",
+                    isWrite: false,
+                    description: "Search for places, addresses, or points of interest via Apple Maps (returns name, address, category, coordinates, phone, URL, and distance when available).",
+                    inputSchema: schema(
+                        properties: [
+                            "query": prop("string", "Place name, address, or point of interest to search for (e.g. 'coffee shop', 'Brandenburg Gate', 'Munich Airport')."),
+                            "near": prop("string", "Optional city, neighborhood, or address to bias results around. Omit to bias near the user's current location if available."),
+                            "limit": prop("integer", "Maximum number of results to return (default 5, max 15)."),
+                        ],
+                        required: ["query"]
+                    )
+                ),
+                AIBuiltInToolSpec(
+                    feature: .maps,
+                    name: "get_directions",
+                    isWrite: false,
+                    description: "Calculate travel time, distance, and route details between an origin and destination using Apple Maps. Supports driving, walking, transit (ETA/schedule), and cycling.",
+                    inputSchema: schema(
+                        properties: [
+                            "destination": prop("string", "Destination place, address, or 'lat, lon' coordinates."),
+                            "origin": prop("string", "Optional origin place, address, or 'lat, lon' coordinates. Omit to use the user's current location (requires Location Services)."),
+                            "transport_type": prop("string", "Transport mode: 'driving' (default), 'walking', 'transit', or 'cycling'."),
+                            "departure_time": prop("string", "Optional ISO 8601 departure datetime (e.g. '2026-05-01T08:30:00+02:00')."),
+                            "arrival_time": prop("string", "Optional ISO 8601 desired arrival datetime."),
+                            "include_steps": prop("boolean", "Include turn-by-turn route steps when available (default false)."),
+                        ],
+                        required: ["destination"]
+                    )
+                ),
+                AIBuiltInToolSpec(
+                    feature: .maps,
+                    name: "get_current_location",
+                    isWrite: false,
+                    description: "Return the user's current formatted address, city, and coordinates if macOS Location Services access is granted.",
+                    inputSchema: schema(properties: [:])
                 ),
             ]
 

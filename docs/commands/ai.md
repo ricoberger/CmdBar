@@ -65,17 +65,18 @@ are **disabled by default** and configured under **Settings → AI → Built-in
 Tools** (per-feature toggles respect whether the corresponding command is
 enabled in Settings, and write tools require enabling **Allow write actions**):
 
-| Feature       | Read Tools                                                                          | Write Tools (requires **Allow write actions**) |
-| ------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------- |
-| **Calendar**  | List upcoming events, list writable calendars                                       | Create calendar event                          |
-| **Clipboard** | Search or list recent clipboard history                                             | —                                              |
-| **Files**     | Fuzzy-search indexed paths, read indexed files (text/PDF/RTF), list indexed folders | —                                              |
-| **Notes**     | Search Apple Notes and read note bodies (excluding locked)                          | Create Apple Note                              |
-| **Reminders** | List reminders and writable reminder lists                                          | Create reminder, complete reminder             |
-| **Safari**    | List open tabs, search bookmarks and Reading List                                   | —                                              |
-| **Scripts**   | List custom scripts and run scripts (`@cmdbar.ai` aware)                            | —                                              |
-| **Stocks**    | Fetch watchlist quotes and search stock tickers                                     | —                                              |
-| **Timer**     | List active and paused countdown timers                                             | Start timer, pause/resume timer, cancel timer  |
+| Feature       | Read Tools                                                                                         | Write Tools (requires **Allow write actions**) |
+| ------------- | -------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| **Calendar**  | List upcoming events, list writable calendars                                                      | Create calendar event                          |
+| **Clipboard** | Search or list recent clipboard history                                                            | —                                              |
+| **Files**     | Fuzzy-search indexed paths, read indexed files (text/PDF/RTF), list indexed folders                | —                                              |
+| **Maps**      | Search places, calculate directions/ETA (driving, walking, transit, cycling), get current location | —                                              |
+| **Notes**     | Search Apple Notes and read note bodies (excluding locked)                                         | Create Apple Note                              |
+| **Reminders** | List reminders and writable reminder lists                                                         | Create reminder, complete reminder             |
+| **Safari**    | List open tabs, search bookmarks and Reading List                                                  | —                                              |
+| **Scripts**   | List custom scripts and run scripts (`@cmdbar.ai` aware)                                           | —                                              |
+| **Stocks**    | Fetch watchlist quotes and search stock tickers                                                    | —                                              |
+| **Timer**     | List active and paused countdown timers                                                            | Start timer, pause/resume timer, cancel timer  |
 
 When any built-in tool is active, CmdBar appends the current local date, time,
 and timezone to the system prompt and reuses the same macOS permissions as each

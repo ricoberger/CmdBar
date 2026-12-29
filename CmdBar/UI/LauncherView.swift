@@ -63,6 +63,8 @@ struct LauncherView: View {
                 aiQuickActionView
             } else if viewModel.isShowingStockDetail {
                 stockDetailView
+            } else if viewModel.isShowingMapsDirections {
+                MapsDirectionsView(viewModel: viewModel)
             } else if let preview = viewModel.activeGeneratorPreview {
                 generatorPreviewView(preview: preview)
             } else if viewModel.isShowingColorConverter, let output = viewModel.colorOutput {
@@ -87,6 +89,17 @@ struct LauncherView: View {
                 emptyState
             } else if viewModel.isEmojiGridActive {
                 emojiGrid
+            } else if viewModel.isShowingMapsPlaces, let selectedPlace = viewModel.selectedMapPlace {
+                HStack(spacing: 0) {
+                    resultsList
+                        .frame(width: 280)
+
+                    Divider()
+                        .opacity(0.35)
+
+                    MapsPlacePreviewPane(place: selectedPlace)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             } else if viewModel.isShowingSplitPreview, let selected = viewModel.selectedResult {
                 HStack(spacing: 0) {
                     resultsList
@@ -313,6 +326,29 @@ struct LauncherView: View {
                     }
                 } label: {
                     Text(viewModel.activeMailFilter.title)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.primary)
+                }
+                .menuStyle(.borderlessButton)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Color.primary.opacity(0.08), in: Capsule())
+                .fixedSize()
+            } else if viewModel.activeRootCommand == .maps {
+                Menu {
+                    ForEach(MapsViewMode.allCases) { mode in
+                        Button {
+                            viewModel.activeMapsViewMode = mode
+                        } label: {
+                            if viewModel.activeMapsViewMode == mode {
+                                Label(mode.title, systemImage: "checkmark")
+                            } else {
+                                Text(mode.title)
+                            }
+                        }
+                    }
+                } label: {
+                    Text(viewModel.activeMapsViewMode.title)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(.primary)
                 }

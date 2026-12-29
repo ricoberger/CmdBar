@@ -695,9 +695,9 @@ struct CmdBarTests {
             clipboardMonitor: clipboardMonitor
         )
 
-        // Root overview shows exactly the 23 root commands (alphabetical, Settings last)
+        // Root overview shows exactly the 24 root commands (alphabetical, Settings last)
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 23)
+        #expect(vm.results.count == 24)
         #expect(vm.results.map(\.title) == [
             "AI",
             "Apps",
@@ -708,6 +708,7 @@ struct CmdBarTests {
             "Emoji",
             "Files",
             "Mail",
+            "Maps",
             "Menu Bar",
             "Music",
             "Notes",
@@ -739,10 +740,10 @@ struct CmdBarTests {
         #expect(vm.results.count == 1)
         #expect(vm.results[0].category == .clipboard)
 
-        // Exiting returns to the 23 root commands
+        // Exiting returns to the 24 root commands
         vm.exitToRoot()
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 23)
+        #expect(vm.results.count == 24)
     }
 
     // MARK: - Transform
@@ -7355,5 +7356,217 @@ struct CmdBarTests {
         #expect(imported.podcastsFilter == .episodes)
         #expect(imported.musicHotkey == HotkeyCombo(keyCode: 46, modifiers: 0x100))
         #expect(imported.podcastsHotkey == HotkeyCombo(keyCode: 35, modifiers: 0x100))
+    }
+
+    // MARK: - Maps
+
+    @Test func mapsFormattingAndParsing() {
+        #expect(MapsFormatting.formatDuration(20) == "< 1 min")
+        #expect(MapsFormatting.formatDuration(60) == "1 min")
+        #expect(MapsFormatting.formatDuration(840) == "14 min")
+        #expect(MapsFormatting.formatDuration(3600) == "1h")
+        #expect(MapsFormatting.formatDuration(5100) == "1h 25m")
+
+        #expect(MapsFormatting.isCurrentLocationQuery(nil))
+        #expect(MapsFormatting.isCurrentLocationQuery(""))
+        #expect(MapsFormatting.isCurrentLocationQuery("  Current Location "))
+        #expect(MapsFormatting.isCurrentLocationQuery("here"))
+        #expect(!MapsFormatting.isCurrentLocationQuery("Berlin"))
+
+        let coord = MapsFormatting.parseCoordinateString("52.5200, 13.4050")
+        #expect(coord?.latitude == 52.52)
+        #expect(coord?.longitude == 13.405)
+        #expect(MapsFormatting.parseCoordinateString("95.0, 10.0") == nil)
+        #expect(MapsFormatting.parseCoordinateString("Berlin") == nil)
+
+        #expect(MapsTransportMode.parse("driving") == .driving)
+        #expect(MapsTransportMode.parse("car") == .driving)
+        #expect(MapsTransportMode.parse("walk") == .walking)
+        #expect(MapsTransportMode.parse("public_transit") == .transit)
+        #expect(MapsTransportMode.parse("bike") == .cycling)
+        #expect(MapsTransportMode.parse("teleport") == nil)
+
+        let placeURL = MapsFormatting.appleMapsPlaceURL(
+            name: "Brandenburg Gate",
+            latitude: 52.516275,
+            longitude: 13.377704,
+            address: "Pariser Platz, Berlin"
+        )
+        #expect(placeURL?.scheme == "maps")
+        #expect(placeURL?.absoluteString.contains("Brandenburg") == true)
+
+        let origin = MapPlace(
+            id: "o",
+            name: "Berlin",
+            formattedAddress: "Berlin, Germany",
+            category: nil,
+            symbolName: "mappin",
+            phoneNumber: nil,
+            url: nil,
+            latitude: 52.52,
+            longitude: 13.405,
+            timeZoneIdentifier: nil,
+            distanceMeters: nil,
+            isCurrentLocation: false
+        )
+        let dest = MapPlace(
+            id: "d",
+            name: "Munich",
+            formattedAddress: "Munich, Germany",
+            category: nil,
+            symbolName: "mappin",
+            phoneNumber: nil,
+            url: nil,
+            latitude: 48.1351,
+            longitude: 11.582,
+            timeZoneIdentifier: nil,
+            distanceMeters: nil,
+            isCurrentLocation: false
+        )
+        let dirURL = MapsFormatting.appleMapsDirectionsURL(origin: origin, destination: dest, transportMode: .transit)
+        #expect(dirURL?.scheme == "maps")
+        #expect(dirURL?.absoluteString.contains("dirflg=r") == true)
+        #expect(dirURL?.absoluteString.contains("saddr=Berlin") == true)
+
+        let route = MapRouteOption(
+            id: "r0",
+            name: "via A9",
+            transportMode: .driving,
+            distanceMeters: 585_000,
+            expectedTravelTime: 20_520,
+            expectedDepartureDate: nil,
+            expectedArrivalDate: nil,
+            advisoryNotices: [],
+            hasTolls: false,
+            hasHighways: true,
+            polylineCoordinates: [],
+            steps: []
+        )
+        let summary = route.copySummary(originName: "Berlin", destinationName: "Munich", locale: Locale(identifier: "en_DE"))
+        #expect(summary.contains("Berlin → Munich"))
+        #expect(summary.contains("5h 42m"))
+        #expect(summary.contains("Driving"))
+    }
+
+    @Test func settingsSnapshotRoundTripsMaps() throws {
+        let suiteName = "cmdbar.test.maps.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suiteName) else {
+            Issue.record("Failed to create UserDefaults suite")
+            return
+        }
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = SettingsStore(defaults: defaults)
+        store.mapsDefaultView = .directions
+        store.mapsDefaultTransport = .transit
+        store.mapsHotkey = HotkeyCombo(keyCode: 46, modifiers: 0x100)
+
+        let data = try store.exportSettingsData()
+
+        let suiteName2 = "cmdbar.test.maps-import.\(UUID().uuidString)"
+        guard let defaults2 = UserDefaults(suiteName: suiteName2) else {
+            Issue.record("Failed to create second UserDefaults suite")
+            return
+        }
+        defer { defaults2.removePersistentDomain(forName: suiteName2) }
+
+        let imported = SettingsStore(defaults: defaults2)
+        try imported.importSettingsData(data)
+        #expect(imported.mapsDefaultView == .directions)
+        #expect(imported.mapsDefaultTransport == .transit)
+        #expect(imported.mapsHotkey == HotkeyCombo(keyCode: 46, modifiers: 0x100))
+    }
+
+    @MainActor
+    @Test func mapsAIBuiltInToolsGatingAndValidation() async {
+        let suiteName = "cmdbar.test.maps-ai.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suiteName) else {
+            Issue.record("Failed to create UserDefaults suite")
+            return
+        }
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        let clipboardStore = ClipboardStore(databasePath: ":memory:")
+        let registry = AIBuiltInToolRegistry(
+            settings: settings,
+            calendarManager: CalendarManager(),
+            mailManager: MailManager(),
+            mapsManager: MapsManager(),
+            remindersManager: RemindersManager(),
+            notesManager: NotesManager(),
+            timerManager: TimerManager(enableNotifications: false),
+            clipboardStore: clipboardStore,
+            files: Files(searchPaths: [], exclusions: [], scanOnInit: false),
+            scripts: Scripts(directoryPath: Scripts.defaultDirectoryPath, scanOnInit: false),
+            stocksService: StocksService()
+        )
+
+        // Off by default
+        #expect(registry.activeSpecs().filter { $0.feature == .maps }.isEmpty)
+
+        // Enable Maps built-in tools (write toggle remains off — all Maps tools are read-only)
+        settings.setBuiltInAITool(.maps, enabled: true)
+        settings.aiAllowBuiltInToolWrites = false
+        let mapsSpecs = registry.activeSpecs().filter { $0.feature == .maps }
+        #expect(mapsSpecs.map(\.name) == ["search_places", "get_directions", "get_current_location"])
+        #expect(mapsSpecs.allSatisfy { !$0.isWrite })
+
+        // Disabling the Maps root command disables its AI tools too
+        settings.setCommandEnabled(.maps, false)
+        #expect(registry.activeSpecs().filter { $0.feature == .maps }.isEmpty)
+        settings.setCommandEnabled(.maps, true)
+
+        // Validation errors on missing / invalid arguments
+        if let searchSpec = mapsSpecs.first(where: { $0.name == "search_places" }) {
+            let result = await registry.execute(spec: searchSpec, argumentsJSON: #"{"query": "  "}"#)
+            #expect(result.isError)
+        }
+        if let dirSpec = mapsSpecs.first(where: { $0.name == "get_directions" }) {
+            let missingDest = await registry.execute(spec: dirSpec, argumentsJSON: #"{}"#)
+            #expect(missingDest.isError)
+            let badTransport = await registry.execute(
+                spec: dirSpec,
+                argumentsJSON: #"{"destination": "Munich", "transport_type": "rocket"}"#
+            )
+            #expect(badTransport.isError)
+        }
+    }
+
+    @MainActor
+    @Test func mapsRootCommandOrderingAndNoDirectionsSubcommand() {
+        let suiteName = "cmdbar.test.maps-root.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suiteName) else {
+            Issue.record("Failed to create UserDefaults suite")
+            return
+        }
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        let clipboardStore = ClipboardStore(databasePath: ":memory:")
+        let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
+        let vm = LauncherViewModel(
+            settings: settings,
+            apps: Apps(searchPaths: []),
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor
+        )
+        vm.query = ""
+        let rootTitles = vm.results.compactMap { result -> String? in
+            if case .rootCommand(let cmd) = result.kind { return cmd.title }
+            return nil
+        }
+        if let mailIdx = rootTitles.firstIndex(of: "Mail"),
+           let mapsIdx = rootTitles.firstIndex(of: "Maps"),
+           let menuBarIdx = rootTitles.firstIndex(of: "Menu Bar") {
+            #expect(mailIdx < mapsIdx && mapsIdx < menuBarIdx)
+        } else {
+            Issue.record("Expected Mail, Maps, and Menu Bar in root overview")
+        }
+
+        // Searching "directions" matches Maps root command, not a separate "Maps: Directions" subcommand
+        vm.query = "directions"
+        #expect(vm.results.contains(where: { $0.title == "Maps" }))
+        #expect(!vm.results.contains(where: { $0.title == "Maps: Directions" }))
     }
 }
