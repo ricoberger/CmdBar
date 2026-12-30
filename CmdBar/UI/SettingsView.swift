@@ -120,7 +120,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .emoji: return ["emoji", "emojis", "smiley", "skin", "tone", "recent", "shortcut", "hotkey"]
         case .scripts: return ["scripts", "script", "commands", "custom", "extensions", "folder", "directory", "shortcut", "hotkey"]
         case .stocks: return ["stocks", "stock", "shares", "share", "ticker", "quote", "quotes", "watchlist", "market", "etf", "crypto", "yahoo", "shortcut", "hotkey"]
-        case .system: return ["system", "lock", "sleep", "display", "dark", "trash", "audio", "output", "input", "mute", "microphone", "volume", "media", "play", "track", "bluetooth", "stage manager", "desktop", "notifications", "hidden files", "quit", "hide", "eject", "restart", "shutdown", "shortcut", "hotkey"]
+        case .system: return ["system", "lock", "sleep", "display", "dark", "trash", "audio", "output", "input", "mute", "microphone", "volume", "media", "play", "track", "bluetooth", "devices", "airpods", "keep awake", "caffeinate", "awake", "stage manager", "desktop", "notifications", "hidden files", "quit", "hide", "eject", "restart", "shutdown", "shortcut", "hotkey"]
         }
     }
 }
@@ -177,6 +177,7 @@ struct SettingsView: View {
     @State private var microphoneAccessState: DictationPermissionStatus = DictationManager.microphonePermissionStatus()
     @State private var speechAccessState: DictationPermissionStatus = DictationManager.speechRecognitionPermissionStatus()
     @State private var locationAccessState: LocationAccessState = MapsManager.currentLocationAccessState()
+    @State private var bluetoothAccessState: BluetoothAccessState = SystemCommands.currentBluetoothAccessState()
     @State private var backupStatusMessage: String?
     @State private var backupStatusIsError: Bool = false
 
@@ -220,6 +221,7 @@ struct SettingsView: View {
         microphoneAccessState = DictationManager.microphonePermissionStatus()
         speechAccessState = DictationManager.speechRecognitionPermissionStatus()
         locationAccessState = MapsManager.currentLocationAccessState()
+        bluetoothAccessState = SystemCommands.currentBluetoothAccessState()
     }
 
     // MARK: - Sidebar
@@ -1052,6 +1054,23 @@ struct SettingsView: View {
                 LabeledContent("Toggle System: Settings") {
                     OptionalHotkeyRecorderView(hotkey: systemActionHotkeyBinding(for: .settings))
                 }
+
+                LabeledContent("Toggle System: Bluetooth Devices") {
+                    OptionalHotkeyRecorderView(hotkey: systemActionHotkeyBinding(for: .bluetoothDevices))
+                }
+
+                LabeledContent("Toggle System: Keep Awake") {
+                    OptionalHotkeyRecorderView(hotkey: systemActionHotkeyBinding(for: .keepAwake))
+                }
+            }
+
+            Section("Keep Awake") {
+                Toggle("Show in menu bar", isOn: $settings.showKeepAwakeInMenuBar)
+
+                Toggle(
+                    "Allow display to sleep while keeping Mac awake",
+                    isOn: $settings.keepAwakeAllowsDisplaySleep
+                )
             }
 
             systemActionShortcutsSection(
@@ -2132,6 +2151,31 @@ struct SettingsView: View {
                         }
                         Button("Recheck") {
                             locationAccessState = MapsManager.currentLocationAccessState()
+                        }
+                    }
+                }
+
+                LabeledContent("Bluetooth") {
+                    HStack(spacing: 8) {
+                        let granted = bluetoothAccessState == .authorized
+                        Image(systemName: granted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                            .foregroundStyle(granted ? .green : .orange)
+                        Text(granted ? "Granted" : "Not Granted")
+                            .foregroundStyle(granted ? .secondary : .primary)
+                        if bluetoothAccessState == .notDetermined {
+                            Button("Request Access") {
+                                SystemCommands.requestBluetoothAccess()
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                                    bluetoothAccessState = SystemCommands.currentBluetoothAccessState()
+                                }
+                            }
+                        } else {
+                            Button("Open Settings") {
+                                SystemCommands.openBluetoothPrivacySettings()
+                            }
+                        }
+                        Button("Recheck") {
+                            bluetoothAccessState = SystemCommands.currentBluetoothAccessState()
                         }
                     }
                 }

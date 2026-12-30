@@ -198,11 +198,23 @@ Core features:
   (both read `~/Library/Safari/Bookmarks.plist` via Full Disk Access and open in
   Safari), all with optional direct global shortcuts in **Settings → Safari**.
 - **System**: Native macOS system commands (`SystemCommands.swift`: **Lock
-  Screen**, **Sleep**, **Start Screen Saver**, **Toggle Dark Mode**, **Toggle
-  Mute**, **Eject All Disks**, plus confirmed **Empty Trash**, **Log Out**,
-  **Restart**, and **Shut Down**) and `CoreAudio`-backed **Audio Output** /
-  **Audio Input** device switchers, searchable directly from root search with
-  optional direct global shortcuts in **Settings → System**.
+  Screen**, **Sleep**, **Sleep Displays**, **Start Screen Saver**, **Toggle Dark
+  Mode**, **Toggle Mute**, **Toggle Microphone Mute**, **Set Volume**, **Volume
+  Up/Down**, **Play/Pause**, **Next/Previous Track**, **Toggle Bluetooth**,
+  **Toggle Stage Manager**, **Show Desktop**, **Toggle Hidden Files**, **Hide
+  Other Apps**, **Unhide All Apps**, **Dismiss Notifications**, **Open Trash**,
+  **Eject All Disks**, plus confirmed **Empty Trash**, **Quit All Apps**, **Log
+  Out**, **Restart**, and **Shut Down**), `CoreAudio`-backed **Audio Output** /
+  **Audio Input** device switchers, **System: Settings** pane browser,
+  `IOBluetooth`-backed **Bluetooth Devices** (paired device list with
+  connect/disconnect, `IORegistry` battery readout,
+  `com.apple.security.device.bluetooth` entitlement, and Bluetooth permission
+  row in **Settings → General → Permissions**), and `IOKit`-backed **Keep
+  Awake** (`KeepAwakeManager` + automatic `KeepAwakeMenuBarController` while
+  active, root overview row, presets + custom duration parsing, auto-stop on
+  manual sleep, and optional display-sleep toggle in **Settings → System**), all
+  searchable directly from root search with optional direct global shortcuts in
+  **Settings → System**.
 - **Timer**: Built-in countdown timers (`5m`, `1h 30m`, `90s`, `1:30`, `5m Tea`,
   or quick presets) with a dedicated menu bar item (showing running or paused
   countdown with direct Pause/Resume and Cancel actions in its dropdown menu),
@@ -353,7 +365,7 @@ CmdBar/
     ├── LauncherView.swift          # Spotlight-style SwiftUI search panel with breadcrumb & empty states
     ├── LauncherViewModel.swift     # Root/sub-view navigation, search ranking, and command execution
     ├── MapsLauncherViews.swift     # Inline MapKit Places split preview & Directions launcher UI
-    ├── MenuBarItems.swift          # Dedicated Timer, Calendar, Mail, Reminders, Weather & Script NSStatusItem controllers
+    ├── MenuBarItems.swift          # Dedicated Timer, Keep Awake, Calendar, Mail, Reminders, Weather & Script NSStatusItem controllers
     ├── SettingsView.swift          # macOS System Settings-style NavigationSplitView Settings UI
     └── WeatherDetailView.swift     # Weather forecast detail view (current, 24h hourly, 7-day, metrics grid)
 CmdBarTests/

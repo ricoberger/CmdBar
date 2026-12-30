@@ -1384,6 +1384,9 @@ struct LauncherView: View {
         if case .activeTimer = result.kind {
             return "Timers"
         }
+        if case .activeKeepAwake = result.kind {
+            return "Keep Awake"
+        }
         if result.favoriteCommandID != nil {
             return "Favorites"
         }

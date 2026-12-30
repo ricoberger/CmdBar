@@ -7,6 +7,7 @@ import SwiftUI
 
 final class TimerMenuBarController: NSObject, NSMenuDelegate {
     private var statusItem: NSStatusItem?
+    private var openHeaderItems: [UUID: NSMenuItem] = [:]
     private let settings: SettingsStore
     private let timerManager: TimerManager
     private let onOpenTimer: () -> Void
@@ -42,9 +43,18 @@ final class TimerMenuBarController: NSObject, NSMenuDelegate {
             string: text,
             attributes: [.font: font]
         )
+
+        if !openHeaderItems.isEmpty {
+            for active in timerManager.timers {
+                if let header = openHeaderItems[active.id] {
+                    header.title = "\(active.isPaused ? "⏸ " : "")\(active.displayTitle)"
+                }
+            }
+        }
     }
 
     func removeStatusItem() {
+        openHeaderItems.removeAll()
         if let statusItem {
             NSStatusBar.system.removeStatusItem(statusItem)
             self.statusItem = nil
@@ -76,6 +86,7 @@ final class TimerMenuBarController: NSObject, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
+        openHeaderItems.removeAll()
 
         for (index, timer) in timerManager.timers.enumerated() {
             if index > 0 {
@@ -89,6 +100,7 @@ final class TimerMenuBarController: NSObject, NSMenuDelegate {
             )
             header.isEnabled = false
             menu.addItem(header)
+            openHeaderItems[timer.id] = header
 
             let toggleItem = NSMenuItem(
                 title: timer.isPaused ? "Resume" : "Pause",
@@ -130,6 +142,10 @@ final class TimerMenuBarController: NSObject, NSMenuDelegate {
         menu.addItem(openItem)
     }
 
+    func menuDidClose(_ menu: NSMenu) {
+        openHeaderItems.removeAll()
+    }
+
     @objc private func handleTogglePause(_ sender: NSMenuItem) {
         guard let id = sender.representedObject as? UUID else { return }
         timerManager.togglePause(id: id)
@@ -142,6 +158,173 @@ final class TimerMenuBarController: NSObject, NSMenuDelegate {
 
     @objc private func handleOpenTimer() {
         onOpenTimer()
+    }
+}
+
+// MARK: - Keep Awake Menu Bar Item
+
+final class KeepAwakeMenuBarController: NSObject, NSMenuDelegate {
+    private var statusItem: NSStatusItem?
+    private var openHeaderItem: NSMenuItem?
+    private let settings: SettingsStore
+    private let keepAwakeManager: KeepAwakeManager
+    private let onOpenKeepAwake: () -> Void
+
+    init(
+        settings: SettingsStore,
+        keepAwakeManager: KeepAwakeManager,
+        onOpenKeepAwake: @escaping () -> Void
+    ) {
+        self.settings = settings
+        self.keepAwakeManager = keepAwakeManager
+        self.onOpenKeepAwake = onOpenKeepAwake
+        super.init()
+    }
+
+    func update() {
+        guard settings.isCommandEnabled(.system),
+              settings.showKeepAwakeInMenuBar,
+              keepAwakeManager.isActive
+        else {
+            removeStatusItem()
+            return
+        }
+
+        let item = ensureStatusItem()
+        guard let button = item.button else { return }
+
+        if let remaining = keepAwakeManager.formattedRemaining {
+            let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+            button.attributedTitle = NSAttributedString(
+                string: " \(remaining)",
+                attributes: [.font: font]
+            )
+            button.imagePosition = .imageLeading
+        } else {
+            button.attributedTitle = NSAttributedString(string: "")
+            button.imagePosition = .imageOnly
+        }
+
+        openHeaderItem?.title = keepAwakeManager.formattedRemaining ?? "Indefinitely"
+    }
+
+    func removeStatusItem() {
+        openHeaderItem = nil
+        if let statusItem {
+            NSStatusBar.system.removeStatusItem(statusItem)
+            self.statusItem = nil
+        }
+    }
+
+    private func ensureStatusItem() -> NSStatusItem {
+        if let statusItem {
+            return statusItem
+        }
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        if let button = item.button {
+            let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium, scale: .medium)
+            let image = NSImage(systemSymbolName: "cup.and.saucer.fill", accessibilityDescription: "Keep Awake")?
+                .withSymbolConfiguration(config)
+            image?.isTemplate = true
+            button.image = image
+            button.imagePosition = .imageLeading
+        }
+
+        let menu = NSMenu()
+        menu.delegate = self
+        item.menu = menu
+        self.statusItem = item
+        return item
+    }
+
+    // MARK: - NSMenuDelegate
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+
+        let header = NSMenuItem(
+            title: keepAwakeManager.formattedRemaining ?? "Indefinitely",
+            action: nil,
+            keyEquivalent: ""
+        )
+        header.isEnabled = false
+        menu.addItem(header)
+        openHeaderItem = header
+
+        let stopItem = NSMenuItem(
+            title: "Stop",
+            action: #selector(handleStop),
+            keyEquivalent: ""
+        )
+        stopItem.target = self
+        stopItem.image = NSImage(systemSymbolName: "stop.circle", accessibilityDescription: nil)
+        menu.addItem(stopItem)
+
+        if keepAwakeManager.endDate != nil {
+            let extendItem = NSMenuItem(title: "Extend", action: nil, keyEquivalent: "")
+            extendItem.image = NSImage(systemSymbolName: "plus.circle", accessibilityDescription: nil)
+            let extendMenu = NSMenu()
+
+            let extensions: [(String, TimeInterval)] = [
+                ("+15 Minutes", 15 * 60),
+                ("+30 Minutes", 30 * 60),
+                ("+1 Hour", 60 * 60),
+            ]
+            for (title, seconds) in extensions {
+                let item = NSMenuItem(
+                    title: title,
+                    action: #selector(handleExtend(_:)),
+                    keyEquivalent: ""
+                )
+                item.target = self
+                item.representedObject = seconds
+                extendMenu.addItem(item)
+            }
+
+            extendMenu.addItem(.separator())
+
+            let indefiniteItem = NSMenuItem(
+                title: "Indefinitely",
+                action: #selector(handleExtendIndefinitely),
+                keyEquivalent: ""
+            )
+            indefiniteItem.target = self
+            extendMenu.addItem(indefiniteItem)
+
+            extendItem.submenu = extendMenu
+            menu.addItem(extendItem)
+        }
+
+        menu.addItem(.separator())
+
+        let openItem = NSMenuItem(
+            title: "Open in CmdBar…",
+            action: #selector(handleOpenKeepAwake),
+            keyEquivalent: ""
+        )
+        openItem.target = self
+        menu.addItem(openItem)
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        openHeaderItem = nil
+    }
+
+    @objc private func handleStop() {
+        keepAwakeManager.stop()
+    }
+
+    @objc private func handleExtend(_ sender: NSMenuItem) {
+        guard let seconds = sender.representedObject as? TimeInterval else { return }
+        keepAwakeManager.extend(by: seconds)
+    }
+
+    @objc private func handleExtendIndefinitely() {
+        keepAwakeManager.extend(by: nil)
+    }
+
+    @objc private func handleOpenKeepAwake() {
+        onOpenKeepAwake()
     }
 }
 

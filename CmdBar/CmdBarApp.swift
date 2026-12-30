@@ -18,6 +18,7 @@ struct CmdBarApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     private var statusItem: NSStatusItem?
     private var timerMenuBar: TimerMenuBarController?
+    private var keepAwakeMenuBar: KeepAwakeMenuBarController?
     private var calendarMenuBar: CalendarMenuBarController?
     private var mailMenuBar: MailMenuBarController?
     private var weatherMenuBar: WeatherMenuBarController?
@@ -30,6 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private let settings = SettingsStore()
     private let updateCheckService = UpdateCheckService()
     private let timerManager = TimerManager()
+    private let keepAwakeManager = KeepAwakeManager()
     private let calendarManager = CalendarManager()
     private let mailManager = MailManager()
     private let mapsManager = MapsManager()
@@ -131,6 +133,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             clipboardMonitor: clipboardMonitor,
             updateCheckService: updateCheckService,
             timerManager: timerManager,
+            keepAwakeManager: keepAwakeManager,
             calendarManager: calendarManager,
             mailManager: mailManager,
             mapsManager: mapsManager,
@@ -192,6 +195,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             }
         }
 
+        keepAwakeManager.onChange = { [weak self] in
+            guard let self else { return }
+            self.keepAwakeMenuBar?.update()
+            if self.panel?.isVisible == true {
+                self.viewModel.refreshIfShowingKeepAwake()
+            }
+        }
+
         hotkeyManager = GlobalHotkeyManager()
         registerHotkeys()
 
@@ -213,7 +224,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             if !self.settings.isCommandEnabled(.ai) {
                 self.aiManager.mcpManager.stopAll()
             }
+            if !self.settings.isCommandEnabled(.system) {
+                self.keepAwakeManager.stop()
+            }
             self.timerMenuBar?.update()
+            self.keepAwakeMenuBar?.update()
             self.calendarMenuBar?.update()
             self.mailMenuBar?.update()
             self.weatherMenuBar?.update()
@@ -265,6 +280,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         settings.onAIHistoryRetentionChanged = { [weak self] in
             self?.aiManager.applyRetentionPolicy()
         }
+        settings.onKeepAwakeSettingChanged = { [weak self] in
+            guard let self else { return }
+            self.keepAwakeManager.updateDisplaySleepPolicy(
+                allowDisplaySleep: self.settings.keepAwakeAllowsDisplaySleep
+            )
+            self.keepAwakeMenuBar?.update()
+            if self.panel?.isVisible == true {
+                self.viewModel.refreshIfShowingKeepAwake()
+            }
+        }
 
         updateCheckService.checkForUpdate()
     }
@@ -274,7 +299,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         dictationManager.cancel(restoreAudioImmediately: true)
         viewModel?.stopAISpeech()
         timerManager.stop()
+        keepAwakeManager.stop()
         timerMenuBar?.removeStatusItem()
+        keepAwakeMenuBar?.removeStatusItem()
         calendarMenuBar?.removeStatusItem()
         mailMenuBar?.removeStatusItem()
         weatherMenuBar?.removeStatusItem()
@@ -439,6 +466,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                         self.toggleLauncher(rootCommand: .system, settingSystemVolume: true)
                     } else if subcommand == .settings {
                         self.toggleLauncher(rootCommand: .system, browsingSystemSettings: true)
+                    } else if subcommand == .bluetoothDevices {
+                        self.toggleLauncher(rootCommand: .system, browsingBluetoothDevices: true)
+                    } else if subcommand == .keepAwake {
+                        self.toggleLauncher(rootCommand: .system, showingKeepAwake: true)
                     } else {
                         let targetApp: NSRunningApplication?
                         if self.panel?.isVisible == true {
@@ -598,6 +629,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         timerController.update()
         self.timerMenuBar = timerController
 
+        let keepAwakeController = KeepAwakeMenuBarController(
+            settings: settings,
+            keepAwakeManager: keepAwakeManager,
+            onOpenKeepAwake: { [weak self] in
+                self?.showLauncher(rootCommand: .system, showingKeepAwake: true)
+            }
+        )
+        keepAwakeController.update()
+        self.keepAwakeMenuBar = keepAwakeController
+
         let calendarController = CalendarMenuBarController(
             settings: settings,
             calendarManager: calendarManager,
@@ -705,6 +746,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         systemAudioDirection: AudioDirection? = nil,
         settingSystemVolume: Bool = false,
         browsingSystemSettings: Bool = false,
+        browsingBluetoothDevices: Bool = false,
+        showingKeepAwake: Bool = false,
         scriptSourceID: String? = nil,
         quicklinkID: UUID? = nil,
         aiSubcommand: AISubcommand? = nil,
@@ -718,6 +761,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                     && viewModel.activeSystemAudioDirection == systemAudioDirection
                     && viewModel.isSettingSystemVolume == settingSystemVolume
                     && viewModel.isBrowsingSystemSettings == browsingSystemSettings
+                    && viewModel.isBrowsingBluetoothDevices == browsingBluetoothDevices
+                    && viewModel.isShowingKeepAwake == showingKeepAwake
                     && viewModel.activeScriptSource?.id == scriptSourceID
                     && viewModel.activeQuicklink?.id == quicklinkID
                     && viewModel.activeAISubcommand == aiSubcommand
@@ -733,6 +778,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             systemAudioDirection: systemAudioDirection,
             settingSystemVolume: settingSystemVolume,
             browsingSystemSettings: browsingSystemSettings,
+            browsingBluetoothDevices: browsingBluetoothDevices,
+            showingKeepAwake: showingKeepAwake,
             scriptSourceID: scriptSourceID,
             quicklinkID: quicklinkID,
             aiSubcommand: aiSubcommand,
@@ -747,6 +794,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         systemAudioDirection: AudioDirection? = nil,
         settingSystemVolume: Bool = false,
         browsingSystemSettings: Bool = false,
+        browsingBluetoothDevices: Bool = false,
+        showingKeepAwake: Bool = false,
         scriptSourceID: String? = nil,
         quicklinkID: UUID? = nil,
         aiSubcommand: AISubcommand? = nil,
@@ -770,6 +819,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             initialSystemAudioDirection: systemAudioDirection,
             initialSettingSystemVolume: settingSystemVolume,
             initialBrowsingSystemSettings: browsingSystemSettings,
+            initialBrowsingBluetoothDevices: browsingBluetoothDevices,
+            initialShowingKeepAwake: showingKeepAwake,
             initialScriptSourceID: scriptSourceID,
             initialQuicklinkID: quicklinkID,
             initialAISubcommand: aiSubcommand,

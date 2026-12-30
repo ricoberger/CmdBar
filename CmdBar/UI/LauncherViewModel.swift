@@ -152,6 +152,8 @@ final class LauncherViewModel {
     private(set) var activeSystemAudioDirection: AudioDirection?
     private(set) var isSettingSystemVolume: Bool = false
     private(set) var isBrowsingSystemSettings: Bool = false
+    private(set) var isBrowsingBluetoothDevices: Bool = false
+    private(set) var isShowingKeepAwake: Bool = false
     private(set) var currentSystemVolumePercent: Int = 50
     private(set) var activeScriptSource: ScriptSource?
     private(set) var activeQuicklink: Quicklink?
@@ -174,6 +176,8 @@ final class LauncherViewModel {
     private var enteredSystemAudioFromRootSearch: Bool = false
     private var enteredSystemVolumeFromRootSearch: Bool = false
     private var enteredSystemSettingsFromRootSearch: Bool = false
+    private var enteredBluetoothDevicesFromRootSearch: Bool = false
+    private var enteredKeepAwakeFromRootSearch: Bool = false
     private var enteredScriptSourceFromRootSearch: Bool = false
     private var enteredQuicklinkFromRootSearch: Bool = false
     private var enteredUninstallFromRootSearch: Bool = false
@@ -211,6 +215,7 @@ final class LauncherViewModel {
     let updateCheckService: UpdateCheckService
     let currencyRateStore: CurrencyRateStore
     let timerManager: TimerManager
+    let keepAwakeManager: KeepAwakeManager
     let calendarManager: CalendarManager
     let mailManager: MailManager
     let mapsManager: MapsManager
@@ -493,6 +498,10 @@ final class LauncherViewModel {
     private var safariReadingList: [SafariReadingListItem] = []
     private var audioDevices: [AudioDevice] = []
     private var systemSettingsPanes: [SystemSettingsPane] = []
+    private var bluetoothDevices: [BluetoothDeviceInfo] = []
+    private var bluetoothPoweredOn: Bool = true
+    private var bluetoothConnectingAddress: String?
+    private var bluetoothToggleTask: Task<Void, Never>?
     private var scriptItems: [ScriptItem] = []
     private(set) var scriptFilters: [ScriptFilter] = []
     private(set) var scriptFilterMode: ScriptFilterMode = .client
@@ -547,6 +556,7 @@ final class LauncherViewModel {
         updateCheckService: UpdateCheckService = UpdateCheckService(),
         currencyRateStore: CurrencyRateStore = CurrencyRateStore(),
         timerManager: TimerManager = TimerManager(enableNotifications: false),
+        keepAwakeManager: KeepAwakeManager = KeepAwakeManager(observeWorkspaceSleep: false),
         calendarManager: CalendarManager = CalendarManager(),
         mailManager: MailManager = MailManager(),
         mapsManager: MapsManager? = nil,
@@ -571,6 +581,7 @@ final class LauncherViewModel {
         self.updateCheckService = updateCheckService
         self.currencyRateStore = currencyRateStore
         self.timerManager = timerManager
+        self.keepAwakeManager = keepAwakeManager
         let resolvedMapsManager = mapsManager ?? MapsManager()
         self.calendarManager = calendarManager
         self.mailManager = mailManager
@@ -679,6 +690,8 @@ final class LauncherViewModel {
             || activeSystemAudioDirection != nil
             || isSettingSystemVolume
             || isBrowsingSystemSettings
+            || isBrowsingBluetoothDevices
+            || isShowingKeepAwake
             || activeScriptSource != nil
             || activeQuicklink != nil
             || uninstallingApp != nil
@@ -804,6 +817,12 @@ final class LauncherViewModel {
         }
         if isBrowsingSystemSettings {
             return "System: Settings"
+        }
+        if isBrowsingBluetoothDevices {
+            return "System: Bluetooth Devices"
+        }
+        if isShowingKeepAwake {
+            return "System: Keep Awake"
         }
         if let script = activeScriptSource {
             return script.displayTitle
@@ -1103,6 +1122,18 @@ final class LauncherViewModel {
                 hints.append(FooterShortcutHint(key: "↩", label: "Open"))
             case .audioDevice(let device, _):
                 hints.append(FooterShortcutHint(key: "↩", label: device.isDefault ? "Active" : "Switch"))
+            case .bluetoothDevice(let device):
+                if bluetoothConnectingAddress == device.address {
+                    hints.append(FooterShortcutHint(key: "↩", label: device.isConnected ? "Disconnecting…" : "Connecting…"))
+                } else {
+                    hints.append(FooterShortcutHint(key: "↩", label: device.isConnected ? "Disconnect" : "Connect"))
+                }
+            case .bluetoothTurnOn:
+                hints.append(FooterShortcutHint(key: "↩", label: "Turn On"))
+            case .startKeepAwake:
+                hints.append(FooterShortcutHint(key: "↩", label: "Start"))
+            case .activeKeepAwake:
+                hints.append(FooterShortcutHint(key: "↩", label: "Stop"))
             case .setVolume:
                 hints.append(FooterShortcutHint(key: "↩", label: "Set"))
             case .quicklinkResolution(let resolution):
@@ -1411,6 +1442,12 @@ final class LauncherViewModel {
         if isBrowsingSystemSettings {
             return "Search System Settings…"
         }
+        if isBrowsingBluetoothDevices {
+            return "Search Bluetooth devices…"
+        }
+        if isShowingKeepAwake {
+            return "Duration (e.g. 30m, 1h 30m)…"
+        }
         if let script = activeScriptSource {
             return script.searchPlaceholder
         }
@@ -1452,6 +1489,8 @@ final class LauncherViewModel {
         initialSystemAudioDirection: AudioDirection? = nil,
         initialSettingSystemVolume: Bool = false,
         initialBrowsingSystemSettings: Bool = false,
+        initialBrowsingBluetoothDevices: Bool = false,
+        initialShowingKeepAwake: Bool = false,
         initialScriptSourceID: String? = nil,
         initialQuicklinkID: UUID? = nil,
         initialAISubcommand: AISubcommand? = nil,
@@ -1538,6 +1577,11 @@ final class LauncherViewModel {
         self.enteredSystemAudioFromRootSearch = false
         self.enteredSystemVolumeFromRootSearch = false
         self.enteredSystemSettingsFromRootSearch = false
+        self.enteredBluetoothDevicesFromRootSearch = false
+        self.enteredKeepAwakeFromRootSearch = false
+        self.bluetoothToggleTask?.cancel()
+        self.bluetoothToggleTask = nil
+        self.bluetoothConnectingAddress = nil
         self.isSettingSystemVolume = (effectiveRoot == .system) && initialSettingSystemVolume
         if self.isSettingSystemVolume {
             self.currentSystemVolumePercent = SystemCommands.currentOutputVolumePercent() ?? 50
@@ -1548,6 +1592,14 @@ final class LauncherViewModel {
         } else {
             self.systemSettingsPanes = []
         }
+        self.isBrowsingBluetoothDevices = (effectiveRoot == .system) && initialBrowsingBluetoothDevices
+        if self.isBrowsingBluetoothDevices {
+            self.loadBluetoothDevices()
+        } else {
+            self.bluetoothDevices = []
+            self.bluetoothPoweredOn = true
+        }
+        self.isShowingKeepAwake = (effectiveRoot == .system) && initialShowingKeepAwake
         self.enteredScriptSourceFromRootSearch = false
         self.enteredQuicklinkFromRootSearch = false
         self.activeGeneratorPreview = nil
@@ -1680,7 +1732,13 @@ final class LauncherViewModel {
         audioDevices = []
         isSettingSystemVolume = false
         isBrowsingSystemSettings = false
+        isBrowsingBluetoothDevices = false
+        isShowingKeepAwake = false
         systemSettingsPanes = []
+        bluetoothDevices = []
+        bluetoothConnectingAddress = nil
+        bluetoothToggleTask?.cancel()
+        bluetoothToggleTask = nil
         activeScriptSource = nil
         activeQuicklink = nil
         activeMusicPlaylist = nil
@@ -2843,7 +2901,13 @@ final class LauncherViewModel {
         activeSystemAudioDirection = direction
         isSettingSystemVolume = false
         isBrowsingSystemSettings = false
+        isBrowsingBluetoothDevices = false
+        isShowingKeepAwake = false
         systemSettingsPanes = []
+        bluetoothDevices = []
+        bluetoothConnectingAddress = nil
+        bluetoothToggleTask?.cancel()
+        bluetoothToggleTask = nil
         audioDevices = SystemCommands.audioDevices(direction: direction)
         query = ""
         selectedIndex = 0
@@ -2860,7 +2924,13 @@ final class LauncherViewModel {
         audioDevices = []
         isSettingSystemVolume = true
         isBrowsingSystemSettings = false
+        isBrowsingBluetoothDevices = false
+        isShowingKeepAwake = false
         systemSettingsPanes = []
+        bluetoothDevices = []
+        bluetoothConnectingAddress = nil
+        bluetoothToggleTask?.cancel()
+        bluetoothToggleTask = nil
         currentSystemVolumePercent = SystemCommands.currentOutputVolumePercent() ?? 50
         query = ""
         selectedIndex = 0
@@ -2877,11 +2947,163 @@ final class LauncherViewModel {
         audioDevices = []
         isSettingSystemVolume = false
         isBrowsingSystemSettings = true
+        isBrowsingBluetoothDevices = false
+        isShowingKeepAwake = false
         systemSettingsPanes = SystemCommands.systemSettingsPanes()
+        bluetoothDevices = []
+        bluetoothConnectingAddress = nil
+        bluetoothToggleTask?.cancel()
+        bluetoothToggleTask = nil
         query = ""
         selectedIndex = 0
         statusMessage = nil
         rebuildResults()
+    }
+
+    func enterSystemBluetoothDevices(fromRootSearch: Bool = false) {
+        cancelActiveScriptRun()
+        clearUninstallState()
+        enteredBluetoothDevicesFromRootSearch = fromRootSearch
+        activeRootCommand = .system
+        activeSystemAudioDirection = nil
+        audioDevices = []
+        isSettingSystemVolume = false
+        isBrowsingSystemSettings = false
+        systemSettingsPanes = []
+        isBrowsingBluetoothDevices = true
+        isShowingKeepAwake = false
+        bluetoothConnectingAddress = nil
+        bluetoothToggleTask?.cancel()
+        bluetoothToggleTask = nil
+        query = ""
+        selectedIndex = 0
+        statusMessage = nil
+        loadBluetoothDevices()
+        rebuildResults()
+    }
+
+    func enterSystemKeepAwake(fromRootSearch: Bool = false) {
+        cancelActiveScriptRun()
+        clearUninstallState()
+        enteredKeepAwakeFromRootSearch = fromRootSearch
+        activeRootCommand = .system
+        activeSystemAudioDirection = nil
+        audioDevices = []
+        isSettingSystemVolume = false
+        isBrowsingSystemSettings = false
+        systemSettingsPanes = []
+        isBrowsingBluetoothDevices = false
+        bluetoothDevices = []
+        bluetoothConnectingAddress = nil
+        bluetoothToggleTask?.cancel()
+        bluetoothToggleTask = nil
+        isShowingKeepAwake = true
+        query = ""
+        selectedIndex = 0
+        statusMessage = nil
+        rebuildResults()
+    }
+
+    func refreshIfShowingKeepAwake() {
+        guard activeRootCommand == nil || isShowingKeepAwake else { return }
+        let prevIndex = selectedIndex
+        rebuildResults()
+        if !results.isEmpty {
+            selectedIndex = min(prevIndex, results.count - 1)
+        }
+    }
+
+    private func loadBluetoothDevices() {
+        bluetoothPoweredOn = SystemCommands.isBluetoothPoweredOn() ?? true
+        guard bluetoothPoweredOn else {
+            bluetoothDevices = []
+            return
+        }
+        bluetoothDevices = SystemCommands.pairedBluetoothDevices()
+    }
+
+    private func toggleBluetoothDevice(_ device: BluetoothDeviceInfo) {
+        guard bluetoothConnectingAddress == nil else { return }
+        let address = device.address
+        let normalizedAddress = SystemCommands.normalizeBluetoothAddress(address)
+        let shouldConnect = !device.isConnected
+        bluetoothConnectingAddress = address
+        statusMessage = nil
+        rebuildResults()
+
+        bluetoothToggleTask?.cancel()
+        bluetoothToggleTask = Task { [weak self] in
+            let result = await Task.detached(priority: .userInitiated) {
+                SystemCommands.setBluetoothDeviceConnected(address: address, connect: shouldConnect)
+            }.value
+
+            guard !Task.isCancelled, let self else { return }
+
+            if case .failure(let error) = result {
+                self.bluetoothConnectingAddress = nil
+                self.loadBluetoothDevices()
+                self.statusMessage = error.localizedDescription
+                let prevIndex = self.selectedIndex
+                self.rebuildResults()
+                if !self.results.isEmpty {
+                    self.selectedIndex = min(prevIndex, self.results.count - 1)
+                }
+                return
+            }
+
+            // IOBluetooth can return kIOReturnSuccess before pairedDevices() reflects the new
+            // connection state. Poll briefly until the target state is observed (up to ~5s).
+            var updatedDevices = await Task.detached(priority: .userInitiated) {
+                SystemCommands.pairedBluetoothDevices()
+            }.value
+
+            var reachedTargetState = updatedDevices.first(where: {
+                SystemCommands.normalizeBluetoothAddress($0.address) == normalizedAddress
+            })?.isConnected == shouldConnect
+
+            for _ in 0..<20 where !reachedTargetState {
+                try? await Task.sleep(for: .milliseconds(250))
+                guard !Task.isCancelled else { return }
+                updatedDevices = await Task.detached(priority: .userInitiated) {
+                    SystemCommands.pairedBluetoothDevices()
+                }.value
+                reachedTargetState = updatedDevices.first(where: {
+                    SystemCommands.normalizeBluetoothAddress($0.address) == normalizedAddress
+                })?.isConnected == shouldConnect
+            }
+
+            guard !Task.isCancelled else { return }
+            self.bluetoothConnectingAddress = nil
+            self.bluetoothDevices = updatedDevices
+            self.statusMessage = nil
+            self.rebuildBluetoothResultsKeepingSelection(forAddress: address)
+
+            // When connecting, IORegistry battery info may populate slightly after the link is up.
+            if shouldConnect,
+               updatedDevices.first(where: {
+                   SystemCommands.normalizeBluetoothAddress($0.address) == normalizedAddress
+               })?.batteryPercent == nil {
+                try? await Task.sleep(for: .milliseconds(1200))
+                guard !Task.isCancelled, self.isBrowsingBluetoothDevices else { return }
+                let refreshed = await Task.detached(priority: .utility) {
+                    SystemCommands.pairedBluetoothDevices()
+                }.value
+                guard !Task.isCancelled, self.isBrowsingBluetoothDevices else { return }
+                self.bluetoothDevices = refreshed
+                self.rebuildBluetoothResultsKeepingSelection(forAddress: address)
+            }
+        }
+    }
+
+    private func rebuildBluetoothResultsKeepingSelection(forAddress address: String) {
+        let prevIndex = selectedIndex
+        rebuildResults()
+        let targetID = "bluetooth-\(address)"
+        if let newIndex = results.firstIndex(where: { $0.id == targetID }) {
+            selectedIndex = newIndex
+        } else if !results.isEmpty {
+            selectedIndex = min(prevIndex, results.count - 1)
+        }
     }
 
     func cycleUUIDVersion(by delta: Int) {
@@ -3443,6 +3665,40 @@ final class LauncherViewModel {
             return
         }
 
+        if isBrowsingBluetoothDevices {
+            isBrowsingBluetoothDevices = false
+            let wasFromRoot = enteredBluetoothDevicesFromRootSearch
+            enteredBluetoothDevicesFromRootSearch = false
+            bluetoothDevices = []
+            bluetoothConnectingAddress = nil
+            bluetoothToggleTask?.cancel()
+            bluetoothToggleTask = nil
+            activeRootCommand = wasFromRoot ? nil : .system
+            if query.isEmpty {
+                selectedIndex = 0
+                rebuildResults()
+            } else {
+                query = ""
+                selectedIndex = 0
+            }
+            return
+        }
+
+        if isShowingKeepAwake {
+            isShowingKeepAwake = false
+            let wasFromRoot = enteredKeepAwakeFromRootSearch
+            enteredKeepAwakeFromRootSearch = false
+            activeRootCommand = wasFromRoot ? nil : .system
+            if query.isEmpty {
+                selectedIndex = 0
+                rebuildResults()
+            } else {
+                query = ""
+                selectedIndex = 0
+            }
+            return
+        }
+
         if isShowingScriptForm {
             cancelScriptForm()
             return
@@ -3833,8 +4089,16 @@ final class LauncherViewModel {
         enteredSystemVolumeFromRootSearch = false
         isBrowsingSystemSettings = false
         enteredSystemSettingsFromRootSearch = false
+        isBrowsingBluetoothDevices = false
+        enteredBluetoothDevicesFromRootSearch = false
+        isShowingKeepAwake = false
+        enteredKeepAwakeFromRootSearch = false
         audioDevices = []
         systemSettingsPanes = []
+        bluetoothDevices = []
+        bluetoothConnectingAddress = nil
+        bluetoothToggleTask?.cancel()
+        bluetoothToggleTask = nil
         isCreatingCalendarEvent = false
         newEventErrorMessage = nil
         isCreatingMailDraft = false
@@ -4141,6 +4405,13 @@ final class LauncherViewModel {
             if !results.isEmpty {
                 selectedIndex = min(prevIndex, results.count - 1)
             }
+        case .activeKeepAwake:
+            let prevIndex = selectedIndex
+            keepAwakeManager.stop()
+            rebuildResults()
+            if !results.isEmpty {
+                selectedIndex = min(prevIndex, results.count - 1)
+            }
         case .app(let app):
             guard selected.favoriteCommandID == nil else { return }
             beginUninstall(app)
@@ -4307,6 +4578,10 @@ final class LauncherViewModel {
                 enterSystemSetVolume(fromRootSearch: activeRootCommand == nil)
             } else if subcommand == .settings {
                 enterSystemSettings(fromRootSearch: activeRootCommand == nil)
+            } else if subcommand == .bluetoothDevices {
+                enterSystemBluetoothDevices(fromRootSearch: activeRootCommand == nil)
+            } else if subcommand == .keepAwake {
+                enterSystemKeepAwake(fromRootSearch: activeRootCommand == nil)
             } else {
                 let targetApp = previousApp
                 onDismiss?()
@@ -4322,6 +4597,58 @@ final class LauncherViewModel {
         case .audioDevice(let device, let direction):
             _ = SystemCommands.setDefaultAudioDevice(device.deviceID, direction: direction)
             onDismiss?()
+
+        case .bluetoothDevice(let device):
+            toggleBluetoothDevice(device)
+
+        case .bluetoothTurnOn:
+            switch SystemCommands.setBluetoothPower(true) {
+            case .success:
+                statusMessage = nil
+                bluetoothToggleTask?.cancel()
+                bluetoothToggleTask = Task { [weak self] in
+                    for _ in 0..<12 {
+                        try? await Task.sleep(for: .milliseconds(250))
+                        guard !Task.isCancelled, let self, self.isBrowsingBluetoothDevices else { return }
+                        if SystemCommands.isBluetoothPoweredOn() == true {
+                            let devices = await Task.detached(priority: .userInitiated) {
+                                SystemCommands.pairedBluetoothDevices()
+                            }.value
+                            guard !Task.isCancelled, self.isBrowsingBluetoothDevices else { return }
+                            self.bluetoothPoweredOn = true
+                            self.bluetoothDevices = devices
+                            self.rebuildResults()
+                            return
+                        }
+                    }
+                    guard !Task.isCancelled, let self, self.isBrowsingBluetoothDevices else { return }
+                    self.loadBluetoothDevices()
+                    self.rebuildResults()
+                }
+            case .failure(let error):
+                statusMessage = error.localizedDescription
+            }
+
+        case .startKeepAwake(let duration):
+            let started = keepAwakeManager.start(
+                duration: duration,
+                allowDisplaySleep: settings.keepAwakeAllowsDisplaySleep
+            )
+            if started {
+                let target = previousApp
+                onDismiss?()
+                target?.activate(options: [])
+            } else {
+                statusMessage = "Could not start Keep Awake."
+            }
+
+        case .activeKeepAwake:
+            let prevIndex = selectedIndex
+            keepAwakeManager.stop()
+            rebuildResults()
+            if !results.isEmpty {
+                selectedIndex = min(prevIndex, results.count - 1)
+            }
 
         case .setVolume(let percent):
             _ = SystemCommands.setOutputVolume(percent: percent)
@@ -4970,6 +5297,22 @@ final class LauncherViewModel {
                     )
                 )
             }
+        }
+
+        if settings.isCommandEnabled(.system), keepAwakeManager.isActive {
+            items.append(
+                SearchResult(
+                    id: "keep-awake-active",
+                    title: keepAwakeManager.displayTitle,
+                    subtitle: keepAwakeManager.displaySubtitle,
+                    category: .system,
+                    symbolName: "cup.and.saucer.fill",
+                    badge: "Active",
+                    appIcon: nil,
+                    kind: .activeKeepAwake,
+                    score: 14_500
+                )
+            )
         }
 
         var displayedFavoriteIDs: Set<String> = []
@@ -6295,6 +6638,167 @@ final class LauncherViewModel {
     }
 
     private func buildSystemResults(query trimmed: String) -> [SearchResult] {
+        if isBrowsingBluetoothDevices {
+            if SystemCommands.currentBluetoothAccessState() == .denied {
+                emptyStateMessage = "Bluetooth permission is required to list and connect paired devices."
+                emptyStateActionTitle = "Open Bluetooth Settings"
+                emptyStateAction = {
+                    SystemCommands.openBluetoothPrivacySettings()
+                }
+                return []
+            }
+
+            if !bluetoothPoweredOn {
+                return [
+                    SearchResult(
+                        id: "bluetooth-turn-on",
+                        title: "Turn Bluetooth On",
+                        subtitle: "Bluetooth is currently turned off",
+                        category: .system,
+                        symbolName: "antenna.radiowaves.left.and.right",
+                        appIcon: nil,
+                        kind: .bluetoothTurnOn,
+                        score: 10_000
+                    )
+                ]
+            }
+
+            if bluetoothDevices.isEmpty {
+                emptyStateMessage = "No paired Bluetooth devices found"
+                return []
+            }
+
+            func makeBluetoothResult(_ device: BluetoothDeviceInfo, score: Int) -> SearchResult {
+                let badge: String
+                if bluetoothConnectingAddress == device.address {
+                    badge = device.isConnected ? "Disconnecting…" : "Connecting…"
+                } else if device.isConnected {
+                    badge = "Connected"
+                } else {
+                    badge = ""
+                }
+                return SearchResult(
+                    id: "bluetooth-\(device.id)",
+                    title: device.name,
+                    subtitle: device.subtitle,
+                    category: .system,
+                    symbolName: device.deviceType.symbolName,
+                    badge: badge,
+                    appIcon: nil,
+                    kind: .bluetoothDevice(device),
+                    score: score
+                )
+            }
+
+            if trimmed.isEmpty {
+                return bluetoothDevices.enumerated().map { idx, device in
+                    makeBluetoothResult(device, score: 10_000 - idx)
+                }
+            }
+
+            var scored: [SearchResult] = []
+            for device in bluetoothDevices {
+                let keywords = [
+                    device.deviceType.displayName,
+                    device.isConnected ? "connected" : "disconnected",
+                ]
+                if let s = FuzzyMatcher.bestScore(query: trimmed, primary: device.name, keywords: keywords) {
+                    scored.append(makeBluetoothResult(device, score: s + (device.isConnected ? 10 : 0)))
+                }
+            }
+            return scored.sorted { $0.score > $1.score }
+        }
+
+        if isShowingKeepAwake {
+            var results: [SearchResult] = []
+
+            if keepAwakeManager.isActive && trimmed.isEmpty {
+                results.append(
+                    SearchResult(
+                        id: "keep-awake-active",
+                        title: keepAwakeManager.displayTitle,
+                        subtitle: keepAwakeManager.displaySubtitle,
+                        category: .system,
+                        symbolName: "cup.and.saucer.fill",
+                        badge: "Active",
+                        appIcon: nil,
+                        kind: .activeKeepAwake,
+                        score: 11_000
+                    )
+                )
+            }
+
+            if !trimmed.isEmpty, let draft = TimerDraft.parse(trimmed) {
+                let formatted = TimerDraft.formatDuration(draft.duration)
+                results.append(
+                    SearchResult(
+                        id: "keep-awake-custom-\(Int(draft.duration))",
+                        title: "Keep Awake for \(formatted)",
+                        subtitle: settings.keepAwakeAllowsDisplaySleep
+                            ? "Prevent system sleep (display may sleep)"
+                            : "Prevent display and system sleep",
+                        category: .system,
+                        symbolName: "cup.and.saucer",
+                        badge: "",
+                        appIcon: nil,
+                        kind: .startKeepAwake(draft.duration),
+                        score: 10_500
+                    )
+                )
+            }
+
+            let policySubtitle = settings.keepAwakeAllowsDisplaySleep
+                ? "Prevent system sleep (display may sleep)"
+                : "Prevent display and system sleep"
+
+            if trimmed.isEmpty {
+                for (idx, preset) in KeepAwakePreset.defaults.enumerated() {
+                    let title = preset.duration == nil
+                        ? "Keep Awake Indefinitely"
+                        : "Keep Awake for \(preset.title)"
+                    results.append(
+                        SearchResult(
+                            id: "keep-awake-preset-\(preset.id)",
+                            title: title,
+                            subtitle: policySubtitle,
+                            category: .system,
+                            symbolName: "cup.and.saucer",
+                            badge: "",
+                            appIcon: nil,
+                            kind: .startKeepAwake(preset.duration),
+                            score: 10_000 - idx
+                        )
+                    )
+                }
+                return results
+            }
+
+            for preset in KeepAwakePreset.defaults {
+                let title = preset.duration == nil
+                    ? "Keep Awake Indefinitely"
+                    : "Keep Awake for \(preset.title)"
+                let keywords = preset.duration == nil
+                    ? ["indefinitely", "forever", "unlimited", "infinity"]
+                    : [preset.id, preset.title]
+                if let s = FuzzyMatcher.bestScore(query: trimmed, primary: title, keywords: keywords) {
+                    results.append(
+                        SearchResult(
+                            id: "keep-awake-preset-\(preset.id)",
+                            title: title,
+                            subtitle: policySubtitle,
+                            category: .system,
+                            symbolName: "cup.and.saucer",
+                            badge: "",
+                            appIcon: nil,
+                            kind: .startKeepAwake(preset.duration),
+                            score: s
+                        )
+                    )
+                }
+            }
+            return results.sorted { $0.score > $1.score }
+        }
+
         if isBrowsingSystemSettings {
             if systemSettingsPanes.isEmpty {
                 emptyStateMessage = "No System Settings panes found"

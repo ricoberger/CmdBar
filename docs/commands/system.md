@@ -26,6 +26,12 @@ shortcuts.
 
 ### Apps, Finder & Devices
 
+- **Bluetooth Devices** — Interactive paired Bluetooth device browser showing
+  connected/disconnected status, device type, and best-effort battery
+  percentage; press `↩` to connect or disconnect (stays open while toggling), or
+  turn Bluetooth on if powered off
+- **Settings** — Search and open macOS System Settings panes and third-party
+  preference panes
 - **Toggle Hidden Files** — Show or hide hidden files in Finder
 - **Hide All Apps Except Frontmost** / **Unhide All Hidden Apps**
 - **Quit All Apps** — Quit all running apps except Finder _(confirmation
@@ -37,6 +43,11 @@ shortcuts.
 
 ### Power & Session
 
+- **Keep Awake** — Prevent your Mac from sleeping indefinitely or for a preset /
+  custom duration (`30m`, `1h 30m`, etc.) using native `IOKit` power assertions.
+  While active, displays an automatic menu bar item (with **Stop** and
+  **Extend** actions) and an active row at the top of CmdBar's root overview;
+  automatically stops on manual sleep (`NSWorkspace.willSleepNotification`)
 - **Lock Screen** — Lock your Mac immediately
 - **Sleep** — Put your Mac to sleep
 - **Log Out** _(confirmation prompt)_
@@ -45,11 +56,19 @@ shortcuts.
 
 ## Shortcuts
 
-| Shortcut | Action                                                        |
-| -------- | ------------------------------------------------------------- |
-| `↩`      | Run system command, switch audio device, or set custom volume |
+| Shortcut | Action                                                                                     |
+| -------- | ------------------------------------------------------------------------------------------ |
+| `↩`      | Run system command, switch audio device, toggle Bluetooth device, or start/stop Keep Awake |
+| `⌘⌫`     | Stop an active Keep Awake session from root overview or the Keep Awake sub-view            |
 
 ## Settings (`Settings → System`)
 
 - Optional global shortcuts for **Toggle System**, **Toggle System: Audio
-  Output**, **Toggle System: Audio Input**, and any individual system command.
+  Output**, **Toggle System: Audio Input**, **Toggle System: Settings**,
+  **Toggle System: Bluetooth Devices**, **Toggle System: Keep Awake**, and any
+  individual system command.
+- **Keep Awake → Show in menu bar**: Show or hide the active Keep Awake status
+  item in the menu bar (enabled by default).
+- **Keep Awake → Allow display to sleep while keeping Mac awake**: Switches from
+  `NoDisplaySleep` (default) to `NoIdleSleep`, allowing the display to dim and
+  sleep while keeping background work running.

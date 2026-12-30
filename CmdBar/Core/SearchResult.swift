@@ -256,7 +256,7 @@ enum RecentCommandID {
              .reminder, .file, .openWindow, .clipboard, .generatorValue, .timestampValue,
              .colorValue, .caseValue, .hashValue, .startTimer, .activeTimer, .emoji, .scriptItem,
              .stockWatchlist, .stockSearchMatch, .weatherLocation, .weatherSearchMatch,
-             .audioDevice, .setVolume:
+             .audioDevice, .bluetoothDevice, .bluetoothTurnOn, .startKeepAwake, .activeKeepAwake, .setVolume:
             return nil
         }
     }
@@ -366,6 +366,10 @@ enum SearchResultKind {
     case systemSubcommand(SystemSubcommand)
     case systemSettingsPane(SystemSettingsPane)
     case audioDevice(AudioDevice, AudioDirection)
+    case bluetoothDevice(BluetoothDeviceInfo)
+    case bluetoothTurnOn
+    case startKeepAwake(TimeInterval?)
+    case activeKeepAwake
     case setVolume(Int)
     case quicklink(Quicklink)
     case quicklinkResolution(QuicklinkResolution)
@@ -421,7 +425,7 @@ struct SearchResult: Identifiable {
             return true
         }
         switch kind {
-        case .clipboard, .activeTimer, .mailMessage, .reminder, .aiHistoryItem:
+        case .clipboard, .activeTimer, .activeKeepAwake, .mailMessage, .reminder, .aiHistoryItem:
             return true
         case .app(let app):
             return app.isUninstallable
