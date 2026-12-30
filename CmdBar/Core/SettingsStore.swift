@@ -265,6 +265,8 @@ nonisolated struct SettingsSnapshot: Codable, Equatable, Sendable {
     var windowLayoutHotkeys: [String: HotkeyCombo]?
     var scriptSourceHotkeys: [String: HotkeyCombo]?
     var systemActionHotkeys: [String: HotkeyCombo]?
+    var keepAwakeAllowsDisplaySleep: Bool?
+    var showKeepAwakeInMenuBar: Bool?
 
     var windowCenterWidthPercent: Int?
     var windowCenterHeightPercent: Int?
@@ -691,6 +693,20 @@ final class SettingsStore {
         didSet { saveCodable(systemActionHotkeys, forKey: Keys.systemActionHotkeys); onHotkeysChanged?() }
     }
 
+    var keepAwakeAllowsDisplaySleep: Bool {
+        didSet {
+            defaults.set(keepAwakeAllowsDisplaySleep, forKey: Keys.keepAwakeAllowsDisplaySleep)
+            onKeepAwakeSettingChanged?()
+        }
+    }
+
+    var showKeepAwakeInMenuBar: Bool {
+        didSet {
+            defaults.set(showKeepAwakeInMenuBar, forKey: Keys.showKeepAwakeInMenuBar)
+            onKeepAwakeSettingChanged?()
+        }
+    }
+
     var windowCenterWidthPercent: Int {
         didSet { defaults.set(windowCenterWidthPercent, forKey: Keys.windowCenterWidthPercent) }
     }
@@ -754,6 +770,7 @@ final class SettingsStore {
     var onMailDisplayChanged: (() -> Void)?
     var onWeatherDisplayChanged: (() -> Void)?
     var onRemindersDisplayChanged: (() -> Void)?
+    var onKeepAwakeSettingChanged: (() -> Void)?
 
     static let defaultTimerPresets: [String] = ["30m", "1h", "1h 30m"]
     static let defaultFileExclusions: [String] = [
@@ -883,6 +900,8 @@ final class SettingsStore {
         static let timerPresets = "cmdbar.timerPresets"
         static let windowLayoutHotkeys = "cmdbar.windowLayoutHotkeys"
         static let systemActionHotkeys = "cmdbar.systemActionHotkeys"
+        static let keepAwakeAllowsDisplaySleep = "cmdbar.keepAwakeAllowsDisplaySleep"
+        static let showKeepAwakeInMenuBar = "cmdbar.showKeepAwakeInMenuBar"
         static let windowCenterWidthPercent = "cmdbar.windowCenterWidthPercent"
         static let windowCenterHeightPercent = "cmdbar.windowCenterHeightPercent"
         static let windowCycleHalves = "cmdbar.windowCycleHalves"
@@ -1059,6 +1078,12 @@ final class SettingsStore {
         self.timerPresets = defaults.stringArray(forKey: Keys.timerPresets) ?? Self.defaultTimerPresets
         self.windowLayoutHotkeys = Self.loadCodable([String: HotkeyCombo].self, from: defaults, forKey: Keys.windowLayoutHotkeys) ?? [:]
         self.systemActionHotkeys = Self.loadCodable([String: HotkeyCombo].self, from: defaults, forKey: Keys.systemActionHotkeys) ?? [:]
+        self.keepAwakeAllowsDisplaySleep = defaults.bool(forKey: Keys.keepAwakeAllowsDisplaySleep)
+        if defaults.object(forKey: Keys.showKeepAwakeInMenuBar) != nil {
+            self.showKeepAwakeInMenuBar = defaults.bool(forKey: Keys.showKeepAwakeInMenuBar)
+        } else {
+            self.showKeepAwakeInMenuBar = true
+        }
 
         let storedCenterW = defaults.integer(forKey: Keys.windowCenterWidthPercent)
         self.windowCenterWidthPercent = (30...95).contains(storedCenterW) ? storedCenterW : 75
@@ -1295,6 +1320,8 @@ final class SettingsStore {
             windowLayoutHotkeys: windowLayoutHotkeys,
             scriptSourceHotkeys: scriptSourceHotkeys,
             systemActionHotkeys: systemActionHotkeys,
+            keepAwakeAllowsDisplaySleep: keepAwakeAllowsDisplaySleep,
+            showKeepAwakeInMenuBar: showKeepAwakeInMenuBar,
             windowCenterWidthPercent: windowCenterWidthPercent,
             windowCenterHeightPercent: windowCenterHeightPercent,
             windowCycleHalves: windowCycleHalves,
@@ -1393,6 +1420,8 @@ final class SettingsStore {
         if let v = snapshot.windowLayoutHotkeys { windowLayoutHotkeys = v }
         if let v = snapshot.scriptSourceHotkeys { scriptSourceHotkeys = v }
         if let v = snapshot.systemActionHotkeys { systemActionHotkeys = v }
+        if let v = snapshot.keepAwakeAllowsDisplaySleep { keepAwakeAllowsDisplaySleep = v }
+        if let v = snapshot.showKeepAwakeInMenuBar { showKeepAwakeInMenuBar = v }
 
         if let v = snapshot.windowCenterWidthPercent, (30...95).contains(v) {
             windowCenterWidthPercent = v

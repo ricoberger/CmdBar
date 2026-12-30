@@ -52,6 +52,7 @@
         "INFOPLIST_KEY_LSUIElement": "YES",
         "INFOPLIST_KEY_NSAppleEventsUsageDescription": "CmdBar needs Automation access to control apps such as Safari, Notes, and System Events.",
         "INFOPLIST_KEY_NSAppleMusicUsageDescription": "CmdBar needs Media & Apple Music access to browse your music library and playlists.",
+        "INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription": "CmdBar needs Bluetooth access to list paired devices and toggle their connections.",
         "INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription": "CmdBar needs Calendar access to display upcoming events and create new events.",
         "INFOPLIST_KEY_NSHumanReadableCopyright": "",
         "INFOPLIST_KEY_NSLocationUsageDescription": "CmdBar optionally uses your location to bias nearby Maps searches and calculate directions from your current location.",

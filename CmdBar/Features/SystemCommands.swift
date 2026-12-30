@@ -2,9 +2,14 @@ import AppKit
 import ApplicationServices
 import AudioToolbox
 import CoreAudio
+import CoreBluetooth
 import CoreGraphics
 import Darwin
 import Foundation
+import IOBluetooth
+import IOKit
+import IOKit.pwr_mgt
+import Observation
 import UniformTypeIdentifiers
 
 nonisolated enum AudioDirection: Sendable {
@@ -39,13 +44,291 @@ nonisolated struct SystemConfirmationPrompt: Equatable, Sendable {
     let confirmButton: String
 }
 
+nonisolated enum BluetoothAccessState: Equatable, Sendable {
+    case notDetermined
+    case authorized
+    case denied
+}
+
+nonisolated enum BluetoothDeviceType: String, Hashable, Sendable {
+    case headphones
+    case speaker
+    case keyboard
+    case mouse
+    case trackpad
+    case gamepad
+    case phone
+    case computer
+    case generic
+
+    var symbolName: String {
+        switch self {
+        case .headphones: return "headphones"
+        case .speaker: return "hifispeaker"
+        case .keyboard: return "keyboard"
+        case .mouse: return "computermouse"
+        case .trackpad: return "rectangle.and.hand.point.up.left"
+        case .gamepad: return "gamecontroller"
+        case .phone: return "iphone"
+        case .computer: return "laptopcomputer"
+        case .generic: return "antenna.radiowaves.left.and.right"
+        }
+    }
+
+    var displayName: String {
+        switch self {
+        case .headphones: return "Headphones"
+        case .speaker: return "Speaker"
+        case .keyboard: return "Keyboard"
+        case .mouse: return "Mouse"
+        case .trackpad: return "Trackpad"
+        case .gamepad: return "Controller"
+        case .phone: return "Phone"
+        case .computer: return "Computer"
+        case .generic: return "Bluetooth Device"
+        }
+    }
+}
+
+nonisolated struct BluetoothDeviceInfo: Identifiable, Hashable, Sendable {
+    let address: String
+    let name: String
+    let isConnected: Bool
+    let deviceType: BluetoothDeviceType
+    let batteryPercent: Int?
+
+    var id: String { address }
+
+    var subtitle: String {
+        var parts: [String] = [isConnected ? "Connected" : "Disconnected"]
+        parts.append(deviceType.displayName)
+        if let batteryPercent {
+            parts.append("\(batteryPercent)%")
+        }
+        return parts.joined(separator: " · ")
+    }
+}
+
+nonisolated struct KeepAwakePreset: Identifiable, Hashable, Sendable {
+    let id: String
+    let title: String
+    let duration: TimeInterval?
+
+    static let defaults: [KeepAwakePreset] = [
+        KeepAwakePreset(id: "indefinite", title: "Indefinitely", duration: nil),
+        KeepAwakePreset(id: "15m", title: "15 Minutes", duration: 15 * 60),
+        KeepAwakePreset(id: "30m", title: "30 Minutes", duration: 30 * 60),
+        KeepAwakePreset(id: "1h", title: "1 Hour", duration: 60 * 60),
+        KeepAwakePreset(id: "2h", title: "2 Hours", duration: 2 * 60 * 60),
+        KeepAwakePreset(id: "4h", title: "4 Hours", duration: 4 * 60 * 60),
+        KeepAwakePreset(id: "8h", title: "8 Hours", duration: 8 * 60 * 60),
+    ]
+}
+
+@Observable
+final class KeepAwakeManager {
+    typealias AssertionCreator = (_ allowDisplaySleep: Bool) -> IOPMAssertionID?
+    typealias AssertionReleaser = (_ assertionID: IOPMAssertionID) -> Void
+
+    private(set) var isActive: Bool = false
+    private(set) var endDate: Date?
+    private(set) var remainingSeconds: TimeInterval?
+    private(set) var allowsDisplaySleep: Bool = false
+
+    var onChange: (() -> Void)?
+
+    private var assertionID: IOPMAssertionID?
+    private var tickTimer: Timer?
+    private var sleepObserver: NSObjectProtocol?
+    private let createAssertion: AssertionCreator
+    private let releaseAssertion: AssertionReleaser
+
+    init(
+        observeWorkspaceSleep: Bool = true,
+        createAssertion: @escaping AssertionCreator = KeepAwakeManager.defaultCreateAssertion,
+        releaseAssertion: @escaping AssertionReleaser = KeepAwakeManager.defaultReleaseAssertion
+    ) {
+        self.createAssertion = createAssertion
+        self.releaseAssertion = releaseAssertion
+
+        if observeWorkspaceSleep {
+            self.sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.willSleepNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.stop()
+                }
+            }
+        }
+    }
+
+    deinit {
+        if let sleepObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver)
+        }
+        tickTimer?.invalidate()
+        if let assertionID {
+            releaseAssertion(assertionID)
+        }
+    }
+
+    var formattedRemaining: String? {
+        guard let remainingSeconds else { return nil }
+        return TimerDraft.formatDuration(max(0, remainingSeconds))
+    }
+
+    var displayTitle: String {
+        if let formattedRemaining {
+            return "Keep Awake — \(formattedRemaining) remaining"
+        }
+        return "Keep Awake — Indefinitely"
+    }
+
+    var displaySubtitle: String {
+        allowsDisplaySleep
+            ? "Preventing system sleep (display may sleep)"
+            : "Preventing display and system sleep"
+    }
+
+    @discardableResult
+    func start(duration: TimeInterval?, allowDisplaySleep: Bool, now: Date = Date()) -> Bool {
+        if let existing = assertionID {
+            releaseAssertion(existing)
+            assertionID = nil
+        }
+
+        guard let newID = createAssertion(allowDisplaySleep) else {
+            isActive = false
+            endDate = nil
+            remainingSeconds = nil
+            stopTickTimer()
+            onChange?()
+            return false
+        }
+
+        assertionID = newID
+        allowsDisplaySleep = allowDisplaySleep
+        isActive = true
+
+        if let duration, duration > 0 {
+            endDate = now.addingTimeInterval(duration)
+            remainingSeconds = duration
+            startTickTimer()
+        } else {
+            endDate = nil
+            remainingSeconds = nil
+            stopTickTimer()
+        }
+
+        onChange?()
+        return true
+    }
+
+    func extend(by additionalSeconds: TimeInterval?, now: Date = Date()) {
+        guard isActive else { return }
+
+        if let additionalSeconds, additionalSeconds > 0 {
+            let baseDate: Date
+            if let endDate, endDate > now {
+                baseDate = endDate
+            } else {
+                baseDate = now
+            }
+            let nextEnd = baseDate.addingTimeInterval(additionalSeconds)
+            endDate = nextEnd
+            remainingSeconds = max(0, nextEnd.timeIntervalSince(now))
+            startTickTimer()
+        } else {
+            endDate = nil
+            remainingSeconds = nil
+            stopTickTimer()
+        }
+
+        onChange?()
+    }
+
+    func updateDisplaySleepPolicy(allowDisplaySleep: Bool, now: Date = Date()) {
+        guard isActive, allowsDisplaySleep != allowDisplaySleep else { return }
+        let remaining: TimeInterval? = endDate.map { max(1, $0.timeIntervalSince(now)) }
+        _ = start(duration: remaining, allowDisplaySleep: allowDisplaySleep, now: now)
+    }
+
+    func stop() {
+        let wasActive = isActive || assertionID != nil
+        if let assertionID {
+            releaseAssertion(assertionID)
+            self.assertionID = nil
+        }
+        stopTickTimer()
+        isActive = false
+        endDate = nil
+        remainingSeconds = nil
+        if wasActive {
+            onChange?()
+        }
+    }
+
+    func tick(now: Date = Date()) {
+        guard isActive, let endDate else {
+            stopTickTimer()
+            return
+        }
+        let remaining = endDate.timeIntervalSince(now)
+        if remaining <= 0 {
+            stop()
+            return
+        }
+        remainingSeconds = remaining
+        onChange?()
+    }
+
+    private func startTickTimer() {
+        guard tickTimer == nil else { return }
+        let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.tick()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        tickTimer = timer
+    }
+
+    private func stopTickTimer() {
+        tickTimer?.invalidate()
+        tickTimer = nil
+    }
+
+    nonisolated static func defaultCreateAssertion(allowDisplaySleep: Bool) -> IOPMAssertionID? {
+        let assertionType: CFString = allowDisplaySleep
+            ? (kIOPMAssertionTypeNoIdleSleep as CFString)
+            : (kIOPMAssertionTypeNoDisplaySleep as CFString)
+        let reason = "CmdBar Keep Awake" as CFString
+        var assertionID: IOPMAssertionID = 0
+        let status = IOPMAssertionCreateWithName(
+            assertionType,
+            IOPMAssertionLevel(kIOPMAssertionLevelOn),
+            reason,
+            &assertionID
+        )
+        return status == kIOReturnSuccess ? assertionID : nil
+    }
+
+    nonisolated static func defaultReleaseAssertion(_ assertionID: IOPMAssertionID) {
+        IOPMAssertionRelease(assertionID)
+    }
+}
+
 nonisolated enum SystemSubcommand: String, CaseIterable, Identifiable, Hashable, Sendable {
     case audioInput
     case audioOutput
+    case bluetoothDevices
     case dismissNotifications
     case ejectAllDisks
     case emptyTrash
     case hideOtherApps
+    case keepAwake
     case lockScreen
     case logOut
     case nextTrack
@@ -81,10 +364,12 @@ nonisolated enum SystemSubcommand: String, CaseIterable, Identifiable, Hashable,
         switch self {
         case .audioInput: return "Audio Input"
         case .audioOutput: return "Audio Output"
+        case .bluetoothDevices: return "Bluetooth Devices"
         case .dismissNotifications: return "Dismiss Notifications"
         case .ejectAllDisks: return "Eject All Disks"
         case .emptyTrash: return "Empty Trash"
         case .hideOtherApps: return "Hide All Apps Except Frontmost"
+        case .keepAwake: return "Keep Awake"
         case .lockScreen: return "Lock Screen"
         case .logOut: return "Log Out"
         case .nextTrack: return "Next Track"
@@ -116,10 +401,12 @@ nonisolated enum SystemSubcommand: String, CaseIterable, Identifiable, Hashable,
         switch self {
         case .audioInput: return "Switch default audio input device"
         case .audioOutput: return "Switch default audio output device"
+        case .bluetoothDevices: return "Connect or disconnect paired Bluetooth devices"
         case .dismissNotifications: return "Clear visible Notification Center banners"
         case .ejectAllDisks: return "Eject all removable disks and volumes"
         case .emptyTrash: return "Permanently empty the Trash"
         case .hideOtherApps: return "Hide all running apps except the frontmost one"
+        case .keepAwake: return "Prevent your Mac from sleeping"
         case .lockScreen: return "Lock your Mac immediately"
         case .logOut: return "Log out of the current macOS session"
         case .nextTrack: return "Skip to the next media track"
@@ -151,10 +438,12 @@ nonisolated enum SystemSubcommand: String, CaseIterable, Identifiable, Hashable,
         switch self {
         case .audioInput: return "mic"
         case .audioOutput: return "speaker.wave.2"
+        case .bluetoothDevices: return "headphones"
         case .dismissNotifications: return "bell.slash"
         case .ejectAllDisks: return "eject"
         case .emptyTrash: return "trash"
         case .hideOtherApps: return "eye.slash"
+        case .keepAwake: return "cup.and.saucer"
         case .lockScreen: return "lock"
         case .logOut: return "rectangle.portrait.and.arrow.right"
         case .nextTrack: return "forward"
@@ -186,10 +475,12 @@ nonisolated enum SystemSubcommand: String, CaseIterable, Identifiable, Hashable,
         switch self {
         case .audioInput: return ["audio", "input", "microphone", "mic", "sound"]
         case .audioOutput: return ["audio", "output", "speaker", "headphones", "airpods", "sound"]
+        case .bluetoothDevices: return ["bluetooth", "devices", "airpods", "headphones", "connect", "disconnect", "wireless", "bt"]
         case .dismissNotifications: return ["dismiss", "clear", "notifications", "banners", "alerts"]
         case .ejectAllDisks: return ["eject", "unmount", "disk", "drive", "usb", "volume"]
         case .emptyTrash: return ["empty", "trash", "bin", "garbage"]
         case .hideOtherApps: return ["hide", "apps", "other", "frontmost", "focus", "clean"]
+        case .keepAwake: return ["keep", "awake", "caffeinate", "caffeine", "amphetamine", "sleep", "prevent", "screen", "display"]
         case .lockScreen: return ["lock", "screen", "security"]
         case .logOut: return ["logout", "log out", "sign out"]
         case .nextTrack: return ["next", "track", "skip", "song", "media", "music"]
@@ -226,7 +517,11 @@ nonisolated enum SystemSubcommand: String, CaseIterable, Identifiable, Hashable,
     }
 
     var opensSubView: Bool {
-        audioDirection != nil || self == .setVolume || self == .settings
+        audioDirection != nil
+            || self == .setVolume
+            || self == .settings
+            || self == .bluetoothDevices
+            || self == .keepAwake
     }
 
     var confirmationPrompt: SystemConfirmationPrompt? {
@@ -272,6 +567,7 @@ enum SystemCommandError: LocalizedError {
     case audioUnavailable
     case microphoneMuteUnsupported
     case bluetoothUnavailable
+    case bluetoothConnectionFailed(String)
     case accessibilityRequired
 
     var errorDescription: String? {
@@ -284,6 +580,8 @@ enum SystemCommandError: LocalizedError {
             return "The default microphone does not support software mute."
         case .bluetoothUnavailable:
             return "Could not access the Bluetooth controller."
+        case .bluetoothConnectionFailed(let message):
+            return message
         case .accessibilityRequired:
             return "Accessibility permission is required to dismiss notifications."
         }
@@ -312,7 +610,7 @@ enum SystemCommands {
         }
 
         switch command {
-        case .audioInput, .audioOutput, .settings, .setVolume:
+        case .audioInput, .audioOutput, .bluetoothDevices, .keepAwake, .settings, .setVolume:
             return .success(nil)
 
         case .lockScreen:
@@ -655,27 +953,255 @@ enum SystemCommands {
         return count
     }
 
-    private static func toggleBluetooth() -> Result<Bool, Error> {
-        typealias GetPowerStateFunc = @convention(c) () -> Int32
-        typealias SetPowerStateFunc = @convention(c) (Int32) -> Void
+    static func currentBluetoothAccessState() -> BluetoothAccessState {
+        switch CBManager.authorization {
+        case .allowedAlways:
+            return .authorized
+        case .denied, .restricted:
+            return .denied
+        case .notDetermined:
+            return .notDetermined
+        @unknown default:
+            return .notDetermined
+        }
+    }
 
+    static func openBluetoothPrivacySettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    static func requestBluetoothAccess() {
+        _ = IOBluetoothDevice.pairedDevices()
+    }
+
+    static func isBluetoothPoweredOn() -> Bool? {
+        typealias GetPowerStateFunc = @convention(c) () -> Int32
+        let path = "/System/Library/Frameworks/IOBluetooth.framework/IOBluetooth"
+        guard let handle = dlopen(path, RTLD_LAZY) else { return nil }
+        defer { dlclose(handle) }
+        guard let getSym = dlsym(handle, "IOBluetoothPreferenceGetControllerPowerState") else { return nil }
+        let getState = unsafeBitCast(getSym, to: GetPowerStateFunc.self)
+        return getState() != 0
+    }
+
+    static func setBluetoothPower(_ enabled: Bool) -> Result<Bool, Error> {
+        typealias SetPowerStateFunc = @convention(c) (Int32) -> Void
         let path = "/System/Library/Frameworks/IOBluetooth.framework/IOBluetooth"
         guard let handle = dlopen(path, RTLD_LAZY) else {
             return .failure(SystemCommandError.bluetoothUnavailable)
         }
         defer { dlclose(handle) }
 
-        guard let getSym = dlsym(handle, "IOBluetoothPreferenceGetControllerPowerState"),
-              let setSym = dlsym(handle, "IOBluetoothPreferenceSetControllerPowerState")
-        else {
+        guard let setSym = dlsym(handle, "IOBluetoothPreferenceSetControllerPowerState") else {
             return .failure(SystemCommandError.bluetoothUnavailable)
         }
 
-        let getState = unsafeBitCast(getSym, to: GetPowerStateFunc.self)
         let setState = unsafeBitCast(setSym, to: SetPowerStateFunc.self)
-        let nextState: Int32 = getState() == 0 ? 1 : 0
-        setState(nextState)
-        return .success(nextState != 0)
+        setState(enabled ? 1 : 0)
+        return .success(enabled)
+    }
+
+    private static func toggleBluetooth() -> Result<Bool, Error> {
+        guard let current = isBluetoothPoweredOn() else {
+            return .failure(SystemCommandError.bluetoothUnavailable)
+        }
+        return setBluetoothPower(!current)
+    }
+
+    // MARK: - Bluetooth Devices
+
+    nonisolated static func pairedBluetoothDevices() -> [BluetoothDeviceInfo] {
+        guard let rawDevices = IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] else {
+            return []
+        }
+
+        let batteryLookup = bluetoothBatteryPercentages()
+        var devices: [BluetoothDeviceInfo] = []
+        devices.reserveCapacity(rawDevices.count)
+
+        for device in rawDevices {
+            guard let address = device.addressString?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !address.isEmpty
+            else {
+                continue
+            }
+            let trimmedName = device.nameOrAddress?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let name = (trimmedName?.isEmpty == false ? trimmedName : nil) ?? address
+            let normalizedAddress = normalizeBluetoothAddress(address)
+            let deviceType = classifyBluetoothDevice(
+                majorClass: device.deviceClassMajor,
+                minorClass: device.deviceClassMinor,
+                name: name
+            )
+            let battery = batteryLookup.byAddress[normalizedAddress]
+                ?? batteryLookup.byName[name.lowercased()]
+
+            devices.append(
+                BluetoothDeviceInfo(
+                    address: address,
+                    name: name,
+                    isConnected: device.isConnected(),
+                    deviceType: deviceType,
+                    batteryPercent: battery
+                )
+            )
+        }
+
+        return sortBluetoothDevices(devices)
+    }
+
+    nonisolated static func setBluetoothDeviceConnected(
+        address: String,
+        connect: Bool
+    ) -> Result<Bool, Error> {
+        guard let device = IOBluetoothDevice(addressString: address) else {
+            return .failure(SystemCommandError.bluetoothConnectionFailed("Bluetooth device could not be found."))
+        }
+        let trimmedName = device.nameOrAddress?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = (trimmedName?.isEmpty == false ? trimmedName : nil) ?? address
+        let status: IOReturn = connect ? device.openConnection() : device.closeConnection()
+        if status == kIOReturnSuccess {
+            return .success(connect)
+        }
+        let verb = connect ? "connect to" : "disconnect from"
+        return .failure(SystemCommandError.bluetoothConnectionFailed("Failed to \(verb) \(name)."))
+    }
+
+    nonisolated static func sortBluetoothDevices(_ devices: [BluetoothDeviceInfo]) -> [BluetoothDeviceInfo] {
+        devices.sorted { lhs, rhs in
+            if lhs.isConnected != rhs.isConnected {
+                return lhs.isConnected && !rhs.isConnected
+            }
+            let nameOrder = lhs.name.localizedCaseInsensitiveCompare(rhs.name)
+            if nameOrder != .orderedSame {
+                return nameOrder == .orderedAscending
+            }
+            return lhs.address < rhs.address
+        }
+    }
+
+    nonisolated static func normalizeBluetoothAddress(_ address: String) -> String {
+        address
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .replacingOccurrences(of: ":", with: "-")
+    }
+
+    nonisolated static func classifyBluetoothDevice(
+        majorClass: BluetoothDeviceClassMajor,
+        minorClass: BluetoothDeviceClassMinor,
+        name: String
+    ) -> BluetoothDeviceType {
+        let lower = name.lowercased()
+
+        // Name hints take precedence for common Apple / Bluetooth peripherals whose minor class is generic.
+        if lower.contains("trackpad") {
+            return .trackpad
+        }
+        if lower.contains("keyboard") {
+            return .keyboard
+        }
+        if lower.contains("mouse") {
+            return .mouse
+        }
+        if lower.contains("airpods") || lower.contains("headphone") || lower.contains("buds")
+            || lower.contains("beats") || lower.contains("earbud") || lower.contains("headset") {
+            return .headphones
+        }
+        if lower.contains("speaker") || lower.contains("homepod") || lower.contains("soundbar") {
+            return .speaker
+        }
+        if lower.contains("controller") || lower.contains("gamepad") || lower.contains("dualsense")
+            || lower.contains("dualshock") || lower.contains("xbox") || lower.contains("joy-con") {
+            return .gamepad
+        }
+
+        switch majorClass {
+        case UInt32(kBluetoothDeviceClassMajorAudio):
+            switch minorClass {
+            case UInt32(kBluetoothDeviceClassMinorAudioLoudspeaker),
+                 UInt32(kBluetoothDeviceClassMinorAudioHiFi):
+                return .speaker
+            default:
+                return .headphones
+            }
+        case UInt32(kBluetoothDeviceClassMajorPeripheral):
+            let minorMasked = minorClass & 0x30
+            if minorMasked == UInt32(kBluetoothDeviceClassMinorPeripheral1Keyboard) {
+                return .keyboard
+            }
+            if minorMasked == UInt32(kBluetoothDeviceClassMinorPeripheral1Pointing) {
+                return .mouse
+            }
+            let subType = minorClass & 0x0F
+            if subType == UInt32(kBluetoothDeviceClassMinorPeripheral2Joystick)
+                || subType == UInt32(kBluetoothDeviceClassMinorPeripheral2Gamepad) {
+                return .gamepad
+            }
+            return .generic
+        case UInt32(kBluetoothDeviceClassMajorPhone):
+            return .phone
+        case UInt32(kBluetoothDeviceClassMajorComputer):
+            return .computer
+        default:
+            return .generic
+        }
+    }
+
+    private nonisolated struct BluetoothBatteryLookup {
+        var byAddress: [String: Int] = [:]
+        var byName: [String: Int] = [:]
+    }
+
+    private nonisolated static func bluetoothBatteryPercentages() -> BluetoothBatteryLookup {
+        var lookup = BluetoothBatteryLookup()
+        let serviceNames = [
+            "AppleDeviceManagementHIDEventService",
+            "AppleBluetoothHIDKeyboard",
+            "BNBMouseDevice",
+            "BNBTrackpadDevice",
+        ]
+
+        for serviceName in serviceNames {
+            guard let matching = IOServiceMatching(serviceName) else { continue }
+            var iterator: io_iterator_t = 0
+            guard IOServiceGetMatchingServices(kIOMainPortDefault, matching, &iterator) == KERN_SUCCESS else {
+                continue
+            }
+            defer { IOObjectRelease(iterator) }
+
+            var service = IOIteratorNext(iterator)
+            while service != 0 {
+                defer {
+                    IOObjectRelease(service)
+                    service = IOIteratorNext(iterator)
+                }
+
+                var propsRef: Unmanaged<CFMutableDictionary>?
+                guard IORegistryEntryCreateCFProperties(service, &propsRef, kCFAllocatorDefault, 0) == KERN_SUCCESS,
+                      let props = propsRef?.takeRetainedValue() as? [String: Any]
+                else {
+                    continue
+                }
+
+                guard let rawBattery = props["BatteryPercent"] as? Int,
+                      (0...100).contains(rawBattery)
+                else {
+                    continue
+                }
+
+                if let address = props["DeviceAddress"] as? String, !address.isEmpty {
+                    lookup.byAddress[normalizeBluetoothAddress(address)] = rawBattery
+                }
+                if let product = props["Product"] as? String, !product.isEmpty {
+                    lookup.byName[product.lowercased()] = rawBattery
+                }
+            }
+        }
+
+        return lookup
     }
 
     private static func runTool(_ executable: String, arguments: [String]) {

@@ -3581,7 +3581,13 @@ struct CmdBarTests {
         #expect(vm.results.first?.title == "System: Audio Output")
 
         vm.query = "bluetooth"
+        #expect(vm.results.first?.title == "System: Bluetooth Devices")
+
+        vm.query = "toggle bluetooth"
         #expect(vm.results.first?.title == "System: Toggle Bluetooth")
+
+        vm.query = "caffeinate"
+        #expect(vm.results.first?.title == "System: Keep Awake")
 
         vm.query = "stage manager"
         #expect(vm.results.first?.title == "System: Toggle Stage Manager")
@@ -7829,6 +7835,187 @@ struct CmdBarTests {
             #expect(translatorIdx < weatherIdx && weatherIdx < windowsIdx)
         } else {
             Issue.record("Expected Translator, Weather, and Windows in root overview")
+        }
+    }
+
+    // MARK: - System: Bluetooth Devices & Keep Awake
+
+    @Test func bluetoothDeviceSortingClassificationAndSubtitle() {
+        let disconnectedA = BluetoothDeviceInfo(
+            address: "aa-bb-cc-dd-ee-01",
+            name: "AirPods Pro",
+            isConnected: false,
+            deviceType: .headphones,
+            batteryPercent: nil
+        )
+        let connectedZ = BluetoothDeviceInfo(
+            address: "aa-bb-cc-dd-ee-02",
+            name: "Zebra Mouse",
+            isConnected: true,
+            deviceType: .mouse,
+            batteryPercent: 85
+        )
+        let connectedB = BluetoothDeviceInfo(
+            address: "aa-bb-cc-dd-ee-03",
+            name: "Apple Keyboard",
+            isConnected: true,
+            deviceType: .keyboard,
+            batteryPercent: 42
+        )
+
+        let sorted = SystemCommands.sortBluetoothDevices([disconnectedA, connectedZ, connectedB])
+        #expect(sorted.map(\.name) == ["Apple Keyboard", "Zebra Mouse", "AirPods Pro"])
+
+        #expect(connectedZ.subtitle == "Connected · Mouse · 85%")
+        #expect(disconnectedA.subtitle == "Disconnected · Headphones")
+
+        #expect(SystemCommands.normalizeBluetoothAddress("AA:BB:CC:11:22:33") == "aa-bb-cc-11-22-33")
+        #expect(SystemCommands.classifyBluetoothDevice(majorClass: 0, minorClass: 0, name: "AirPods Pro") == .headphones)
+        #expect(SystemCommands.classifyBluetoothDevice(majorClass: 0, minorClass: 0, name: "Magic Trackpad") == .trackpad)
+        #expect(SystemCommands.classifyBluetoothDevice(majorClass: 0, minorClass: 0, name: "Magic Keyboard") == .keyboard)
+        #expect(SystemCommands.classifyBluetoothDevice(majorClass: 0, minorClass: 0, name: "DualSense Controller") == .gamepad)
+        #expect(SystemCommands.classifyBluetoothDevice(majorClass: 0, minorClass: 0, name: "HomePod Mini") == .speaker)
+    }
+
+    @MainActor
+    @Test func keepAwakeManagerLifecycle() {
+        var nextID: UInt32 = 100
+        var createdPolicies: [Bool] = []
+        var releasedIDs: [UInt32] = []
+
+        let manager = KeepAwakeManager(
+            observeWorkspaceSleep: false,
+            createAssertion: { allowDisplaySleep in
+                createdPolicies.append(allowDisplaySleep)
+                defer { nextID += 1 }
+                return nextID
+            },
+            releaseAssertion: { id in
+                releasedIDs.append(id)
+            }
+        )
+
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        #expect(!manager.isActive)
+
+        // Start timed session
+        let started = manager.start(duration: 1800, allowDisplaySleep: false, now: start)
+        #expect(started)
+        #expect(manager.isActive)
+        #expect(manager.allowsDisplaySleep == false)
+        #expect(createdPolicies == [false])
+        #expect(manager.remainingSeconds == 1800)
+
+        // Tick midway
+        manager.tick(now: start.addingTimeInterval(600))
+        #expect(manager.isActive)
+        #expect(manager.remainingSeconds == 1200)
+
+        // Update display sleep policy while active
+        manager.updateDisplaySleepPolicy(allowDisplaySleep: true, now: start.addingTimeInterval(600))
+        #expect(manager.isActive)
+        #expect(manager.allowsDisplaySleep == true)
+        #expect(createdPolicies == [false, true])
+        #expect(releasedIDs == [100])
+
+        // Extend by 30 minutes
+        manager.extend(by: 1800, now: start.addingTimeInterval(600))
+        #expect(manager.remainingSeconds == 3000)
+
+        // Switch to indefinite
+        manager.extend(by: nil, now: start.addingTimeInterval(600))
+        #expect(manager.endDate == nil)
+        #expect(manager.remainingSeconds == nil)
+
+        // Start a short timed session and let it expire on tick
+        _ = manager.start(duration: 60, allowDisplaySleep: false, now: start)
+        manager.tick(now: start.addingTimeInterval(61))
+        #expect(!manager.isActive)
+        #expect(releasedIDs.contains(102))
+    }
+
+    @MainActor
+    @Test func keepAwakeSettingsSnapshotRoundTrip() {
+        let suiteName = "cmdbar.test.keep-awake-settings.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suiteName) else {
+            Issue.record("Failed to create UserDefaults suite")
+            return
+        }
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        #expect(settings.keepAwakeAllowsDisplaySleep == false)
+        #expect(settings.showKeepAwakeInMenuBar == true)
+
+        settings.keepAwakeAllowsDisplaySleep = true
+        settings.showKeepAwakeInMenuBar = false
+        let snapshot = settings.makeSnapshot()
+        #expect(snapshot.keepAwakeAllowsDisplaySleep == true)
+        #expect(snapshot.showKeepAwakeInMenuBar == false)
+
+        settings.keepAwakeAllowsDisplaySleep = false
+        settings.showKeepAwakeInMenuBar = true
+        settings.applySnapshot(snapshot)
+        #expect(settings.keepAwakeAllowsDisplaySleep == true)
+        #expect(settings.showKeepAwakeInMenuBar == false)
+    }
+
+    @MainActor
+    @Test func keepAwakeLauncherFlow() {
+        let suiteName = "cmdbar.test.keep-awake-launcher.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suiteName) else {
+            Issue.record("Failed to create UserDefaults suite")
+            return
+        }
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        let clipboardStore = ClipboardStore(databasePath: ":memory:")
+        let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
+        let keepAwake = KeepAwakeManager(
+            observeWorkspaceSleep: false,
+            createAssertion: { _ in 42 },
+            releaseAssertion: { _ in }
+        )
+
+        let vm = LauncherViewModel(
+            settings: settings,
+            apps: Apps(searchPaths: []),
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor,
+            keepAwakeManager: keepAwake
+        )
+
+        // Sub-view lists presets and parses custom duration
+        vm.enterSystemKeepAwake()
+        #expect(vm.isShowingKeepAwake)
+        #expect(vm.results.count == KeepAwakePreset.defaults.count)
+
+        vm.query = "45m"
+        #expect(vm.results.first?.title == "Keep Awake for 45:00")
+
+        // Execute starts Keep Awake
+        vm.executeSelected()
+        #expect(keepAwake.isActive)
+
+        // Root overview surfaces active Keep Awake row at top
+        vm.prepareForShow(previousApp: nil)
+        let hasActiveInRoot = vm.results.contains {
+            if case .activeKeepAwake = $0.kind { return true }
+            return false
+        }
+        #expect(hasActiveInRoot)
+
+        // Deleting active Keep Awake stops it
+        if let idx = vm.results.firstIndex(where: {
+            if case .activeKeepAwake = $0.kind { return true }
+            return false
+        }) {
+            vm.selectedIndex = idx
+            vm.deleteSelectedClipboardEntry()
+            #expect(!keepAwake.isActive)
+        } else {
+            Issue.record("Expected active Keep Awake item in root overview")
         }
     }
 }

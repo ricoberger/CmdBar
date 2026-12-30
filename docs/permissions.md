@@ -18,6 +18,7 @@ Permissions**.
 | **Microphone**          | Dictation                                                                                  | Audio input capture for on-device speech-to-text.                                                                                                                                                   |
 | **Speech Recognition**  | Dictation                                                                                  | Apple `SpeechAnalyzer` / `SpeechTranscriber` on-device transcription.                                                                                                                               |
 | **Location**            | Maps, Weather (optional)                                                                   | Optional CoreLocation access for nearby place biasing, distances, **Current Location** directions/weather, and AI `get_current_location` / `get_weather`. Explicit queries work without permission. |
+| **Bluetooth**           | System (Bluetooth Devices)                                                                 | Required by `IOBluetooth` to list paired Bluetooth devices and toggle connections.                                                                                                                  |
 
 ## Troubleshooting: Permissions Not Recognized After Switching Builds
 
