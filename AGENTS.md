@@ -213,11 +213,13 @@ Core features:
   (`KeepAwakeManager` + automatic `KeepAwakeMenuBarController` while active,
   root overview row, presets + custom duration parsing, auto-stop on manual
   sleep, and optional menu bar + display-sleep toggles in **Settings →
-  System**), and **System: Processes** (all user processes via `/bin/ps` +
+  System**), **System: Processes** (all user processes via `/bin/ps` +
   `NSWorkspace`, inline **Memory** / **CPU** / **Name** sort dropdown cycling
-  via `⇥` / `⇧⇥`, `↩` Quit, `⌘⌫` Force Quit, `⌘R` Refresh), all searchable
-  directly from root search with optional direct global shortcuts in **Settings
-  → System**.
+  via `⇥` / `⇧⇥`, `↩` Quit, `⌘⌫` Force Quit, `⌘R` Refresh), and **System:
+  Extract Text** (on-device `Vision` OCR with `⌘P` interactive `screencapture`,
+  `⌘O` image file picker, drag & drop, baseline line grouping, editable review
+  view, and `↩` Paste / `⌘↩` Copy), all searchable directly from root search
+  with optional direct global shortcuts in **Settings → System**.
 - **Timer**: Built-in countdown timers (`5m`, `1h 30m`, `90s`, `1:30`, `5m Tea`,
   or quick presets) with a dedicated menu bar item (showing running or paused
   countdown with direct Pause/Resume and Cancel actions in its dropdown menu),

@@ -8096,4 +8096,59 @@ struct CmdBarTests {
         #expect(!vm.isBrowsingSystemProcesses)
         #expect(vm.activeRootCommand == .system)
     }
+
+    // MARK: - System: Extract Text (OCR)
+
+    @Test func extractTextAssemblesBaselineGroupedLines() {
+        let blocks = [
+            RecognizedTextBlock(text: "World", minX: 0.45, minY: 0.79, maxY: 0.85),
+            RecognizedTextBlock(text: "Hello", minX: 0.10, minY: 0.80, maxY: 0.86),
+            RecognizedTextBlock(text: "Second line", minX: 0.10, minY: 0.50, maxY: 0.56),
+            RecognizedTextBlock(text: "   ", minX: 0.20, minY: 0.30, maxY: 0.36),
+            RecognizedTextBlock(text: "Third line", minX: 0.10, minY: 0.20, maxY: 0.26),
+        ]
+
+        let assembled = SystemCommands.assembleRecognizedText(blocks)
+        #expect(assembled == "Hello World\nSecond line\nThird line")
+        #expect(SystemCommands.assembleRecognizedText([]) == "")
+    }
+
+    @MainActor
+    @Test func extractTextLauncherNavigationAndFooterHints() {
+        let suiteName = "cmdbar.test.extract-text.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suiteName) else {
+            Issue.record("Failed to create UserDefaults suite")
+            return
+        }
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        let clipboardStore = ClipboardStore(databasePath: ":memory:")
+        let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
+        let vm = LauncherViewModel(
+            settings: settings,
+            apps: Apps(searchPaths: []),
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor
+        )
+
+        vm.query = "ocr"
+        #expect(vm.results.first?.title == "System: Extract Text")
+
+        vm.enterSystemExtractText()
+        #expect(vm.isShowingExtractText)
+        #expect(vm.isSearchInputDisabled)
+        #expect(vm.breadcrumbTitle == "System: Extract Text")
+        #expect(vm.footerHints.contains { $0.key == "⌘P" && $0.label == "Capture" })
+        #expect(vm.footerHints.contains { $0.key == "⌘O" && $0.label == "Open" })
+        #expect(!vm.footerHints.contains { $0.key == "↩" })
+
+        vm.extractedText = "Recognized text"
+        #expect(vm.footerHints.contains { $0.key == "↩" })
+
+        vm.navigateBack()
+        #expect(!vm.isShowingExtractText)
+        #expect(vm.extractedText.isEmpty)
+        #expect(vm.activeRootCommand == .system)
+    }
 }

@@ -11,6 +11,7 @@ import IOKit
 import IOKit.pwr_mgt
 import Observation
 import UniformTypeIdentifiers
+import Vision
 
 nonisolated enum AudioDirection: Sendable {
     case output
@@ -367,6 +368,17 @@ nonisolated struct SystemProcessItem: Identifiable, Hashable, Sendable {
     }
 }
 
+nonisolated struct RecognizedTextBlock: Equatable, Sendable {
+    let text: String
+    /// Vision normalized bounding box (origin bottom-left, 0...1).
+    let minX: Double
+    let minY: Double
+    let maxY: Double
+
+    var midY: Double { (minY + maxY) / 2.0 }
+    var height: Double { max(0.001, maxY - minY) }
+}
+
 nonisolated enum SystemSubcommand: String, CaseIterable, Identifiable, Hashable, Sendable {
     case audioInput
     case audioOutput
@@ -374,6 +386,7 @@ nonisolated enum SystemSubcommand: String, CaseIterable, Identifiable, Hashable,
     case dismissNotifications
     case ejectAllDisks
     case emptyTrash
+    case extractText
     case hideOtherApps
     case keepAwake
     case lockScreen
@@ -416,6 +429,7 @@ nonisolated enum SystemSubcommand: String, CaseIterable, Identifiable, Hashable,
         case .dismissNotifications: return "Dismiss Notifications"
         case .ejectAllDisks: return "Eject All Disks"
         case .emptyTrash: return "Empty Trash"
+        case .extractText: return "Extract Text"
         case .hideOtherApps: return "Hide All Apps Except Frontmost"
         case .keepAwake: return "Keep Awake"
         case .lockScreen: return "Lock Screen"
@@ -454,6 +468,7 @@ nonisolated enum SystemSubcommand: String, CaseIterable, Identifiable, Hashable,
         case .dismissNotifications: return "Clear visible Notification Center banners"
         case .ejectAllDisks: return "Eject all removable disks and volumes"
         case .emptyTrash: return "Permanently empty the Trash"
+        case .extractText: return "Extract text from a screen region or image using OCR"
         case .hideOtherApps: return "Hide all running apps except the frontmost one"
         case .keepAwake: return "Prevent your Mac from sleeping"
         case .lockScreen: return "Lock your Mac immediately"
@@ -492,6 +507,7 @@ nonisolated enum SystemSubcommand: String, CaseIterable, Identifiable, Hashable,
         case .dismissNotifications: return "bell.slash"
         case .ejectAllDisks: return "eject"
         case .emptyTrash: return "trash"
+        case .extractText: return "text.viewfinder"
         case .hideOtherApps: return "eye.slash"
         case .keepAwake: return "cup.and.saucer"
         case .lockScreen: return "lock"
@@ -530,6 +546,7 @@ nonisolated enum SystemSubcommand: String, CaseIterable, Identifiable, Hashable,
         case .dismissNotifications: return ["dismiss", "clear", "notifications", "banners", "alerts"]
         case .ejectAllDisks: return ["eject", "unmount", "disk", "drive", "usb", "volume"]
         case .emptyTrash: return ["empty", "trash", "bin", "garbage"]
+        case .extractText: return ["ocr", "extract", "text", "screen", "capture", "screenshot", "scan", "vision", "image", "copy"]
         case .hideOtherApps: return ["hide", "apps", "other", "frontmost", "focus", "clean"]
         case .keepAwake: return ["keep", "awake", "caffeinate", "caffeine", "amphetamine", "sleep", "prevent", "screen", "display"]
         case .lockScreen: return ["lock", "screen", "security"]
@@ -575,6 +592,7 @@ nonisolated enum SystemSubcommand: String, CaseIterable, Identifiable, Hashable,
             || self == .bluetoothDevices
             || self == .keepAwake
             || self == .processes
+            || self == .extractText
     }
 
     var confirmationPrompt: SystemConfirmationPrompt? {
@@ -622,6 +640,7 @@ enum SystemCommandError: LocalizedError {
     case bluetoothUnavailable
     case bluetoothConnectionFailed(String)
     case processTerminationFailed(String)
+    case ocrFailed(String)
     case accessibilityRequired
 
     var errorDescription: String? {
@@ -637,6 +656,8 @@ enum SystemCommandError: LocalizedError {
         case .bluetoothConnectionFailed(let message):
             return message
         case .processTerminationFailed(let message):
+            return message
+        case .ocrFailed(let message):
             return message
         case .accessibilityRequired:
             return "Accessibility permission is required to dismiss notifications."
@@ -666,7 +687,7 @@ enum SystemCommands {
         }
 
         switch command {
-        case .audioInput, .audioOutput, .bluetoothDevices, .keepAwake, .processes, .settings, .setVolume:
+        case .audioInput, .audioOutput, .bluetoothDevices, .extractText, .keepAwake, .processes, .settings, .setVolume:
             return .success(nil)
 
         case .lockScreen:
@@ -1419,6 +1440,119 @@ enum SystemCommands {
         }
         let verb = force ? "force quit" : "quit"
         return .failure(SystemCommandError.processTerminationFailed("Could not \(verb) \(name)."))
+    }
+
+    // MARK: - Extract Text (OCR)
+
+    nonisolated static func captureInteractiveScreenImage() -> URL? {
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cmdbar-ocr-\(UUID().uuidString).png")
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        process.arguments = ["-i", "-x", tempURL.path]
+
+        do {
+            try process.run()
+            process.waitUntilExit()
+        } catch {
+            try? FileManager.default.removeItem(at: tempURL)
+            return nil
+        }
+
+        guard process.terminationStatus == 0,
+              FileManager.default.fileExists(atPath: tempURL.path),
+              let attrs = try? FileManager.default.attributesOfItem(atPath: tempURL.path),
+              let size = attrs[.size] as? NSNumber,
+              size.intValue > 0
+        else {
+            try? FileManager.default.removeItem(at: tempURL)
+            return nil
+        }
+
+        return tempURL
+    }
+
+    nonisolated static func extractText(fromImageURL url: URL) -> Result<String, Error> {
+        guard let image = NSImage(contentsOf: url),
+              let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        else {
+            return .failure(SystemCommandError.ocrFailed("Could not read image file."))
+        }
+        return extractText(from: cgImage)
+    }
+
+    nonisolated static func extractText(from cgImage: CGImage) -> Result<String, Error> {
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.usesLanguageCorrection = true
+        request.automaticallyDetectsLanguage = true
+
+        let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+        do {
+            try handler.perform([request])
+        } catch {
+            return .failure(SystemCommandError.ocrFailed("Text recognition failed: \(error.localizedDescription)"))
+        }
+
+        let observations = request.results ?? []
+        let blocks: [RecognizedTextBlock] = observations.compactMap { observation in
+            guard let candidate = observation.topCandidates(1).first else { return nil }
+            let trimmed = candidate.string.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return nil }
+            let box = observation.boundingBox
+            return RecognizedTextBlock(
+                text: trimmed,
+                minX: Double(box.minX),
+                minY: Double(box.minY),
+                maxY: Double(box.maxY)
+            )
+        }
+
+        return .success(assembleRecognizedText(blocks))
+    }
+
+    nonisolated static func assembleRecognizedText(_ blocks: [RecognizedTextBlock]) -> String {
+        let valid = blocks.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        guard !valid.isEmpty else { return "" }
+
+        // Sort top-to-bottom (Vision origin is bottom-left, so higher midY is higher on screen).
+        let sorted = valid.sorted { lhs, rhs in
+            if abs(lhs.midY - rhs.midY) > 0.0001 {
+                return lhs.midY > rhs.midY
+            }
+            return lhs.minX < rhs.minX
+        }
+
+        struct LineGroup {
+            var blocks: [RecognizedTextBlock]
+            var avgMidY: Double
+            var maxHeight: Double
+        }
+
+        var lines: [LineGroup] = []
+        for block in sorted {
+            if let lastIndex = lines.indices.last {
+                let tolerance = max(lines[lastIndex].maxHeight, block.height) * 0.5
+                if abs(block.midY - lines[lastIndex].avgMidY) <= tolerance {
+                    lines[lastIndex].blocks.append(block)
+                    let count = Double(lines[lastIndex].blocks.count)
+                    lines[lastIndex].avgMidY = ((lines[lastIndex].avgMidY * (count - 1)) + block.midY) / count
+                    lines[lastIndex].maxHeight = max(lines[lastIndex].maxHeight, block.height)
+                    continue
+                }
+            }
+            lines.append(LineGroup(blocks: [block], avgMidY: block.midY, maxHeight: block.height))
+        }
+
+        return lines
+            .map { line in
+                line.blocks
+                    .sorted { $0.minX < $1.minX }
+                    .map(\.text)
+                    .joined(separator: " ")
+            }
+            .joined(separator: "\n")
     }
 
     private static func runTool(_ executable: String, arguments: [String]) {

@@ -170,6 +170,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         viewModel.onSaveQRCodePNG = { [weak self] pngData in
             self?.presentQRCodeSavePanel(pngData: pngData)
         }
+        viewModel.onCaptureScreenForExtractText = { [weak self] in
+            self?.captureScreenForExtractText()
+        }
+        viewModel.onPickImageForExtractText = { [weak self] in
+            self?.presentExtractTextImagePicker()
+        }
         viewModel.onMailChanged = { [weak self] in
             self?.mailMenuBar?.refresh()
         }
@@ -472,6 +478,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                         self.toggleLauncher(rootCommand: .system, showingKeepAwake: true)
                     } else if subcommand == .processes {
                         self.toggleLauncher(rootCommand: .system, browsingSystemProcesses: true)
+                    } else if subcommand == .extractText {
+                        self.toggleLauncher(rootCommand: .system, showingExtractText: true)
                     } else {
                         let targetApp: NSRunningApplication?
                         if self.panel?.isVisible == true {
@@ -751,6 +759,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         browsingBluetoothDevices: Bool = false,
         showingKeepAwake: Bool = false,
         browsingSystemProcesses: Bool = false,
+        showingExtractText: Bool = false,
         scriptSourceID: String? = nil,
         quicklinkID: UUID? = nil,
         aiSubcommand: AISubcommand? = nil,
@@ -767,6 +776,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                     && viewModel.isBrowsingBluetoothDevices == browsingBluetoothDevices
                     && viewModel.isShowingKeepAwake == showingKeepAwake
                     && viewModel.isBrowsingSystemProcesses == browsingSystemProcesses
+                    && viewModel.isShowingExtractText == showingExtractText
                     && viewModel.activeScriptSource?.id == scriptSourceID
                     && viewModel.activeQuicklink?.id == quicklinkID
                     && viewModel.activeAISubcommand == aiSubcommand
@@ -785,6 +795,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             browsingBluetoothDevices: browsingBluetoothDevices,
             showingKeepAwake: showingKeepAwake,
             browsingSystemProcesses: browsingSystemProcesses,
+            showingExtractText: showingExtractText,
             scriptSourceID: scriptSourceID,
             quicklinkID: quicklinkID,
             aiSubcommand: aiSubcommand,
@@ -802,6 +813,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         browsingBluetoothDevices: Bool = false,
         showingKeepAwake: Bool = false,
         browsingSystemProcesses: Bool = false,
+        showingExtractText: Bool = false,
         scriptSourceID: String? = nil,
         quicklinkID: UUID? = nil,
         aiSubcommand: AISubcommand? = nil,
@@ -828,6 +840,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             initialBrowsingBluetoothDevices: browsingBluetoothDevices,
             initialShowingKeepAwake: showingKeepAwake,
             initialBrowsingSystemProcesses: browsingSystemProcesses,
+            initialShowingExtractText: showingExtractText,
             initialScriptSourceID: scriptSourceID,
             initialQuicklinkID: quicklinkID,
             initialAISubcommand: aiSubcommand,
@@ -888,6 +901,65 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 panel?.suppressDismissOnResignKey = false
                 if response == .OK, let url = openPanel.url {
                     self.viewModel.setHashFile(url: url)
+                }
+                if let panel, panel.isVisible {
+                    panel.makeKeyAndOrderFront(nil)
+                }
+            }
+        }
+    }
+
+    private func captureScreenForExtractText() {
+        guard let panel, viewModel.isShowingExtractText else { return }
+        panel.suppressDismissOnResignKey = true
+        panel.orderOut(nil)
+
+        Task { @MainActor [weak self, weak panel] in
+            let capturedURL = await Task.detached(priority: .userInitiated) {
+                SystemCommands.captureInteractiveScreenImage()
+            }.value
+
+            guard let self, let panel else {
+                if let capturedURL {
+                    try? FileManager.default.removeItem(at: capturedURL)
+                }
+                return
+            }
+
+            panel.suppressDismissOnResignKey = false
+            NSApp.activate(ignoringOtherApps: true)
+            panel.makeKeyAndOrderFront(nil)
+            self.installKeyMonitor()
+
+            if let capturedURL {
+                self.viewModel.extractText(
+                    fromImageURL: capturedURL,
+                    sourceLabel: "Screen Capture",
+                    deleteAfterExtraction: true
+                )
+            }
+        }
+    }
+
+    private func presentExtractTextImagePicker() {
+        guard let panel, viewModel.isShowingExtractText else { return }
+        let openPanel = NSOpenPanel()
+        openPanel.title = "Select Image for Text Extraction"
+        openPanel.prompt = "Extract"
+        openPanel.allowedContentTypes = [.image]
+        openPanel.canChooseFiles = true
+        openPanel.canChooseDirectories = false
+        openPanel.allowsMultipleSelection = false
+        openPanel.level = .floating
+
+        panel.suppressDismissOnResignKey = true
+        NSApp.activate(ignoringOtherApps: true)
+        openPanel.begin { [weak self, weak panel] response in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                panel?.suppressDismissOnResignKey = false
+                if response == .OK, let url = openPanel.url {
+                    self.viewModel.extractText(fromImageURL: url)
                 }
                 if let panel, panel.isVisible {
                     panel.makeKeyAndOrderFront(nil)
@@ -1169,6 +1241,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 case kVK_ANSI_Comma where mods == .command:
                     self.hideLauncher()
                     self.openSettings(section: .developerTools)
+                    return nil
+                default:
+                    return event
+                }
+            }
+
+            // When in Extract Text (OCR) sub-view, let the TextEditor handle normal editing, arrows,
+            // and Shift+Return (newline), while intercepting Esc, Return, Cmd+Return, Cmd+P, Cmd+O, and Cmd+,.
+            if self.viewModel.isShowingExtractText {
+                switch Int(event.keyCode) {
+                case kVK_Escape:
+                    self.viewModel.navigateBack()
+                    return nil
+                case kVK_Return, kVK_ANSI_KeypadEnter:
+                    if mods.contains(.shift) {
+                        return event
+                    }
+                    if mods.isEmpty || mods == .command {
+                        self.viewModel.copyExtractedText(copyOnly: mods.contains(.command))
+                        return nil
+                    }
+                    return event
+                case kVK_ANSI_P where mods == .command:
+                    self.viewModel.captureScreenForExtractText()
+                    return nil
+                case kVK_ANSI_O where mods == .command:
+                    self.viewModel.pickImageForExtractText()
+                    return nil
+                case kVK_ANSI_Comma where mods == .command:
+                    self.hideLauncher()
+                    self.openSettings(section: .system)
                     return nil
                 default:
                     return event

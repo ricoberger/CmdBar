@@ -49,6 +49,8 @@ struct LauncherView: View {
                 transformView
             } else if viewModel.isShowingStringInspector {
                 stringInspectorView
+            } else if viewModel.isShowingExtractText {
+                extractTextView
             } else if viewModel.isShowingQRCodeGenerator {
                 qrCodeView
             } else if viewModel.isShowingCronParser {
@@ -132,10 +134,10 @@ struct LauncherView: View {
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .strokeBorder(
-                    ((viewModel.isShowingAIChat || viewModel.isShowingHashGenerator) && isAIChatDropTargeted)
+                    ((viewModel.isShowingAIChat || viewModel.isShowingHashGenerator || viewModel.isShowingExtractText) && isAIChatDropTargeted)
                         ? Color.accentColor.opacity(0.75)
                         : Color.primary.opacity(0.14),
-                    lineWidth: ((viewModel.isShowingAIChat || viewModel.isShowingHashGenerator) && isAIChatDropTargeted) ? 2 : 1
+                    lineWidth: ((viewModel.isShowingAIChat || viewModel.isShowingHashGenerator || viewModel.isShowingExtractText) && isAIChatDropTargeted) ? 2 : 1
                 )
         )
         .onDrop(of: [.fileURL, .image], isTargeted: $isAIChatDropTargeted) { providers in
@@ -144,6 +146,9 @@ struct LauncherView: View {
             }
             if viewModel.isShowingHashGenerator {
                 return handleHashFileDrop(providers: providers)
+            }
+            if viewModel.isShowingExtractText {
+                return handleExtractTextDrop(providers: providers)
             }
             return false
         }
@@ -3660,6 +3665,108 @@ private extension LauncherView {
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
         .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+    }
+
+    private var extractTextView: some View {
+        VStack(spacing: 0) {
+            if let sourceLabel = viewModel.extractTextSourceLabel {
+                HStack(spacing: 8) {
+                    Image(systemName: "text.viewfinder")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                    Text(sourceLabel)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Spacer()
+                    let trimmed = viewModel.extractedText.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !trimmed.isEmpty {
+                        let lineCount = trimmed.split(whereSeparator: \.isNewline).count
+                        Text("\(trimmed.count) chars · \(lineCount) \(lineCount == 1 ? "line" : "lines")")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                Divider()
+                    .opacity(0.35)
+            }
+
+            if viewModel.isExtractingText {
+                VStack(spacing: 10) {
+                    ProgressView()
+                        .controlSize(.regular)
+                    Text("Extracting text…")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if viewModel.extractedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                VStack(spacing: 12) {
+                    Image(systemName: "text.viewfinder")
+                        .font(.system(size: 28, weight: .light))
+                        .foregroundStyle(.secondary)
+                    Text(viewModel.extractTextErrorMessage ?? "Capture a screen region, open an image, or drop an image here")
+                        .font(.system(size: 13))
+                        .foregroundStyle(viewModel.extractTextErrorMessage != nil ? .orange : .secondary)
+                        .multilineTextAlignment(.center)
+                    HStack(spacing: 10) {
+                        Button("Capture Screen") {
+                            viewModel.captureScreenForExtractText()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        Button("Open Image…") {
+                            viewModel.pickImageForExtractText()
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+                .padding(24)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                TextEditor(text: $viewModel.extractedText)
+                    .font(.system(size: 13, design: .monospaced))
+                    .scrollContentBackground(.hidden)
+                    .padding(12)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func handleExtractTextDrop(providers: [NSItemProvider]) -> Bool {
+        for provider in providers {
+            if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                    let url: URL?
+                    if let data = item as? Data {
+                        url = URL(dataRepresentation: data, relativeTo: nil)
+                    } else if let direct = item as? URL {
+                        url = direct
+                    } else if let nsurl = item as? NSURL {
+                        url = nsurl as URL
+                    } else {
+                        url = nil
+                    }
+                    guard let url else { return }
+                    DispatchQueue.main.async {
+                        viewModel.extractText(fromImageURL: url)
+                    }
+                }
+                return true
+            }
+            if provider.canLoadObject(ofClass: NSImage.self) {
+                _ = provider.loadObject(ofClass: NSImage.self) { object, _ in
+                    guard let image = object as? NSImage else { return }
+                    DispatchQueue.main.async {
+                        viewModel.extractText(fromNSImage: image, sourceLabel: "Dropped Image")
+                    }
+                }
+                return true
+            }
+        }
+        return false
     }
 
     private func handleHashFileDrop(providers: [NSItemProvider]) -> Bool {

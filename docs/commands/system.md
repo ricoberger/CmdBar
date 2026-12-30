@@ -26,6 +26,10 @@ shortcuts.
 
 ### Apps, Finder & Devices
 
+- **Extract Text** — On-device OCR powered by Apple `Vision`: press `⌘P` to
+  capture a screen region or window via macOS's interactive crosshair, `⌘O` to
+  open an image file, or drag and drop an image onto CmdBar; review/edit the
+  extracted text and press `↩` to Paste (or `⌘↩` to Copy)
 - **Processes** — Inspect running user processes (GUI apps and CLI/background
   processes, excluding CmdBar and `root`/kernel processes) with PID, memory, and
   CPU usage; sort by **Memory** (default), **CPU**, or **Name** via the inline
@@ -61,19 +65,23 @@ shortcuts.
 
 ## Shortcuts
 
-| Shortcut   | Action                                                                                                   |
-| ---------- | -------------------------------------------------------------------------------------------------------- |
-| `↩`        | Run system command, switch audio device, toggle Bluetooth device, start/stop Keep Awake, or quit process |
-| `⌘⌫`       | Stop an active Keep Awake session, or force quit the selected process in **System: Processes**           |
-| `⌘R`       | Refresh the process list in **System: Processes**                                                        |
-| `⇥` / `⇧⇥` | Cycle sort order (**Memory**, **CPU**, **Name**) in **System: Processes**                                |
+| Shortcut   | Action                                                                                                                         |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `↩`        | Run system command, switch audio device, toggle Bluetooth device, start/stop Keep Awake, quit process, or paste extracted text |
+| `⌘↩`       | Copy extracted text without auto-pasting in **System: Extract Text**                                                           |
+| `⌘P`       | Capture a screen region or window for OCR in **System: Extract Text**                                                          |
+| `⌘O`       | Open an image file for OCR in **System: Extract Text**                                                                         |
+| `⌘⌫`       | Stop an active Keep Awake session, or force quit the selected process in **System: Processes**                                 |
+| `⌘R`       | Refresh the process list in **System: Processes**                                                                              |
+| `⇥` / `⇧⇥` | Cycle sort order (**Memory**, **CPU**, **Name**) in **System: Processes**                                                      |
 
 ## Settings (`Settings → System`)
 
 - Optional global shortcuts for **Toggle System**, **Toggle System: Audio
   Output**, **Toggle System: Audio Input**, **Toggle System: Settings**,
   **Toggle System: Bluetooth Devices**, **Toggle System: Keep Awake**, **Toggle
-  System: Processes**, and any individual system command.
+  System: Processes**, **Toggle System: Extract Text**, and any individual
+  system command.
 - **Keep Awake → Show in menu bar**: Show or hide the active Keep Awake status
   item in the menu bar (enabled by default).
 - **Keep Awake → Allow display to sleep while keeping Mac awake**: Switches from
