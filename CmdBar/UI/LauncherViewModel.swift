@@ -155,6 +155,11 @@ final class LauncherViewModel {
     private(set) var isBrowsingBluetoothDevices: Bool = false
     private(set) var isShowingKeepAwake: Bool = false
     private(set) var isBrowsingSystemProcesses: Bool = false
+    private(set) var isShowingExtractText: Bool = false
+    var extractedText: String = ""
+    private(set) var extractTextSourceLabel: String?
+    private(set) var isExtractingText: Bool = false
+    private(set) var extractTextErrorMessage: String?
     var activeProcessSortOrder: ProcessSortOrder = .memory {
         didSet {
             guard activeProcessSortOrder != oldValue, isBrowsingSystemProcesses else { return }
@@ -187,6 +192,7 @@ final class LauncherViewModel {
     private var enteredBluetoothDevicesFromRootSearch: Bool = false
     private var enteredKeepAwakeFromRootSearch: Bool = false
     private var enteredSystemProcessesFromRootSearch: Bool = false
+    private var enteredExtractTextFromRootSearch: Bool = false
     private var enteredScriptSourceFromRootSearch: Bool = false
     private var enteredQuicklinkFromRootSearch: Bool = false
     private var enteredUninstallFromRootSearch: Bool = false
@@ -514,6 +520,7 @@ final class LauncherViewModel {
     private var systemProcesses: [SystemProcessItem] = []
     private var systemProcessIcons: [Int32: NSImage] = [:]
     private var processLoadTask: Task<Void, Never>?
+    private var extractTextTask: Task<Void, Never>?
     private var scriptItems: [ScriptItem] = []
     private(set) var scriptFilters: [ScriptFilter] = []
     private(set) var scriptFilterMode: ScriptFilterMode = .client
@@ -556,6 +563,8 @@ final class LauncherViewModel {
     var onPickAIChatAttachments: (() -> Void)?
     var onPickHashFile: (() -> Void)?
     var onSaveQRCodePNG: ((Data) -> Void)?
+    var onCaptureScreenForExtractText: (() -> Void)?
+    var onPickImageForExtractText: (() -> Void)?
 
     init(
         settings: SettingsStore,
@@ -705,6 +714,7 @@ final class LauncherViewModel {
             || isBrowsingBluetoothDevices
             || isShowingKeepAwake
             || isBrowsingSystemProcesses
+            || isShowingExtractText
             || activeScriptSource != nil
             || activeQuicklink != nil
             || uninstallingApp != nil
@@ -736,6 +746,7 @@ final class LauncherViewModel {
             || activeGeneratorSubcommand?.acceptsLength == false
             || activeTransformSubcommand != nil
             || isShowingStringInspector
+            || isShowingExtractText
             || uninstallingApp != nil
             || isCreatingCalendarEvent
             || isCreatingMailDraft
@@ -839,6 +850,9 @@ final class LauncherViewModel {
         }
         if isBrowsingSystemProcesses {
             return "System: Processes"
+        }
+        if isShowingExtractText {
+            return "System: Extract Text"
         }
         if let script = activeScriptSource {
             return script.displayTitle
@@ -1014,6 +1028,23 @@ final class LauncherViewModel {
                 }
             }
             hints.append(FooterShortcutHint(key: "⇧↩", label: "Newline"))
+            hints.append(FooterShortcutHint(key: "⎋", label: "Back"))
+            return hints
+        }
+
+        if isShowingExtractText {
+            let hasText = !extractedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            if hasText {
+                hints.append(FooterShortcutHint(
+                    key: "↩",
+                    label: settings.autoPasteOnSelect ? "Paste" : "Copy"
+                ))
+                if settings.autoPasteOnSelect {
+                    hints.append(FooterShortcutHint(key: "⌘↩", label: "Copy"))
+                }
+            }
+            hints.append(FooterShortcutHint(key: "⌘P", label: "Capture"))
+            hints.append(FooterShortcutHint(key: "⌘O", label: "Open"))
             hints.append(FooterShortcutHint(key: "⎋", label: "Back"))
             return hints
         }
@@ -1472,6 +1503,9 @@ final class LauncherViewModel {
         if isBrowsingSystemProcesses {
             return "Search processes…"
         }
+        if isShowingExtractText {
+            return "Capture screen or open image…"
+        }
         if let script = activeScriptSource {
             return script.searchPlaceholder
         }
@@ -1516,6 +1550,7 @@ final class LauncherViewModel {
         initialBrowsingBluetoothDevices: Bool = false,
         initialShowingKeepAwake: Bool = false,
         initialBrowsingSystemProcesses: Bool = false,
+        initialShowingExtractText: Bool = false,
         initialScriptSourceID: String? = nil,
         initialQuicklinkID: UUID? = nil,
         initialAISubcommand: AISubcommand? = nil,
@@ -1605,11 +1640,14 @@ final class LauncherViewModel {
         self.enteredBluetoothDevicesFromRootSearch = false
         self.enteredKeepAwakeFromRootSearch = false
         self.enteredSystemProcessesFromRootSearch = false
+        self.enteredExtractTextFromRootSearch = false
         self.bluetoothToggleTask?.cancel()
         self.bluetoothToggleTask = nil
         self.bluetoothConnectingAddress = nil
         self.processLoadTask?.cancel()
         self.processLoadTask = nil
+        self.extractTextTask?.cancel()
+        self.extractTextTask = nil
         self.isSettingSystemVolume = (effectiveRoot == .system) && initialSettingSystemVolume
         if self.isSettingSystemVolume {
             self.currentSystemVolumePercent = SystemCommands.currentOutputVolumePercent() ?? 50
@@ -1636,6 +1674,11 @@ final class LauncherViewModel {
             self.systemProcesses = []
             self.systemProcessIcons = [:]
         }
+        self.isShowingExtractText = (effectiveRoot == .system) && initialShowingExtractText
+        self.extractedText = ""
+        self.extractTextSourceLabel = nil
+        self.isExtractingText = false
+        self.extractTextErrorMessage = nil
         self.enteredScriptSourceFromRootSearch = false
         self.enteredQuicklinkFromRootSearch = false
         self.activeGeneratorPreview = nil
@@ -1780,6 +1823,7 @@ final class LauncherViewModel {
         systemProcessIcons = [:]
         processLoadTask?.cancel()
         processLoadTask = nil
+        clearExtractTextState()
         activeScriptSource = nil
         activeQuicklink = nil
         activeMusicPlaylist = nil
@@ -2954,6 +2998,7 @@ final class LauncherViewModel {
         systemProcessIcons = [:]
         processLoadTask?.cancel()
         processLoadTask = nil
+        clearExtractTextState()
         audioDevices = SystemCommands.audioDevices(direction: direction)
         query = ""
         selectedIndex = 0
@@ -2982,6 +3027,7 @@ final class LauncherViewModel {
         systemProcessIcons = [:]
         processLoadTask?.cancel()
         processLoadTask = nil
+        clearExtractTextState()
         currentSystemVolumePercent = SystemCommands.currentOutputVolumePercent() ?? 50
         query = ""
         selectedIndex = 0
@@ -3010,6 +3056,7 @@ final class LauncherViewModel {
         systemProcessIcons = [:]
         processLoadTask?.cancel()
         processLoadTask = nil
+        clearExtractTextState()
         query = ""
         selectedIndex = 0
         statusMessage = nil
@@ -3033,6 +3080,7 @@ final class LauncherViewModel {
         systemProcessIcons = [:]
         processLoadTask?.cancel()
         processLoadTask = nil
+        clearExtractTextState()
         bluetoothConnectingAddress = nil
         bluetoothToggleTask?.cancel()
         bluetoothToggleTask = nil
@@ -3063,6 +3111,7 @@ final class LauncherViewModel {
         systemProcessIcons = [:]
         processLoadTask?.cancel()
         processLoadTask = nil
+        clearExtractTextState()
         isShowingKeepAwake = true
         query = ""
         selectedIndex = 0
@@ -3086,6 +3135,7 @@ final class LauncherViewModel {
         bluetoothToggleTask?.cancel()
         bluetoothToggleTask = nil
         isShowingKeepAwake = false
+        clearExtractTextState()
         isBrowsingSystemProcesses = true
         activeProcessSortOrder = .memory
         processLoadTask?.cancel()
@@ -3095,6 +3145,156 @@ final class LauncherViewModel {
         statusMessage = nil
         loadSystemProcessesSync()
         rebuildResults()
+    }
+
+    func enterSystemExtractText(fromRootSearch: Bool = false) {
+        cancelActiveScriptRun()
+        clearUninstallState()
+        enteredExtractTextFromRootSearch = fromRootSearch
+        activeRootCommand = .system
+        activeSystemAudioDirection = nil
+        audioDevices = []
+        isSettingSystemVolume = false
+        isBrowsingSystemSettings = false
+        systemSettingsPanes = []
+        isBrowsingBluetoothDevices = false
+        bluetoothDevices = []
+        bluetoothConnectingAddress = nil
+        bluetoothToggleTask?.cancel()
+        bluetoothToggleTask = nil
+        isShowingKeepAwake = false
+        isBrowsingSystemProcesses = false
+        systemProcesses = []
+        systemProcessIcons = [:]
+        processLoadTask?.cancel()
+        processLoadTask = nil
+        extractTextTask?.cancel()
+        extractTextTask = nil
+        isShowingExtractText = true
+        extractedText = ""
+        extractTextSourceLabel = nil
+        isExtractingText = false
+        extractTextErrorMessage = nil
+        query = ""
+        selectedIndex = 0
+        statusMessage = nil
+        rebuildResults()
+    }
+
+    func captureScreenForExtractText() {
+        guard isShowingExtractText, !isExtractingText else { return }
+        onCaptureScreenForExtractText?()
+    }
+
+    func pickImageForExtractText() {
+        guard isShowingExtractText, !isExtractingText else { return }
+        onPickImageForExtractText?()
+    }
+
+    func extractText(
+        fromImageURL url: URL,
+        sourceLabel: String? = nil,
+        deleteAfterExtraction: Bool = false
+    ) {
+        guard isShowingExtractText else {
+            if deleteAfterExtraction {
+                try? FileManager.default.removeItem(at: url)
+            }
+            return
+        }
+
+        let label = sourceLabel ?? url.lastPathComponent
+        extractTextSourceLabel = label
+        isExtractingText = true
+        extractTextErrorMessage = nil
+        statusMessage = nil
+
+        extractTextTask?.cancel()
+        extractTextTask = Task { [weak self] in
+            let result = await Task.detached(priority: .userInitiated) {
+                defer {
+                    if deleteAfterExtraction {
+                        try? FileManager.default.removeItem(at: url)
+                    }
+                }
+                return SystemCommands.extractText(fromImageURL: url)
+            }.value
+
+            guard !Task.isCancelled, let self, self.isShowingExtractText else { return }
+            self.isExtractingText = false
+            switch result {
+            case .success(let text):
+                self.extractedText = text
+                if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    self.extractTextErrorMessage = "No text found in image."
+                } else {
+                    self.extractTextErrorMessage = nil
+                }
+            case .failure(let error):
+                self.extractedText = ""
+                self.extractTextErrorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func extractText(fromNSImage image: NSImage, sourceLabel: String = "Dropped Image") {
+        guard isShowingExtractText,
+              let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        else {
+            extractTextErrorMessage = "Could not read dropped image."
+            return
+        }
+
+        extractTextSourceLabel = sourceLabel
+        isExtractingText = true
+        extractTextErrorMessage = nil
+        statusMessage = nil
+
+        extractTextTask?.cancel()
+        extractTextTask = Task { [weak self] in
+            let result = await Task.detached(priority: .userInitiated) {
+                SystemCommands.extractText(from: cgImage)
+            }.value
+
+            guard !Task.isCancelled, let self, self.isShowingExtractText else { return }
+            self.isExtractingText = false
+            switch result {
+            case .success(let text):
+                self.extractedText = text
+                if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    self.extractTextErrorMessage = "No text found in image."
+                } else {
+                    self.extractTextErrorMessage = nil
+                }
+            case .failure(let error):
+                self.extractedText = ""
+                self.extractTextErrorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func copyExtractedText(copyOnly: Bool) {
+        let trimmed = extractedText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isShowingExtractText, !trimmed.isEmpty else { return }
+        clipboardMonitor.copyToPasteboard(
+            extractedText,
+            trackInHistory: settings.isCommandEnabled(.clipboard)
+        )
+        let shouldPaste = !copyOnly && settings.autoPasteOnSelect
+        let target = previousApp
+        onDismiss?()
+        clipboardMonitor.pasteIntoPreviousApp(previousApp: target, autoPaste: shouldPaste)
+    }
+
+    private func clearExtractTextState() {
+        isShowingExtractText = false
+        enteredExtractTextFromRootSearch = false
+        extractedText = ""
+        extractTextSourceLabel = nil
+        isExtractingText = false
+        extractTextErrorMessage = nil
+        extractTextTask?.cancel()
+        extractTextTask = nil
     }
 
     func cycleProcessSortOrder(by delta: Int) {
@@ -3878,6 +4078,20 @@ final class LauncherViewModel {
             return
         }
 
+        if isShowingExtractText {
+            let wasFromRoot = enteredExtractTextFromRootSearch
+            clearExtractTextState()
+            activeRootCommand = wasFromRoot ? nil : .system
+            if query.isEmpty {
+                selectedIndex = 0
+                rebuildResults()
+            } else {
+                query = ""
+                selectedIndex = 0
+            }
+            return
+        }
+
         if isShowingScriptForm {
             cancelScriptForm()
             return
@@ -4284,6 +4498,7 @@ final class LauncherViewModel {
         systemProcessIcons = [:]
         processLoadTask?.cancel()
         processLoadTask = nil
+        clearExtractTextState()
         isCreatingCalendarEvent = false
         newEventErrorMessage = nil
         isCreatingMailDraft = false
@@ -4775,6 +4990,8 @@ final class LauncherViewModel {
                 enterSystemKeepAwake(fromRootSearch: activeRootCommand == nil)
             } else if subcommand == .processes {
                 enterSystemProcesses(fromRootSearch: activeRootCommand == nil)
+            } else if subcommand == .extractText {
+                enterSystemExtractText(fromRootSearch: activeRootCommand == nil)
             } else {
                 let targetApp = previousApp
                 onDismiss?()
