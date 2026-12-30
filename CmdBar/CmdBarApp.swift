@@ -470,6 +470,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                         self.toggleLauncher(rootCommand: .system, browsingBluetoothDevices: true)
                     } else if subcommand == .keepAwake {
                         self.toggleLauncher(rootCommand: .system, showingKeepAwake: true)
+                    } else if subcommand == .processes {
+                        self.toggleLauncher(rootCommand: .system, browsingSystemProcesses: true)
                     } else {
                         let targetApp: NSRunningApplication?
                         if self.panel?.isVisible == true {
@@ -748,6 +750,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         browsingSystemSettings: Bool = false,
         browsingBluetoothDevices: Bool = false,
         showingKeepAwake: Bool = false,
+        browsingSystemProcesses: Bool = false,
         scriptSourceID: String? = nil,
         quicklinkID: UUID? = nil,
         aiSubcommand: AISubcommand? = nil,
@@ -763,6 +766,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                     && viewModel.isBrowsingSystemSettings == browsingSystemSettings
                     && viewModel.isBrowsingBluetoothDevices == browsingBluetoothDevices
                     && viewModel.isShowingKeepAwake == showingKeepAwake
+                    && viewModel.isBrowsingSystemProcesses == browsingSystemProcesses
                     && viewModel.activeScriptSource?.id == scriptSourceID
                     && viewModel.activeQuicklink?.id == quicklinkID
                     && viewModel.activeAISubcommand == aiSubcommand
@@ -780,6 +784,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             browsingSystemSettings: browsingSystemSettings,
             browsingBluetoothDevices: browsingBluetoothDevices,
             showingKeepAwake: showingKeepAwake,
+            browsingSystemProcesses: browsingSystemProcesses,
             scriptSourceID: scriptSourceID,
             quicklinkID: quicklinkID,
             aiSubcommand: aiSubcommand,
@@ -796,6 +801,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         browsingSystemSettings: Bool = false,
         browsingBluetoothDevices: Bool = false,
         showingKeepAwake: Bool = false,
+        browsingSystemProcesses: Bool = false,
         scriptSourceID: String? = nil,
         quicklinkID: UUID? = nil,
         aiSubcommand: AISubcommand? = nil,
@@ -821,6 +827,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             initialBrowsingSystemSettings: browsingSystemSettings,
             initialBrowsingBluetoothDevices: browsingBluetoothDevices,
             initialShowingKeepAwake: showingKeepAwake,
+            initialBrowsingSystemProcesses: browsingSystemProcesses,
             initialScriptSourceID: scriptSourceID,
             initialQuicklinkID: quicklinkID,
             initialAISubcommand: aiSubcommand,
@@ -1522,6 +1529,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 }
                 if self.viewModel.isShowingQRCodeGenerator {
                     self.viewModel.cycleQRCorrectionLevel(by: mods == .shift ? -1 : 1)
+                    return nil
+                }
+                if self.viewModel.isBrowsingSystemProcesses {
+                    self.viewModel.cycleProcessSortOrder(by: mods == .shift ? -1 : 1)
                     return nil
                 }
                 if self.viewModel.activeRootCommand == .calendar && !self.viewModel.isCreatingCalendarEvent {

@@ -290,6 +290,29 @@ struct LauncherView: View {
                     .background(Color.primary.opacity(0.08), in: Capsule())
                     .fixedSize()
                 }
+            } else if viewModel.isBrowsingSystemProcesses {
+                Menu {
+                    ForEach(ProcessSortOrder.allCases) { order in
+                        Button {
+                            viewModel.activeProcessSortOrder = order
+                        } label: {
+                            if viewModel.activeProcessSortOrder == order {
+                                Label(order.title, systemImage: "checkmark")
+                            } else {
+                                Text(order.title)
+                            }
+                        }
+                    }
+                } label: {
+                    Text(viewModel.activeProcessSortOrder.title)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.primary)
+                }
+                .menuStyle(.borderlessButton)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Color.primary.opacity(0.08), in: Capsule())
+                .fixedSize()
             } else if viewModel.activeRootCommand == .calendar && !viewModel.isCreatingCalendarEvent {
                 Menu {
                     ForEach(CalendarRange.allCases) { range in

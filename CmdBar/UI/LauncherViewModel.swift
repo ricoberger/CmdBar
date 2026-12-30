@@ -154,6 +154,14 @@ final class LauncherViewModel {
     private(set) var isBrowsingSystemSettings: Bool = false
     private(set) var isBrowsingBluetoothDevices: Bool = false
     private(set) var isShowingKeepAwake: Bool = false
+    private(set) var isBrowsingSystemProcesses: Bool = false
+    var activeProcessSortOrder: ProcessSortOrder = .memory {
+        didSet {
+            guard activeProcessSortOrder != oldValue, isBrowsingSystemProcesses else { return }
+            selectedIndex = 0
+            rebuildResults()
+        }
+    }
     private(set) var currentSystemVolumePercent: Int = 50
     private(set) var activeScriptSource: ScriptSource?
     private(set) var activeQuicklink: Quicklink?
@@ -178,6 +186,7 @@ final class LauncherViewModel {
     private var enteredSystemSettingsFromRootSearch: Bool = false
     private var enteredBluetoothDevicesFromRootSearch: Bool = false
     private var enteredKeepAwakeFromRootSearch: Bool = false
+    private var enteredSystemProcessesFromRootSearch: Bool = false
     private var enteredScriptSourceFromRootSearch: Bool = false
     private var enteredQuicklinkFromRootSearch: Bool = false
     private var enteredUninstallFromRootSearch: Bool = false
@@ -502,6 +511,9 @@ final class LauncherViewModel {
     private var bluetoothPoweredOn: Bool = true
     private var bluetoothConnectingAddress: String?
     private var bluetoothToggleTask: Task<Void, Never>?
+    private var systemProcesses: [SystemProcessItem] = []
+    private var systemProcessIcons: [Int32: NSImage] = [:]
+    private var processLoadTask: Task<Void, Never>?
     private var scriptItems: [ScriptItem] = []
     private(set) var scriptFilters: [ScriptFilter] = []
     private(set) var scriptFilterMode: ScriptFilterMode = .client
@@ -692,6 +704,7 @@ final class LauncherViewModel {
             || isBrowsingSystemSettings
             || isBrowsingBluetoothDevices
             || isShowingKeepAwake
+            || isBrowsingSystemProcesses
             || activeScriptSource != nil
             || activeQuicklink != nil
             || uninstallingApp != nil
@@ -823,6 +836,9 @@ final class LauncherViewModel {
         }
         if isShowingKeepAwake {
             return "System: Keep Awake"
+        }
+        if isBrowsingSystemProcesses {
+            return "System: Processes"
         }
         if let script = activeScriptSource {
             return script.displayTitle
@@ -1134,6 +1150,11 @@ final class LauncherViewModel {
                 hints.append(FooterShortcutHint(key: "↩", label: "Start"))
             case .activeKeepAwake:
                 hints.append(FooterShortcutHint(key: "↩", label: "Stop"))
+            case .systemProcess:
+                hints.append(FooterShortcutHint(key: "↩", label: "Quit"))
+                hints.append(FooterShortcutHint(key: "⌘⌫", label: "Force Quit"))
+                hints.append(FooterShortcutHint(key: "⌘R", label: "Refresh"))
+                hints.append(FooterShortcutHint(key: "⇥", label: "Sort"))
             case .setVolume:
                 hints.append(FooterShortcutHint(key: "↩", label: "Set"))
             case .quicklinkResolution(let resolution):
@@ -1448,6 +1469,9 @@ final class LauncherViewModel {
         if isShowingKeepAwake {
             return "Duration (e.g. 30m, 1h 30m)…"
         }
+        if isBrowsingSystemProcesses {
+            return "Search processes…"
+        }
         if let script = activeScriptSource {
             return script.searchPlaceholder
         }
@@ -1491,6 +1515,7 @@ final class LauncherViewModel {
         initialBrowsingSystemSettings: Bool = false,
         initialBrowsingBluetoothDevices: Bool = false,
         initialShowingKeepAwake: Bool = false,
+        initialBrowsingSystemProcesses: Bool = false,
         initialScriptSourceID: String? = nil,
         initialQuicklinkID: UUID? = nil,
         initialAISubcommand: AISubcommand? = nil,
@@ -1579,9 +1604,12 @@ final class LauncherViewModel {
         self.enteredSystemSettingsFromRootSearch = false
         self.enteredBluetoothDevicesFromRootSearch = false
         self.enteredKeepAwakeFromRootSearch = false
+        self.enteredSystemProcessesFromRootSearch = false
         self.bluetoothToggleTask?.cancel()
         self.bluetoothToggleTask = nil
         self.bluetoothConnectingAddress = nil
+        self.processLoadTask?.cancel()
+        self.processLoadTask = nil
         self.isSettingSystemVolume = (effectiveRoot == .system) && initialSettingSystemVolume
         if self.isSettingSystemVolume {
             self.currentSystemVolumePercent = SystemCommands.currentOutputVolumePercent() ?? 50
@@ -1600,6 +1628,14 @@ final class LauncherViewModel {
             self.bluetoothPoweredOn = true
         }
         self.isShowingKeepAwake = (effectiveRoot == .system) && initialShowingKeepAwake
+        self.isBrowsingSystemProcesses = (effectiveRoot == .system) && initialBrowsingSystemProcesses
+        self.activeProcessSortOrder = .memory
+        if self.isBrowsingSystemProcesses {
+            self.loadSystemProcessesSync()
+        } else {
+            self.systemProcesses = []
+            self.systemProcessIcons = [:]
+        }
         self.enteredScriptSourceFromRootSearch = false
         self.enteredQuicklinkFromRootSearch = false
         self.activeGeneratorPreview = nil
@@ -1734,11 +1770,16 @@ final class LauncherViewModel {
         isBrowsingSystemSettings = false
         isBrowsingBluetoothDevices = false
         isShowingKeepAwake = false
+        isBrowsingSystemProcesses = false
         systemSettingsPanes = []
         bluetoothDevices = []
         bluetoothConnectingAddress = nil
         bluetoothToggleTask?.cancel()
         bluetoothToggleTask = nil
+        systemProcesses = []
+        systemProcessIcons = [:]
+        processLoadTask?.cancel()
+        processLoadTask = nil
         activeScriptSource = nil
         activeQuicklink = nil
         activeMusicPlaylist = nil
@@ -2903,11 +2944,16 @@ final class LauncherViewModel {
         isBrowsingSystemSettings = false
         isBrowsingBluetoothDevices = false
         isShowingKeepAwake = false
+        isBrowsingSystemProcesses = false
         systemSettingsPanes = []
         bluetoothDevices = []
         bluetoothConnectingAddress = nil
         bluetoothToggleTask?.cancel()
         bluetoothToggleTask = nil
+        systemProcesses = []
+        systemProcessIcons = [:]
+        processLoadTask?.cancel()
+        processLoadTask = nil
         audioDevices = SystemCommands.audioDevices(direction: direction)
         query = ""
         selectedIndex = 0
@@ -2926,11 +2972,16 @@ final class LauncherViewModel {
         isBrowsingSystemSettings = false
         isBrowsingBluetoothDevices = false
         isShowingKeepAwake = false
+        isBrowsingSystemProcesses = false
         systemSettingsPanes = []
         bluetoothDevices = []
         bluetoothConnectingAddress = nil
         bluetoothToggleTask?.cancel()
         bluetoothToggleTask = nil
+        systemProcesses = []
+        systemProcessIcons = [:]
+        processLoadTask?.cancel()
+        processLoadTask = nil
         currentSystemVolumePercent = SystemCommands.currentOutputVolumePercent() ?? 50
         query = ""
         selectedIndex = 0
@@ -2949,11 +3000,16 @@ final class LauncherViewModel {
         isBrowsingSystemSettings = true
         isBrowsingBluetoothDevices = false
         isShowingKeepAwake = false
+        isBrowsingSystemProcesses = false
         systemSettingsPanes = SystemCommands.systemSettingsPanes()
         bluetoothDevices = []
         bluetoothConnectingAddress = nil
         bluetoothToggleTask?.cancel()
         bluetoothToggleTask = nil
+        systemProcesses = []
+        systemProcessIcons = [:]
+        processLoadTask?.cancel()
+        processLoadTask = nil
         query = ""
         selectedIndex = 0
         statusMessage = nil
@@ -2972,6 +3028,11 @@ final class LauncherViewModel {
         systemSettingsPanes = []
         isBrowsingBluetoothDevices = true
         isShowingKeepAwake = false
+        isBrowsingSystemProcesses = false
+        systemProcesses = []
+        systemProcessIcons = [:]
+        processLoadTask?.cancel()
+        processLoadTask = nil
         bluetoothConnectingAddress = nil
         bluetoothToggleTask?.cancel()
         bluetoothToggleTask = nil
@@ -2997,11 +3058,110 @@ final class LauncherViewModel {
         bluetoothConnectingAddress = nil
         bluetoothToggleTask?.cancel()
         bluetoothToggleTask = nil
+        isBrowsingSystemProcesses = false
+        systemProcesses = []
+        systemProcessIcons = [:]
+        processLoadTask?.cancel()
+        processLoadTask = nil
         isShowingKeepAwake = true
         query = ""
         selectedIndex = 0
         statusMessage = nil
         rebuildResults()
+    }
+
+    func enterSystemProcesses(fromRootSearch: Bool = false) {
+        cancelActiveScriptRun()
+        clearUninstallState()
+        enteredSystemProcessesFromRootSearch = fromRootSearch
+        activeRootCommand = .system
+        activeSystemAudioDirection = nil
+        audioDevices = []
+        isSettingSystemVolume = false
+        isBrowsingSystemSettings = false
+        systemSettingsPanes = []
+        isBrowsingBluetoothDevices = false
+        bluetoothDevices = []
+        bluetoothConnectingAddress = nil
+        bluetoothToggleTask?.cancel()
+        bluetoothToggleTask = nil
+        isShowingKeepAwake = false
+        isBrowsingSystemProcesses = true
+        activeProcessSortOrder = .memory
+        processLoadTask?.cancel()
+        processLoadTask = nil
+        query = ""
+        selectedIndex = 0
+        statusMessage = nil
+        loadSystemProcessesSync()
+        rebuildResults()
+    }
+
+    func cycleProcessSortOrder(by delta: Int) {
+        guard isBrowsingSystemProcesses else { return }
+        let all = ProcessSortOrder.allCases
+        let currentIndex = all.firstIndex(of: activeProcessSortOrder) ?? 0
+        let nextIndex = (currentIndex + delta + all.count) % all.count
+        activeProcessSortOrder = all[nextIndex]
+    }
+
+    func refreshSystemProcesses() {
+        guard isBrowsingSystemProcesses else { return }
+        let meta = SystemCommands.runningApplicationMetadata()
+        processLoadTask?.cancel()
+        processLoadTask = Task { [weak self] in
+            let fetched = await Task.detached(priority: .userInitiated) {
+                SystemCommands.fetchUserProcesses(appNamesByPID: meta.namesByPID)
+            }.value
+            guard !Task.isCancelled, let self, self.isBrowsingSystemProcesses else { return }
+            self.systemProcessIcons = meta.iconsByPID
+            self.systemProcesses = fetched
+            let prevIndex = self.selectedIndex
+            self.rebuildResults()
+            if !self.results.isEmpty {
+                self.selectedIndex = min(prevIndex, self.results.count - 1)
+            }
+        }
+    }
+
+    private func loadSystemProcessesSync() {
+        let meta = SystemCommands.runningApplicationMetadata()
+        systemProcessIcons = meta.iconsByPID
+        systemProcesses = SystemCommands.fetchUserProcesses(appNamesByPID: meta.namesByPID)
+    }
+
+    private func terminateSystemProcess(_ item: SystemProcessItem, force: Bool) {
+        let result = SystemCommands.terminateProcess(pid: item.pid, name: item.name, force: force)
+        if case .failure(let error) = result {
+            statusMessage = error.localizedDescription
+            return
+        }
+
+        statusMessage = nil
+        let targetPID = item.pid
+        processLoadTask?.cancel()
+        processLoadTask = Task { [weak self] in
+            // Poll briefly until the terminated process exits (up to ~2s).
+            for _ in 0..<10 {
+                try? await Task.sleep(for: .milliseconds(200))
+                guard !Task.isCancelled, let self, self.isBrowsingSystemProcesses else { return }
+                let meta = SystemCommands.runningApplicationMetadata()
+                let fetched = await Task.detached(priority: .userInitiated) {
+                    SystemCommands.fetchUserProcesses(appNamesByPID: meta.namesByPID)
+                }.value
+                guard !Task.isCancelled, self.isBrowsingSystemProcesses else { return }
+                self.systemProcessIcons = meta.iconsByPID
+                self.systemProcesses = fetched
+                let prevIndex = self.selectedIndex
+                self.rebuildResults()
+                if !self.results.isEmpty {
+                    self.selectedIndex = min(prevIndex, self.results.count - 1)
+                }
+                if !fetched.contains(where: { $0.pid == targetPID }) {
+                    return
+                }
+            }
+        }
     }
 
     func refreshIfShowingKeepAwake() {
@@ -3699,6 +3859,25 @@ final class LauncherViewModel {
             return
         }
 
+        if isBrowsingSystemProcesses {
+            isBrowsingSystemProcesses = false
+            let wasFromRoot = enteredSystemProcessesFromRootSearch
+            enteredSystemProcessesFromRootSearch = false
+            systemProcesses = []
+            systemProcessIcons = [:]
+            processLoadTask?.cancel()
+            processLoadTask = nil
+            activeRootCommand = wasFromRoot ? nil : .system
+            if query.isEmpty {
+                selectedIndex = 0
+                rebuildResults()
+            } else {
+                query = ""
+                selectedIndex = 0
+            }
+            return
+        }
+
         if isShowingScriptForm {
             cancelScriptForm()
             return
@@ -4093,12 +4272,18 @@ final class LauncherViewModel {
         enteredBluetoothDevicesFromRootSearch = false
         isShowingKeepAwake = false
         enteredKeepAwakeFromRootSearch = false
+        isBrowsingSystemProcesses = false
+        enteredSystemProcessesFromRootSearch = false
         audioDevices = []
         systemSettingsPanes = []
         bluetoothDevices = []
         bluetoothConnectingAddress = nil
         bluetoothToggleTask?.cancel()
         bluetoothToggleTask = nil
+        systemProcesses = []
+        systemProcessIcons = [:]
+        processLoadTask?.cancel()
+        processLoadTask = nil
         isCreatingCalendarEvent = false
         newEventErrorMessage = nil
         isCreatingMailDraft = false
@@ -4336,6 +4521,10 @@ final class LauncherViewModel {
             rebuildResults()
             return
         }
+        if isBrowsingSystemProcesses {
+            refreshSystemProcesses()
+            return
+        }
         if activeRootCommand == .mail && !isCreatingMailDraft {
             loadMailData(query: query)
             return
@@ -4412,6 +4601,8 @@ final class LauncherViewModel {
             if !results.isEmpty {
                 selectedIndex = min(prevIndex, results.count - 1)
             }
+        case .systemProcess(let process):
+            terminateSystemProcess(process, force: true)
         case .app(let app):
             guard selected.favoriteCommandID == nil else { return }
             beginUninstall(app)
@@ -4582,6 +4773,8 @@ final class LauncherViewModel {
                 enterSystemBluetoothDevices(fromRootSearch: activeRootCommand == nil)
             } else if subcommand == .keepAwake {
                 enterSystemKeepAwake(fromRootSearch: activeRootCommand == nil)
+            } else if subcommand == .processes {
+                enterSystemProcesses(fromRootSearch: activeRootCommand == nil)
             } else {
                 let targetApp = previousApp
                 onDismiss?()
@@ -4649,6 +4842,9 @@ final class LauncherViewModel {
             if !results.isEmpty {
                 selectedIndex = min(prevIndex, results.count - 1)
             }
+
+        case .systemProcess(let process):
+            terminateSystemProcess(process, force: false)
 
         case .setVolume(let percent):
             _ = SystemCommands.setOutputVolume(percent: percent)
@@ -6638,6 +6834,60 @@ final class LauncherViewModel {
     }
 
     private func buildSystemResults(query trimmed: String) -> [SearchResult] {
+        if isBrowsingSystemProcesses {
+            let sorted = SystemCommands.sortProcesses(systemProcesses, by: activeProcessSortOrder)
+            if sorted.isEmpty {
+                emptyStateMessage = "No running processes found"
+                return []
+            }
+
+            func makeProcessResult(_ process: SystemProcessItem, score: Int) -> SearchResult {
+                let icon = systemProcessIcons[process.pid]
+                let badge: String
+                switch activeProcessSortOrder {
+                case .memory:
+                    badge = process.formattedMemory
+                case .cpu:
+                    badge = process.formattedCPU
+                case .name:
+                    badge = ""
+                }
+                return SearchResult(
+                    id: "process-\(process.pid)",
+                    title: process.name,
+                    subtitle: process.subtitle,
+                    category: .system,
+                    symbolName: icon == nil ? "terminal" : nil,
+                    badge: badge,
+                    appIcon: icon,
+                    kind: .systemProcess(process),
+                    score: score
+                )
+            }
+
+            if trimmed.isEmpty {
+                return sorted.enumerated().map { idx, process in
+                    makeProcessResult(process, score: 100_000 - idx)
+                }
+            }
+
+            var scored: [(result: SearchResult, sortIndex: Int)] = []
+            for (idx, process) in sorted.enumerated() {
+                let keywords = [String(process.pid), process.commandPath]
+                if let s = FuzzyMatcher.bestScore(query: trimmed, primary: process.name, keywords: keywords) {
+                    scored.append((makeProcessResult(process, score: s), idx))
+                }
+            }
+            return scored
+                .sorted { lhs, rhs in
+                    if lhs.result.score != rhs.result.score {
+                        return lhs.result.score > rhs.result.score
+                    }
+                    return lhs.sortIndex < rhs.sortIndex
+                }
+                .map(\.result)
+        }
+
         if isBrowsingBluetoothDevices {
             if SystemCommands.currentBluetoothAccessState() == .denied {
                 emptyStateMessage = "Bluetooth permission is required to list and connect paired devices."

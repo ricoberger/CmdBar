@@ -26,6 +26,11 @@ shortcuts.
 
 ### Apps, Finder & Devices
 
+- **Processes** — Inspect running user processes (GUI apps and CLI/background
+  processes, excluding CmdBar and `root`/kernel processes) with PID, memory, and
+  CPU usage; sort by **Memory** (default), **CPU**, or **Name** via the inline
+  dropdown (`⇥` / `⇧⇥`), press `↩` to Quit, `⌘⌫` to Force Quit, and `⌘R` to
+  Refresh
 - **Bluetooth Devices** — Interactive paired Bluetooth device browser showing
   connected/disconnected status, device type, and best-effort battery
   percentage; press `↩` to connect or disconnect (stays open while toggling), or
@@ -56,17 +61,19 @@ shortcuts.
 
 ## Shortcuts
 
-| Shortcut | Action                                                                                     |
-| -------- | ------------------------------------------------------------------------------------------ |
-| `↩`      | Run system command, switch audio device, toggle Bluetooth device, or start/stop Keep Awake |
-| `⌘⌫`     | Stop an active Keep Awake session from root overview or the Keep Awake sub-view            |
+| Shortcut   | Action                                                                                                   |
+| ---------- | -------------------------------------------------------------------------------------------------------- |
+| `↩`        | Run system command, switch audio device, toggle Bluetooth device, start/stop Keep Awake, or quit process |
+| `⌘⌫`       | Stop an active Keep Awake session, or force quit the selected process in **System: Processes**           |
+| `⌘R`       | Refresh the process list in **System: Processes**                                                        |
+| `⇥` / `⇧⇥` | Cycle sort order (**Memory**, **CPU**, **Name**) in **System: Processes**                                |
 
 ## Settings (`Settings → System`)
 
 - Optional global shortcuts for **Toggle System**, **Toggle System: Audio
   Output**, **Toggle System: Audio Input**, **Toggle System: Settings**,
-  **Toggle System: Bluetooth Devices**, **Toggle System: Keep Awake**, and any
-  individual system command.
+  **Toggle System: Bluetooth Devices**, **Toggle System: Keep Awake**, **Toggle
+  System: Processes**, and any individual system command.
 - **Keep Awake → Show in menu bar**: Show or hide the active Keep Awake status
   item in the menu bar (enabled by default).
 - **Keep Awake → Allow display to sleep while keeping Mac awake**: Switches from
