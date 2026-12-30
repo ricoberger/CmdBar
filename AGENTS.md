@@ -209,12 +209,15 @@ Core features:
   `IOBluetooth`-backed **Bluetooth Devices** (paired device list with
   connect/disconnect, `IORegistry` battery readout,
   `com.apple.security.device.bluetooth` entitlement, and Bluetooth permission
-  row in **Settings → General → Permissions**), and `IOKit`-backed **Keep
-  Awake** (`KeepAwakeManager` + automatic `KeepAwakeMenuBarController` while
-  active, root overview row, presets + custom duration parsing, auto-stop on
-  manual sleep, and optional display-sleep toggle in **Settings → System**), all
-  searchable directly from root search with optional direct global shortcuts in
-  **Settings → System**.
+  row in **Settings → General → Permissions**), `IOKit`-backed **Keep Awake**
+  (`KeepAwakeManager` + automatic `KeepAwakeMenuBarController` while active,
+  root overview row, presets + custom duration parsing, auto-stop on manual
+  sleep, and optional menu bar + display-sleep toggles in **Settings →
+  System**), and **System: Processes** (all user processes via `/bin/ps` +
+  `NSWorkspace`, inline **Memory** / **CPU** / **Name** sort dropdown cycling
+  via `⇥` / `⇧⇥`, `↩` Quit, `⌘⌫` Force Quit, `⌘R` Refresh), all searchable
+  directly from root search with optional direct global shortcuts in **Settings
+  → System**.
 - **Timer**: Built-in countdown timers (`5m`, `1h 30m`, `90s`, `1:30`, `5m Tea`,
   or quick presets) with a dedicated menu bar item (showing running or paused
   countdown with direct Pause/Resume and Cancel actions in its dropdown menu),

@@ -320,6 +320,53 @@ final class KeepAwakeManager {
     }
 }
 
+nonisolated enum ProcessSortOrder: String, CaseIterable, Identifiable, Hashable, Sendable {
+    case memory
+    case cpu
+    case name
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .memory: return "Memory"
+        case .cpu: return "CPU"
+        case .name: return "Name"
+        }
+    }
+}
+
+nonisolated struct SystemProcessItem: Identifiable, Hashable, Sendable {
+    let pid: Int32
+    let name: String
+    let commandPath: String
+    let memoryBytes: UInt64
+    let cpuPercent: Double
+    let isApplication: Bool
+
+    var id: Int32 { pid }
+
+    var formattedMemory: String {
+        let mb = Double(memoryBytes) / (1024.0 * 1024.0)
+        if mb >= 1024.0 {
+            return String(format: "%.2f GB", mb / 1024.0)
+        }
+        if mb >= 1.0 {
+            return "\(Int(mb.rounded())) MB"
+        }
+        let kb = max(1, memoryBytes / 1024)
+        return "\(kb) KB"
+    }
+
+    var formattedCPU: String {
+        String(format: "%.1f%%", max(0, cpuPercent))
+    }
+
+    var subtitle: String {
+        "PID \(pid) · \(formattedMemory) · \(formattedCPU)"
+    }
+}
+
 nonisolated enum SystemSubcommand: String, CaseIterable, Identifiable, Hashable, Sendable {
     case audioInput
     case audioOutput
@@ -335,6 +382,7 @@ nonisolated enum SystemSubcommand: String, CaseIterable, Identifiable, Hashable,
     case openTrash
     case playPause
     case previousTrack
+    case processes
     case quitAllApps
     case restart
     case settings
@@ -376,6 +424,7 @@ nonisolated enum SystemSubcommand: String, CaseIterable, Identifiable, Hashable,
         case .openTrash: return "Open Trash"
         case .playPause: return "Play / Pause"
         case .previousTrack: return "Previous Track"
+        case .processes: return "Processes"
         case .quitAllApps: return "Quit All Apps"
         case .restart: return "Restart"
         case .settings: return "Settings"
@@ -413,6 +462,7 @@ nonisolated enum SystemSubcommand: String, CaseIterable, Identifiable, Hashable,
         case .openTrash: return "Open the Trash folder in Finder"
         case .playPause: return "Play or pause current media playback"
         case .previousTrack: return "Return to the previous media track"
+        case .processes: return "Inspect running processes and quit or force quit them"
         case .quitAllApps: return "Quit all running apps except Finder"
         case .restart: return "Restart your Mac"
         case .settings: return "Search and open macOS System Settings panes"
@@ -450,6 +500,7 @@ nonisolated enum SystemSubcommand: String, CaseIterable, Identifiable, Hashable,
         case .openTrash: return "trash"
         case .playPause: return "playpause"
         case .previousTrack: return "backward"
+        case .processes: return "cpu"
         case .quitAllApps: return "xmark.circle"
         case .restart: return "arrow.clockwise"
         case .settings: return "gearshape"
@@ -487,6 +538,7 @@ nonisolated enum SystemSubcommand: String, CaseIterable, Identifiable, Hashable,
         case .openTrash: return ["trash", "bin", "garbage", "deleted"]
         case .playPause: return ["play", "pause", "media", "music", "audio", "toggle"]
         case .previousTrack: return ["previous", "prev", "back", "track", "song", "media", "music"]
+        case .processes: return ["processes", "activity", "monitor", "kill", "force quit", "quit", "pid", "cpu", "memory", "ram", "top"]
         case .quitAllApps: return ["quit", "close", "exit", "all", "apps", "applications"]
         case .restart: return ["restart", "reboot"]
         case .settings: return ["settings", "preferences", "system settings", "system preferences", "pane"]
@@ -522,6 +574,7 @@ nonisolated enum SystemSubcommand: String, CaseIterable, Identifiable, Hashable,
             || self == .settings
             || self == .bluetoothDevices
             || self == .keepAwake
+            || self == .processes
     }
 
     var confirmationPrompt: SystemConfirmationPrompt? {
@@ -568,6 +621,7 @@ enum SystemCommandError: LocalizedError {
     case microphoneMuteUnsupported
     case bluetoothUnavailable
     case bluetoothConnectionFailed(String)
+    case processTerminationFailed(String)
     case accessibilityRequired
 
     var errorDescription: String? {
@@ -581,6 +635,8 @@ enum SystemCommandError: LocalizedError {
         case .bluetoothUnavailable:
             return "Could not access the Bluetooth controller."
         case .bluetoothConnectionFailed(let message):
+            return message
+        case .processTerminationFailed(let message):
             return message
         case .accessibilityRequired:
             return "Accessibility permission is required to dismiss notifications."
@@ -610,7 +666,7 @@ enum SystemCommands {
         }
 
         switch command {
-        case .audioInput, .audioOutput, .bluetoothDevices, .keepAwake, .settings, .setVolume:
+        case .audioInput, .audioOutput, .bluetoothDevices, .keepAwake, .processes, .settings, .setVolume:
             return .success(nil)
 
         case .lockScreen:
@@ -1202,6 +1258,167 @@ enum SystemCommands {
         }
 
         return lookup
+    }
+
+    // MARK: - Processes
+
+    static func runningApplicationMetadata() -> (namesByPID: [Int32: String], iconsByPID: [Int32: NSImage]) {
+        var names: [Int32: String] = [:]
+        var icons: [Int32: NSImage] = [:]
+        for app in NSWorkspace.shared.runningApplications {
+            let pid = app.processIdentifier
+            guard pid > 0 else { continue }
+            if let name = app.localizedName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+                names[pid] = name
+            }
+            if let icon = app.icon {
+                icons[pid] = icon
+            }
+        }
+        return (names, icons)
+    }
+
+    nonisolated static func fetchUserProcesses(
+        targetUID: uid_t = getuid(),
+        excludingPID: Int32 = getpid(),
+        appNamesByPID: [Int32: String] = [:]
+    ) -> [SystemProcessItem] {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/ps")
+        process.arguments = ["-axo", "pid=,uid=,rss=,pcpu=,comm="]
+
+        let stdout = Pipe()
+        process.standardOutput = stdout
+        process.standardError = Pipe()
+
+        do {
+            try process.run()
+        } catch {
+            return []
+        }
+
+        let data = stdout.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+
+        guard let output = String(data: data, encoding: .utf8) else { return [] }
+        return parseProcessSnapshot(
+            output,
+            targetUID: targetUID,
+            excludingPID: excludingPID,
+            appNamesByPID: appNamesByPID
+        )
+    }
+
+    nonisolated static func parseProcessSnapshot(
+        _ output: String,
+        targetUID: uid_t,
+        excludingPID: Int32,
+        appNamesByPID: [Int32: String] = [:]
+    ) -> [SystemProcessItem] {
+        var items: [SystemProcessItem] = []
+
+        for rawLine in output.split(whereSeparator: \.isNewline) {
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            guard !line.isEmpty else { continue }
+
+            // Parse the first 4 whitespace-separated columns (pid, uid, rss, pcpu),
+            // leaving the remainder intact so executable paths with spaces are preserved.
+            let parts = line.split(maxSplits: 4, omittingEmptySubsequences: true, whereSeparator: \.isWhitespace)
+            guard parts.count == 5,
+                  let pid = Int32(parts[0]),
+                  let uid = uid_t(parts[1]),
+                  let rssKiB = UInt64(parts[2]),
+                  let cpu = Double(parts[3].replacingOccurrences(of: ",", with: "."))
+            else {
+                continue
+            }
+
+            guard pid > 1, pid != excludingPID, uid == targetUID else { continue }
+
+            let commandPath = String(parts[4]).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !commandPath.isEmpty else { continue }
+
+            let fallbackName = URL(fileURLWithPath: commandPath).lastPathComponent
+            let appName = appNamesByPID[pid]
+            let displayName = (appName?.isEmpty == false ? appName : nil) ?? (fallbackName.isEmpty ? commandPath : fallbackName)
+
+            items.append(
+                SystemProcessItem(
+                    pid: pid,
+                    name: displayName,
+                    commandPath: commandPath,
+                    memoryBytes: rssKiB * 1024,
+                    cpuPercent: max(0, cpu),
+                    isApplication: appName != nil
+                )
+            )
+        }
+
+        return items
+    }
+
+    nonisolated static func sortProcesses(
+        _ processes: [SystemProcessItem],
+        by order: ProcessSortOrder
+    ) -> [SystemProcessItem] {
+        processes.sorted { lhs, rhs in
+            switch order {
+            case .memory:
+                if lhs.memoryBytes != rhs.memoryBytes {
+                    return lhs.memoryBytes > rhs.memoryBytes
+                }
+                if lhs.cpuPercent != rhs.cpuPercent {
+                    return lhs.cpuPercent > rhs.cpuPercent
+                }
+                let nameOrder = lhs.name.localizedCaseInsensitiveCompare(rhs.name)
+                if nameOrder != .orderedSame {
+                    return nameOrder == .orderedAscending
+                }
+                return lhs.pid < rhs.pid
+
+            case .cpu:
+                if lhs.cpuPercent != rhs.cpuPercent {
+                    return lhs.cpuPercent > rhs.cpuPercent
+                }
+                if lhs.memoryBytes != rhs.memoryBytes {
+                    return lhs.memoryBytes > rhs.memoryBytes
+                }
+                let nameOrder = lhs.name.localizedCaseInsensitiveCompare(rhs.name)
+                if nameOrder != .orderedSame {
+                    return nameOrder == .orderedAscending
+                }
+                return lhs.pid < rhs.pid
+
+            case .name:
+                let nameOrder = lhs.name.localizedCaseInsensitiveCompare(rhs.name)
+                if nameOrder != .orderedSame {
+                    return nameOrder == .orderedAscending
+                }
+                if lhs.memoryBytes != rhs.memoryBytes {
+                    return lhs.memoryBytes > rhs.memoryBytes
+                }
+                return lhs.pid < rhs.pid
+            }
+        }
+    }
+
+    static func terminateProcess(pid: Int32, name: String, force: Bool) -> Result<Void, Error> {
+        if let app = NSRunningApplication(processIdentifier: pid) {
+            let sent = force ? app.forceTerminate() : app.terminate()
+            if sent {
+                return .success(())
+            }
+            if !force {
+                return .failure(SystemCommandError.processTerminationFailed("Could not quit \(name)."))
+            }
+        }
+
+        let signal: Int32 = force ? SIGKILL : SIGTERM
+        if Darwin.kill(pid, signal) == 0 || errno == ESRCH {
+            return .success(())
+        }
+        let verb = force ? "force quit" : "quit"
+        return .failure(SystemCommandError.processTerminationFailed("Could not \(verb) \(name)."))
     }
 
     private static func runTool(_ executable: String, arguments: [String]) {

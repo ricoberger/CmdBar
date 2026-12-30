@@ -120,7 +120,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .emoji: return ["emoji", "emojis", "smiley", "skin", "tone", "recent", "shortcut", "hotkey"]
         case .scripts: return ["scripts", "script", "commands", "custom", "extensions", "folder", "directory", "shortcut", "hotkey"]
         case .stocks: return ["stocks", "stock", "shares", "share", "ticker", "quote", "quotes", "watchlist", "market", "etf", "crypto", "yahoo", "shortcut", "hotkey"]
-        case .system: return ["system", "lock", "sleep", "display", "dark", "trash", "audio", "output", "input", "mute", "microphone", "volume", "media", "play", "track", "bluetooth", "devices", "airpods", "keep awake", "caffeinate", "awake", "stage manager", "desktop", "notifications", "hidden files", "quit", "hide", "eject", "restart", "shutdown", "shortcut", "hotkey"]
+        case .system: return ["system", "lock", "sleep", "display", "dark", "trash", "audio", "output", "input", "mute", "microphone", "volume", "media", "play", "track", "bluetooth", "devices", "airpods", "keep awake", "caffeinate", "awake", "processes", "activity", "kill", "force quit", "stage manager", "desktop", "notifications", "hidden files", "quit", "hide", "eject", "restart", "shutdown", "shortcut", "hotkey"]
         }
     }
 }
@@ -1061,6 +1061,10 @@ struct SettingsView: View {
 
                 LabeledContent("Toggle System: Keep Awake") {
                     OptionalHotkeyRecorderView(hotkey: systemActionHotkeyBinding(for: .keepAwake))
+                }
+
+                LabeledContent("Toggle System: Processes") {
+                    OptionalHotkeyRecorderView(hotkey: systemActionHotkeyBinding(for: .processes))
                 }
             }
 

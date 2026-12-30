@@ -8018,4 +8018,82 @@ struct CmdBarTests {
             Issue.record("Expected active Keep Awake item in root overview")
         }
     }
+
+    // MARK: - System: Processes
+
+    @Test func processSnapshotParsingFormattingAndSorting() {
+        let sample = """
+            1     0  33888   0.9 /sbin/launchd
+          200   501  51200  12.5 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+          201   501 2048000  3,4 /usr/local/bin/node
+          202   501    512  45.0 /usr/bin/python3
+          203   501  10240   0.0 /Applications/CmdBar.app/Contents/MacOS/CmdBar
+          204   502  99999  80.0 /usr/libexec/otheruser
+        """
+
+        let parsed = SystemCommands.parseProcessSnapshot(
+            sample,
+            targetUID: 501,
+            excludingPID: 203,
+            appNamesByPID: [200: "Google Chrome"]
+        )
+
+        #expect(parsed.count == 3)
+        #expect(parsed.contains { $0.pid == 200 && $0.name == "Google Chrome" && $0.isApplication })
+        #expect(parsed.contains { $0.pid == 201 && $0.name == "node" && !$0.isApplication && $0.cpuPercent == 3.4 })
+        #expect(parsed.contains { $0.pid == 202 && $0.name == "python3" && !$0.isApplication })
+
+        let byMemory = SystemCommands.sortProcesses(parsed, by: .memory)
+        #expect(byMemory.map(\.pid) == [201, 200, 202])
+
+        let byCPU = SystemCommands.sortProcesses(parsed, by: .cpu)
+        #expect(byCPU.map(\.pid) == [202, 200, 201])
+
+        let byName = SystemCommands.sortProcesses(parsed, by: .name)
+        #expect(byName.map(\.name) == ["Google Chrome", "node", "python3"])
+
+        #expect(byMemory[0].formattedMemory == "1.95 GB")
+        #expect(byMemory[1].formattedMemory == "50 MB")
+        #expect(byMemory[2].formattedMemory == "512 KB")
+        #expect(byMemory[1].subtitle == "PID 200 · 50 MB · 12.5%")
+    }
+
+    @MainActor
+    @Test func processesLauncherNavigationAndSortCycling() {
+        let suiteName = "cmdbar.test.processes-launcher.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suiteName) else {
+            Issue.record("Failed to create UserDefaults suite")
+            return
+        }
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = SettingsStore(defaults: defaults)
+        let clipboardStore = ClipboardStore(databasePath: ":memory:")
+        let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: settings)
+        let vm = LauncherViewModel(
+            settings: settings,
+            apps: Apps(searchPaths: []),
+            clipboardStore: clipboardStore,
+            clipboardMonitor: clipboardMonitor
+        )
+
+        vm.query = "processes"
+        #expect(vm.results.first?.title == "System: Processes")
+
+        vm.enterSystemProcesses()
+        #expect(vm.isBrowsingSystemProcesses)
+        #expect(vm.breadcrumbTitle == "System: Processes")
+        #expect(vm.activeProcessSortOrder == .memory)
+
+        vm.cycleProcessSortOrder(by: 1)
+        #expect(vm.activeProcessSortOrder == .cpu)
+        vm.cycleProcessSortOrder(by: 1)
+        #expect(vm.activeProcessSortOrder == .name)
+        vm.cycleProcessSortOrder(by: 1)
+        #expect(vm.activeProcessSortOrder == .memory)
+
+        vm.navigateBack()
+        #expect(!vm.isBrowsingSystemProcesses)
+        #expect(vm.activeRootCommand == .system)
+    }
 }
