@@ -11,8 +11,8 @@ Core features:
 - **Root Navigation & Unified Search**: Floating `NSPanel` toggled via a global
   hotkey (default `⌘Space`). Opening with an empty query shows only the enabled
   root commands in alphabetical order with **Settings** last (**AI**, **Apps**,
-  **Calendar**, **Clipboard**, **Developer Tools**, **Dictation**, **Emoji**,
-  **Files**, **Mail**, **Maps**, **Menu Bar**, **Music**, **Notes**,
+  **Calendar**, **Clipboard**, **Contacts**, **Developer Tools**, **Dictation**,
+  **Emoji**, **Files**, **Mail**, **Maps**, **Menu Bar**, **Music**, **Notes**,
   **Podcasts**, **Quicklinks**, **Reminders**, **Safari**, **Scripts**,
   **Stocks**, **System**, **Timer**, **Translator**, **Weather**, **Windows**,
   **Settings**), plus any active timers or available update at the top.
@@ -37,19 +37,19 @@ Core features:
   local text/code/RTF/PDF extraction via `PDFKit` and auto-downscaled base64
   images for HTTP models, persisted in `message_attachments` in
   `ai-chats.sqlite`, with Apple Intelligence image guard), opt-in **Built-in
-  Tools** (`AIBuiltInTools.swift`) exposing Calendar, Clipboard, Files, Mail,
-  Maps, Notes, Reminders, Safari, Scripts (`@cmdbar.ai`-aware), Stocks, Timer,
-  and Weather to HTTP chat models (gated off by default via per-feature toggles,
-  `disabledRootCommands`, and a global **Allow write actions** toggle in
-  **Settings → AI → Built-in Tools**, round-tripped in `SettingsSnapshot`), and
-  a zero-dependency **Model Context Protocol (MCP)** client (`MCPModels.swift`,
-  `MCPTransport.swift`, `MCPClient.swift`) offering enabled local `stdio` and
-  remote Streamable HTTP MCP servers to HTTP chat turns (bounded 10-round
-  in-turn tool-calling loop, Gemini `extra_content` thought signature
-  preservation, 10-minute idle `stdio` shutdown, 32 KB UTF-8-safe output
-  truncation, Keychain secret storage under `com.ricoberger.CmdBar.mcp-secrets`
-  excluded from `SettingsSnapshot`, and compact non-interactive tool rows
-  persisted in `message_tools`).
+  Tools** (`AIBuiltInTools.swift`) exposing Calendar, Clipboard, Contacts,
+  Files, Mail, Maps, Notes, Reminders, Safari, Scripts (`@cmdbar.ai`-aware),
+  Stocks, Timer, and Weather to HTTP chat models (gated off by default via
+  per-feature toggles, `disabledRootCommands`, and a global **Allow write
+  actions** toggle in **Settings → AI → Built-in Tools**, round-tripped in
+  `SettingsSnapshot`), and a zero-dependency **Model Context Protocol (MCP)**
+  client (`MCPModels.swift`, `MCPTransport.swift`, `MCPClient.swift`) offering
+  enabled local `stdio` and remote Streamable HTTP MCP servers to HTTP chat
+  turns (bounded 10-round in-turn tool-calling loop, Gemini `extra_content`
+  thought signature preservation, 10-minute idle `stdio` shutdown, 32 KB
+  UTF-8-safe output truncation, Keychain secret storage under
+  `com.ricoberger.CmdBar.mcp-secrets` excluded from `SettingsSnapshot`, and
+  compact non-interactive tool rows persisted in `message_tools`).
 - **Apps**: Scans configurable application directories (defaulting to
   `/Applications`, `/System/Applications`, `/System/Applications/Utilities`,
   `/System/Library/CoreServices/Applications`, and `~/Applications`), with
@@ -63,6 +63,17 @@ Core features:
   cycles ranges), `↩` Open in Calendar, `⌘↩` Join Meeting, `⌘N` in-panel New
   Event form, `com.apple.security.personal-information.calendars` entitlement,
   and Calendar permission row in **Settings → General → Permissions**.
+- **Contacts**: Native `Contacts`-framework read-only contact browser and search
+  (`Contacts.swift`, `ContactsLauncherViews.swift`) with `⌘Y`-toggleable
+  split-pane contact card preview (`↩` drill into `Contacts: <Name>` fields,
+  `⌘↩` Open in Contacts via `addressbook://`), keyboard-navigable field rows
+  (`↩` Copy / Auto-paste, `⌘↩` `mailto:`/`tel:`/Maps/browser or Copy fallback,
+  `⎋` back), punctuation-insensitive phone search, automatic
+  `CNContactStoreDidChange` sync, opt-in read-only AI Built-in Tools
+  (`search_contacts`, `get_contact`),
+  `com.apple.security.personal-information.addressbook` entitlement, `Contacts`
+  permission row in **Settings → General → Permissions**, and **Settings →
+  Contacts** (**Enable Contacts**, **Toggle Contacts** shortcut).
 - **Files**: fzf-style full-path fuzzy finder for files and folders (including
   hidden files) across configurable directories (defaulting to `~/Documents`,
   `~/Downloads`, `~/Desktop`, and iCloud Drive) with configurable exclusions
@@ -327,6 +338,7 @@ CmdBar/
 │   ├── Calculator.swift            # Pure-Swift recursive-descent math expression evaluator
 │   ├── Calendar.swift              # EventKit calendar events, meeting links & in-panel event creation
 │   ├── Clipboard.swift             # SQLite store + NSPasteboard monitor + Cmd+V auto-paste
+│   ├── Contacts.swift              # Contacts framework search, formatting, URL builders & CNContactStoreDidChange sync
 │   ├── Converter/
 │   │   ├── CurrencyConverter.swift     # Frankfurter ECB currency converter & lazy disk-cached CurrencyRateStore
 │   │   ├── DateDurationConverter.swift # Offline `time/days/weeks/hours until & since <date>` duration converter
@@ -365,6 +377,7 @@ CmdBar/
 │   └── Windows.swift               # AXUIElement layouts, geometry helpers, open window search
 └── UI/
     ├── AISettingsView.swift        # Settings → AI pane (connections, MCP servers, quick actions, history)
+    ├── ContactsLauncherViews.swift # Contact avatar & split-pane contact card preview
     ├── FloatingPanel.swift         # Borderless non-activating NSPanel over full-screen spaces
     ├── HotkeyRecorderView.swift    # Required & optional shortcut recorders for Settings
     ├── LauncherView.swift          # Spotlight-style SwiftUI search panel with breadcrumb & empty states

@@ -3261,7 +3261,9 @@ private struct ResultRowView: View {
 
     @ViewBuilder
     private var iconView: some View {
-        if let appIcon = result.appIcon {
+        if case .contact(let contact) = result.kind {
+            ContactAvatarView(contact: contact, size: 26)
+        } else if let appIcon = result.appIcon {
             Image(nsImage: appIcon)
                 .resizable()
                 .aspectRatio(contentMode: .fit)
@@ -4525,6 +4527,8 @@ private struct ResultPreviewPane: View {
             filePreviewView(fallbackTitle: entry.name, fallbackPath: entry.displayPath)
         case .calendarEvent(let event):
             calendarEventPreview(event)
+        case .contact(let contact):
+            ContactPreviewPane(contact: contact)
         case .reminder(let item):
             reminderPreview(item)
         case .scriptItem(let item):

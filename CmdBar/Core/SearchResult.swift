@@ -6,6 +6,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
     case apps
     case calendar
     case clipboard
+    case contacts
     case developerTools
     case dictation
     case emoji
@@ -35,6 +36,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .ai: return "AI"
         case .apps: return "Apps"
         case .calendar: return "Calendar"
+        case .contacts: return "Contacts"
         case .developerTools: return "Developer Tools"
         case .files: return "Files"
         case .mail: return "Mail"
@@ -65,6 +67,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .ai: return "Chat with AI, run quick actions on text, and browse history"
         case .apps: return "Browse and launch installed applications"
         case .calendar: return "View upcoming events and create new events"
+        case .contacts: return "Search contacts and copy or open their details"
         case .developerTools: return "Generate random values, encode/decode text, and compute hashes"
         case .files: return "Fuzzy search files and folders"
         case .mail: return "Search Apple Mail, triage messages, and compose drafts"
@@ -95,6 +98,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .ai: return "sparkles"
         case .apps: return "square.grid.2x2"
         case .calendar: return "calendar"
+        case .contacts: return "person.crop.circle"
         case .developerTools: return "wrench.and.screwdriver"
         case .files: return "folder"
         case .mail: return "envelope"
@@ -125,6 +129,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .ai: return "Search AI…"
         case .apps: return "Search apps…"
         case .calendar: return "Search events…"
+        case .contacts: return "Search contacts…"
         case .developerTools: return "Search developer tools…"
         case .files: return "Search files and folders…"
         case .mail: return "Search mail…"
@@ -155,6 +160,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
         case .ai: return ["ai", "chat", "ask", "llm", "gpt", "claude", "gemini", "assistant", "rewrite", "grammar", "summarize"]
         case .apps: return ["apps", "applications", "launcher"]
         case .calendar: return ["calendar", "events", "schedule", "meetings", "agenda", "today", "tomorrow"]
+        case .contacts: return ["contacts", "contact", "people", "person", "address", "addressbook", "phone", "email", "birthday"]
         case .developerTools: return [
             "developer", "dev", "dev tools", "tools",
             "generator", "generate", "random", "string", "password", "pw", "uuid", "hex", "pin", "lorem", "ipsum",
@@ -189,7 +195,7 @@ enum RootCommand: String, CaseIterable, Identifiable {
     /// containers of individually recordable subcommands/launchables).
     var isLeafCommand: Bool {
         switch self {
-        case .calendar, .clipboard, .dictation, .emoji, .files, .mail, .maps, .menuBar, .music,
+        case .calendar, .clipboard, .contacts, .dictation, .emoji, .files, .mail, .maps, .menuBar, .music,
              .notes, .podcasts, .reminders, .stocks, .timer, .translator, .weather:
             return true
         case .ai, .apps, .developerTools, .quicklinks, .safari, .scripts, .settings,
@@ -251,7 +257,7 @@ enum RecentCommandID {
             return "system-pane:\(pane.id)"
         case .updateAvailable, .aiAskFallback, .aiHistoryItem, .safariTab,
              .safariBookmark, .safariReadingListItem, .calculator,
-             .unitConversion, .calendarEvent, .mailMessage, .mapPlace, .menuBarItem, .musicPlaylist,
+             .unitConversion, .calendarEvent, .contact, .contactField, .mailMessage, .mapPlace, .menuBarItem, .musicPlaylist,
              .musicTrack, .musicAlbum, .musicArtist, .note, .podcastShow, .podcastEpisode,
              .reminder, .file, .openWindow, .clipboard, .generatorValue, .timestampValue,
              .colorValue, .caseValue, .hashValue, .startTimer, .activeTimer, .emoji, .scriptItem,
@@ -281,6 +287,7 @@ enum ResultCategory: String, CaseIterable {
     case developerTools = "Developer Tools"
     case app = "App"
     case calendar = "Calendar"
+    case contacts = "Contacts"
     case mail = "Mail"
     case maps = "Maps"
     case menuBar = "Menu Bar"
@@ -334,6 +341,8 @@ enum SearchResultKind {
     case unitConversion(UnitConversionResult)
     case app(AppItem)
     case calendarEvent(CalendarEventItem)
+    case contact(ContactItem)
+    case contactField(ContactFieldItem)
     case mailMessage(MailMessageItem)
     case mapPlace(MapPlace)
     case menuBarItem(MenuBarItem)
@@ -437,7 +446,7 @@ struct SearchResult: Identifiable {
 
     var supportsPreview: Bool {
         switch kind {
-        case .clipboard, .file, .calendarEvent, .reminder:
+        case .clipboard, .file, .calendarEvent, .contact, .reminder:
             return true
         case .scriptItem(let item):
             return item.preview != nil

@@ -232,6 +232,7 @@ final class LauncherViewModel {
     let timerManager: TimerManager
     let keepAwakeManager: KeepAwakeManager
     let calendarManager: CalendarManager
+    let contactsManager: ContactsManager
     let mailManager: MailManager
     let mapsManager: MapsManager
     let musicManager: MusicManager
@@ -407,6 +408,7 @@ final class LauncherViewModel {
         }
     }
     private(set) var activePodcastShow: PodcastShow?
+    private(set) var activeContact: ContactItem?
     private var podcastsSearchTask: Task<Void, Never>?
 
     // Maps state
@@ -579,6 +581,7 @@ final class LauncherViewModel {
         timerManager: TimerManager = TimerManager(enableNotifications: false),
         keepAwakeManager: KeepAwakeManager = KeepAwakeManager(observeWorkspaceSleep: false),
         calendarManager: CalendarManager = CalendarManager(),
+        contactsManager: ContactsManager = ContactsManager(),
         mailManager: MailManager = MailManager(),
         mapsManager: MapsManager? = nil,
         musicManager: MusicManager = MusicManager(),
@@ -605,6 +608,7 @@ final class LauncherViewModel {
         self.keepAwakeManager = keepAwakeManager
         let resolvedMapsManager = mapsManager ?? MapsManager()
         self.calendarManager = calendarManager
+        self.contactsManager = contactsManager
         self.mailManager = mailManager
         self.mapsManager = resolvedMapsManager
         self.musicManager = musicManager
@@ -620,6 +624,7 @@ final class LauncherViewModel {
             builtInTools: AIBuiltInToolRegistry(
                 settings: settings,
                 calendarManager: calendarManager,
+                contactsManager: contactsManager,
                 mailManager: mailManager,
                 mapsManager: resolvedMapsManager,
                 remindersManager: remindersManager,
@@ -686,6 +691,17 @@ final class LauncherViewModel {
         }
         self.podcastsManager.onUpdate = { [weak self] in
             guard let self, self.activeRootCommand == .podcasts else { return }
+            let prevIndex = self.selectedIndex
+            self.rebuildResults()
+            if !self.results.isEmpty {
+                self.selectedIndex = min(prevIndex, self.results.count - 1)
+            }
+        }
+        self.contactsManager.onContactsChanged = { [weak self] in
+            guard let self, self.activeRootCommand == .contacts else { return }
+            if let current = self.activeContact {
+                self.activeContact = self.contactsManager.contact(withIdentifier: current.id)
+            }
             let prevIndex = self.selectedIndex
             self.rebuildResults()
             if !self.results.isEmpty {
@@ -877,6 +893,9 @@ final class LauncherViewModel {
         }
         if let show = activePodcastShow {
             return "Podcasts: \(show.title)"
+        }
+        if let contact = activeContact {
+            return "Contacts: \(contact.displayName)"
         }
         return activeRootCommand?.title
     }
@@ -1216,6 +1235,24 @@ final class LauncherViewModel {
                 if event.meetingURL != nil {
                     hints.append(FooterShortcutHint(key: "⌘↩", label: "Join"))
                 }
+            case .contact:
+                hints.append(FooterShortcutHint(key: "↩", label: "Details"))
+                hints.append(FooterShortcutHint(key: "⌘↩", label: "Open in Contacts"))
+            case .contactField(let field):
+                if field.kind == .openInContacts {
+                    hints.append(FooterShortcutHint(key: "↩", label: "Open"))
+                } else {
+                    if settings.autoPasteOnSelect {
+                        hints.append(FooterShortcutHint(key: "↩", label: "Paste"))
+                    } else {
+                        hints.append(FooterShortcutHint(key: "↩", label: "Copy"))
+                    }
+                    if let secondary = field.secondaryActionTitle {
+                        hints.append(FooterShortcutHint(key: "⌘↩", label: secondary))
+                    } else if settings.autoPasteOnSelect {
+                        hints.append(FooterShortcutHint(key: "⌘↩", label: "Copy"))
+                    }
+                }
             case .note:
                 hints.append(FooterShortcutHint(key: "↩", label: "Open"))
             case .mailMessage(let message):
@@ -1532,6 +1569,9 @@ final class LauncherViewModel {
             case .episodes: return "Search episodes…"
             }
         }
+        if activeRootCommand == .contacts, activeContact != nil {
+            return "Search fields…"
+        }
         return activeRootCommand?.searchPlaceholder ?? "Search…"
     }
 
@@ -1624,6 +1664,7 @@ final class LauncherViewModel {
         self.activeMusicAlbum = nil
         self.activeMusicArtist = nil
         self.activePodcastShow = nil
+        self.activeContact = nil
         self.podcastsSearchTask?.cancel()
         self.podcastsSearchTask = nil
         self.podcastsManager.clearShowEpisodes()
@@ -1732,6 +1773,8 @@ final class LauncherViewModel {
         } else if self.activeRootCommand == .calendar {
             activeCalendarRange = settings.calendarRange
             loadCalendarData()
+        } else if self.activeRootCommand == .contacts {
+            loadContactsData()
         } else if self.activeRootCommand == .mail {
             activeMailFilter = settings.mailFilter
             loadMailData(query: "")
@@ -1830,6 +1873,7 @@ final class LauncherViewModel {
         activeMusicAlbum = nil
         activeMusicArtist = nil
         activePodcastShow = nil
+        activeContact = nil
         podcastsSearchTask?.cancel()
         podcastsSearchTask = nil
         podcastsManager.clearShowEpisodes()
@@ -1864,6 +1908,8 @@ final class LauncherViewModel {
         } else if command == .calendar {
             activeCalendarRange = settings.calendarRange
             loadCalendarData()
+        } else if command == .contacts {
+            loadContactsData()
         } else if command == .mail {
             activeMailFilter = settings.mailFilter
             loadMailData(query: "")
@@ -3516,6 +3562,36 @@ final class LauncherViewModel {
         }
     }
 
+    func loadContactsData() {
+        let state = contactsManager.refreshAccessState()
+        switch state {
+        case .authorized:
+            emptyStateMessage = nil
+            emptyStateActionTitle = nil
+            emptyStateAction = nil
+            contactsManager.loadIfNeeded()
+
+        case .notDetermined:
+            emptyStateMessage = "Contacts access is required to search your contacts."
+            emptyStateActionTitle = "Grant Contacts Access"
+            emptyStateAction = { [weak self] in
+                Task { [weak self] in
+                    guard let self else { return }
+                    _ = await self.contactsManager.requestAccess()
+                    self.loadContactsData()
+                    self.rebuildResults()
+                }
+            }
+
+        case .denied:
+            emptyStateMessage = "Contacts access is denied in System Settings."
+            emptyStateActionTitle = "Open Contacts Settings"
+            emptyStateAction = {
+                ContactsManager.openContactsPrivacySettings()
+            }
+        }
+    }
+
     func beginCreateCalendarEvent() {
         guard activeRootCommand == .calendar else { return }
         closePreview()
@@ -4133,6 +4209,18 @@ final class LauncherViewModel {
             return
         }
 
+        if activeContact != nil {
+            activeContact = nil
+            if query.isEmpty {
+                selectedIndex = 0
+                rebuildResults()
+            } else {
+                query = ""
+                selectedIndex = 0
+            }
+            return
+        }
+
         if activeScriptSource != nil {
             cancelActiveScriptRun()
             activeScriptSource = nil
@@ -4509,6 +4597,7 @@ final class LauncherViewModel {
         activeMusicAlbum = nil
         activeMusicArtist = nil
         activePodcastShow = nil
+        activeContact = nil
         podcastsSearchTask?.cancel()
         podcastsSearchTask = nil
         podcastsManager.clearShowEpisodes()
@@ -5133,6 +5222,41 @@ final class LauncherViewModel {
                 CalendarManager.joinMeeting(event: event)
             } else {
                 CalendarManager.openInCalendar(event: event)
+            }
+
+        case .contact(let contact):
+            if copyOnly {
+                onDismiss?()
+                contactsManager.openInContacts(contact)
+            } else {
+                activeContact = contact
+                if query.isEmpty {
+                    selectedIndex = 0
+                    rebuildResults()
+                } else {
+                    query = ""
+                    selectedIndex = 0
+                }
+            }
+
+        case .contactField(let field):
+            if field.kind == .openInContacts {
+                onDismiss?()
+                contactsManager.openInContacts(identifier: field.contactIdentifier)
+            } else if copyOnly, field.actionURL != nil {
+                onDismiss?()
+                contactsManager.openActionURL(for: field)
+            } else {
+                clipboardMonitor.copyToPasteboard(field.value, trackInHistory: true)
+                clipboardStore.addText(
+                    field.value,
+                    sourceApp: "CmdBar",
+                    retentionDays: settings.clipboardRetentionDays
+                )
+                let shouldPaste = !copyOnly && settings.autoPasteOnSelect
+                let target = previousApp
+                onDismiss?()
+                clipboardMonitor.pasteIntoPreviousApp(previousApp: target, autoPaste: shouldPaste)
             }
 
         case .menuBarItem(let item):
@@ -6603,6 +6727,8 @@ final class LauncherViewModel {
             return buildAppsResults(query: trimmed)
         case .calendar:
             return buildCalendarResults(query: trimmed)
+        case .contacts:
+            return buildContactsResults(query: trimmed)
         case .mail:
             return buildMailResults(query: trimmed)
         case .maps:
@@ -8466,6 +8592,84 @@ final class LauncherViewModel {
         return scored.sorted { lhs, rhs in
             if lhs.score != rhs.score { return lhs.score > rhs.score }
             return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+        }
+    }
+
+    private func buildContactsResults(query trimmed: String) -> [SearchResult] {
+        guard contactsManager.accessState == .authorized else {
+            return []
+        }
+
+        if let contact = activeContact {
+            let fields = contact.fieldItems()
+            if trimmed.isEmpty {
+                return fields.enumerated().map { idx, field in
+                    SearchResult(
+                        id: "contact-field-\(field.id)",
+                        title: field.value,
+                        subtitle: field.kind == .openInContacts ? "Open in Apple Contacts" : field.label,
+                        category: .contacts,
+                        symbolName: field.kind.symbolName,
+                        badge: field.kind == .openInContacts ? "" : field.label,
+                        appIcon: nil,
+                        kind: .contactField(field),
+                        score: 10_000 - idx
+                    )
+                }
+            }
+
+            var scored: [SearchResult] = []
+            for field in fields {
+                if let s = FuzzyMatcher.bestScore(
+                    query: trimmed,
+                    primary: field.value,
+                    keywords: [field.label, field.kind.rawValue]
+                ) {
+                    scored.append(
+                        SearchResult(
+                            id: "contact-field-\(field.id)",
+                            title: field.value,
+                            subtitle: field.kind == .openInContacts ? "Open in Apple Contacts" : field.label,
+                            category: .contacts,
+                            symbolName: field.kind.symbolName,
+                            badge: field.kind == .openInContacts ? "" : field.label,
+                            appIcon: nil,
+                            kind: .contactField(field),
+                            score: s
+                        )
+                    )
+                }
+            }
+            if scored.isEmpty {
+                emptyStateMessage = "No matching fields"
+            }
+            return scored.sorted { $0.score > $1.score }
+        }
+
+        let matched = contactsManager.search(query: trimmed)
+        if matched.isEmpty {
+            if contactsManager.isLoading && !contactsManager.hasLoadedOnce {
+                emptyStateMessage = "Loading contacts…"
+            } else if trimmed.isEmpty {
+                emptyStateMessage = "No contacts found"
+            } else {
+                emptyStateMessage = "No matching contacts"
+            }
+            return []
+        }
+
+        return matched.enumerated().map { idx, contact in
+            SearchResult(
+                id: "contact-\(contact.id)",
+                title: contact.displayName,
+                subtitle: contact.subtitle,
+                category: .contacts,
+                symbolName: "person.crop.circle",
+                badge: "",
+                appIcon: nil,
+                kind: .contact(contact),
+                score: 10_000 - idx
+            )
         }
     }
 

@@ -19,6 +19,7 @@ Welcome to the **CmdBar** documentation.
 | [Calculator & Converter](commands/calculator-converter.md) | Inline math, units, currencies, world clock, date durations, and Unix timestamps                             |
 | [Calendar](commands/calendar.md)                           | Upcoming Apple Calendar events, meeting links, and quick event creation                                      |
 | [Clipboard](commands/clipboard.md)                         | SQLite clipboard history with privacy filtering and auto-paste                                               |
+| [Contacts](commands/contacts.md)                           | Search macOS Contacts with split-pane card preview, field copy/auto-paste, and native URL actions            |
 | [Developer Tools](commands/developer-tools.md)             | Secure generators (String, PIN, UUID, Hex, Lorem Ipsum) and text transforms (Base64, URL, MD5, SHA-256, JWT) |
 | [Dictation](commands/dictation.md)                         | On-device speech-to-text with live waveform and auto-paste                                                   |
 | [Emoji](commands/emoji.md)                                 | Unicode 16.0 emoji grid with frecency ranking and skin tones                                                 |

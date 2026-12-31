@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 nonisolated enum AIBuiltInToolFeature: String, CaseIterable, Identifiable, Codable, Equatable, Hashable, Sendable {
     case calendar
     case clipboard
+    case contacts
     case files
     case mail
     case maps
@@ -23,6 +24,7 @@ nonisolated enum AIBuiltInToolFeature: String, CaseIterable, Identifiable, Codab
         switch self {
         case .calendar: return "Calendar"
         case .clipboard: return "Clipboard"
+        case .contacts: return "Contacts"
         case .files: return "Files"
         case .mail: return "Mail"
         case .maps: return "Maps"
@@ -40,6 +42,7 @@ nonisolated enum AIBuiltInToolFeature: String, CaseIterable, Identifiable, Codab
         switch self {
         case .calendar: return .calendar
         case .clipboard: return .clipboard
+        case .contacts: return .contacts
         case .files: return .files
         case .mail: return .mail
         case .maps: return .maps
@@ -57,7 +60,7 @@ nonisolated enum AIBuiltInToolFeature: String, CaseIterable, Identifiable, Codab
         switch self {
         case .calendar, .mail, .notes, .reminders, .timer:
             return true
-        case .clipboard, .files, .maps, .safari, .scripts, .stocks, .weather:
+        case .clipboard, .contacts, .files, .maps, .safari, .scripts, .stocks, .weather:
             return false
         }
     }
@@ -80,6 +83,7 @@ nonisolated enum AIBuiltInToolFeature: String, CaseIterable, Identifiable, Codab
         case .mail: return UUID(uuidString: "A1B2C3D4-0001-4000-8000-000000000010")!
         case .maps: return UUID(uuidString: "A1B2C3D4-0001-4000-8000-000000000011")!
         case .weather: return UUID(uuidString: "A1B2C3D4-0001-4000-8000-000000000012")!
+        case .contacts: return UUID(uuidString: "A1B2C3D4-0001-4000-8000-000000000013")!
         }
     }
 }
@@ -229,6 +233,7 @@ nonisolated enum AIBuiltInToolHelpers {
 final class AIBuiltInToolRegistry {
     private let settings: SettingsStore
     private let calendarManager: CalendarManager
+    private let contactsManager: ContactsManager
     private let mailManager: MailManager
     private let mapsManager: MapsManager
     private let remindersManager: RemindersManager
@@ -243,6 +248,7 @@ final class AIBuiltInToolRegistry {
     init(
         settings: SettingsStore,
         calendarManager: CalendarManager,
+        contactsManager: ContactsManager = ContactsManager(),
         mailManager: MailManager = MailManager(),
         mapsManager: MapsManager? = nil,
         remindersManager: RemindersManager,
@@ -256,6 +262,7 @@ final class AIBuiltInToolRegistry {
     ) {
         self.settings = settings
         self.calendarManager = calendarManager
+        self.contactsManager = contactsManager
         self.mailManager = mailManager
         self.mapsManager = mapsManager ?? MapsManager()
         self.remindersManager = remindersManager
@@ -442,9 +449,89 @@ final class AIBuiltInToolRegistry {
         case (.weather, "list_saved_locations"):
             return executeWeatherListSavedLocations()
 
+        // Contacts
+        case (.contacts, "search_contacts"):
+            return await executeContactsSearch(args: args)
+        case (.contacts, "get_contact"):
+            return await executeContactsGet(args: args)
+
         default:
             return ("Unknown built-in tool '\(spec.name)'.", true)
         }
+    }
+
+    // MARK: - Contacts Handlers
+
+    private func loadContactsForTool() async -> [ContactItem]? {
+        let state = contactsManager.refreshAccessState()
+        guard state == .authorized else { return nil }
+        if contactsManager.hasLoadedOnce && !contactsManager.contacts.isEmpty {
+            return contactsManager.contacts
+        }
+        return await Task.detached(priority: .userInitiated) {
+            ContactsManager.fetchContactsSnapshot()
+        }.value
+    }
+
+    private func serializeContact(_ contact: ContactItem, includeFullDetails: Bool) -> [String: Any] {
+        var dict: [String: Any] = [
+            "id": contact.id,
+            "name": contact.displayName
+        ]
+        if !contact.nickname.isEmpty { dict["nickname"] = contact.nickname }
+        if !contact.organizationName.isEmpty { dict["organization"] = contact.organizationName }
+        if !contact.jobTitle.isEmpty { dict["job_title"] = contact.jobTitle }
+        if !contact.departmentName.isEmpty { dict["department"] = contact.departmentName }
+
+        if !contact.emails.isEmpty {
+            dict["emails"] = contact.emails.map { ["label": $0.label, "value": $0.value] }
+        }
+        if !contact.phoneNumbers.isEmpty {
+            dict["phones"] = contact.phoneNumbers.map { ["label": $0.label, "value": $0.value] }
+        }
+        if includeFullDetails {
+            if !contact.postalAddresses.isEmpty {
+                dict["addresses"] = contact.postalAddresses.map { ["label": $0.label, "value": $0.value] }
+            }
+            if !contact.urls.isEmpty {
+                dict["urls"] = contact.urls.map { ["label": $0.label, "value": $0.value] }
+            }
+            if let birthday = contact.birthdayText {
+                dict["birthday"] = birthday
+            }
+            if let note = contact.note, !note.isEmpty {
+                dict["note"] = note
+            }
+        }
+        return dict
+    }
+
+    private func executeContactsSearch(args: [String: Any]) async -> (String, Bool) {
+        guard let allContacts = await loadContactsForTool() else {
+            return ("Contacts access is not granted. Please enable Contacts permission in CmdBar Settings → General → Permissions.", true)
+        }
+        let query = stringArg(args, "query") ?? ""
+        let limit = clampedIntArg(args, "limit", defaultValue: 15, min: 1, max: 50)
+        let matches = Array(ContactsManager.search(contacts: allContacts, query: query).prefix(limit))
+        let payload: [String: Any] = [
+            "count": matches.count,
+            "contacts": matches.map { serializeContact($0, includeFullDetails: false) }
+        ]
+        return (AIBuiltInToolHelpers.encodeJSON(payload), false)
+    }
+
+    private func executeContactsGet(args: [String: Any]) async -> (String, Bool) {
+        guard let allContacts = await loadContactsForTool() else {
+            return ("Contacts access is not granted. Please enable Contacts permission in CmdBar Settings → General → Permissions.", true)
+        }
+        guard let identifier = stringArg(args, "id")?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !identifier.isEmpty else {
+            return ("Missing required 'id' parameter.", true)
+        }
+        guard let contact = allContacts.first(where: { $0.id == identifier }) else {
+            return ("No contact found with id '\(identifier)'.", true)
+        }
+        return (AIBuiltInToolHelpers.encodeJSON(serializeContact(contact, includeFullDetails: true)), false)
     }
 
     // MARK: - Calendar Handlers
@@ -2333,6 +2420,35 @@ final class AIBuiltInToolRegistry {
                     isWrite: false,
                     description: "List the user's saved Weather locations in CmdBar and whether Current Location is available.",
                     inputSchema: schema(properties: [:])
+                ),
+            ]
+
+        case .contacts:
+            return [
+                AIBuiltInToolSpec(
+                    feature: .contacts,
+                    name: "search_contacts",
+                    isWrite: false,
+                    description: "Search the user's macOS Contacts by name, nickname, company, email, phone number, address, or notes. Returns matching contact summaries (id, name, organization, emails, phones).",
+                    inputSchema: schema(
+                        properties: [
+                            "query": prop("string", "Search query (name, email, phone, company, etc.). Pass empty string to list contacts."),
+                            "limit": prop("integer", "Maximum number of contacts to return (default 15, max 50)."),
+                        ],
+                        required: ["query"]
+                    )
+                ),
+                AIBuiltInToolSpec(
+                    feature: .contacts,
+                    name: "get_contact",
+                    isWrite: false,
+                    description: "Get full details for a single macOS Contact by id (including postal addresses, websites, birthday, and notes).",
+                    inputSchema: schema(
+                        properties: [
+                            "id": prop("string", "Contact identifier returned by search_contacts."),
+                        ],
+                        required: ["id"]
+                    )
                 ),
             ]
         }

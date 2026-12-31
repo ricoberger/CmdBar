@@ -11,6 +11,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     case apps
     case calendar
     case clipboard
+    case contacts
     case developerTools
     case dictation
     case emoji
@@ -40,6 +41,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .ai: return "AI"
         case .apps: return "Apps"
         case .calendar: return "Calendar"
+        case .contacts: return "Contacts"
         case .developerTools: return "Developer Tools"
         case .files: return "Files"
         case .mail: return "Mail"
@@ -70,6 +72,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .ai: return "sparkles"
         case .apps: return "square.grid.2x2"
         case .calendar: return "calendar"
+        case .contacts: return "person.crop.circle"
         case .developerTools: return "wrench.and.screwdriver"
         case .files: return "folder"
         case .mail: return "envelope"
@@ -100,6 +103,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .ai: return ["ai", "chat", "llm", "apple intelligence", "openai", "anthropic", "claude", "gemini", "openrouter", "ollama", "api", "key", "model", "quick actions", "grammar", "rewrite", "summarize", "history", "system prompt", "shortcut", "hotkey"]
         case .apps: return ["app", "apps", "applications", "index", "refresh", "paths", "folders", "shortcut", "hotkey"]
         case .calendar: return ["calendar", "events", "meetings", "schedule", "range", "today", "shortcut", "hotkey"]
+        case .contacts: return ["contacts", "contact", "people", "address", "addressbook", "phone", "email", "shortcut", "hotkey"]
         case .developerTools: return ["developer", "dev", "dev tools", "tools", "generator", "generate", "random", "string", "password", "hex", "pin", "lorem", "ipsum", "words", "lowercase", "uppercase", "digits", "symbols", "ambiguous", "shell", "terminal", "length", "transform", "encode", "decode", "base64", "b64", "url", "hash", "md5", "sha256", "jwt", "case", "camel", "snake", "kebab", "pascal", "auto-fill", "shortcut", "hotkey"]
         case .files: return ["files", "file", "folder", "folders", "find", "fzf", "fd", "paths", "exclude", "exclusions", "index", "refresh", "shortcut", "hotkey"]
         case .mail: return ["mail", "email", "emails", "inbox", "unread", "flagged", "apple mail", "filter", "menu bar", "shortcut", "hotkey"]
@@ -139,6 +143,7 @@ struct SettingsView: View {
     let clipboardStore: ClipboardStore
     let updateCheckService: UpdateCheckService
     let calendarManager: CalendarManager
+    let contactsManager: ContactsManager
     let mapsManager: MapsManager
     let remindersManager: RemindersManager
     let translatorManager: TranslatorManager
@@ -173,6 +178,7 @@ struct SettingsView: View {
     @State private var accessibilityGranted: Bool = Windows.isAccessibilityTrusted()
     @State private var fullDiskAccessGranted: Bool = Safari.hasFullDiskAccessForBookmarks()
     @State private var calendarAccessState: CalendarAccessState = CalendarManager.currentAccessState()
+    @State private var contactsAccessState: ContactsAccessState = ContactsManager.currentAccessState()
     @State private var remindersAccessState: CalendarAccessState = RemindersManager.currentAccessState()
     @State private var microphoneAccessState: DictationPermissionStatus = DictationManager.microphonePermissionStatus()
     @State private var speechAccessState: DictationPermissionStatus = DictationManager.speechRecognitionPermissionStatus()
@@ -217,6 +223,7 @@ struct SettingsView: View {
         accessibilityGranted = Windows.isAccessibilityTrusted()
         fullDiskAccessGranted = Safari.hasFullDiskAccessForBookmarks()
         calendarAccessState = CalendarManager.currentAccessState()
+        contactsAccessState = ContactsManager.currentAccessState()
         remindersAccessState = RemindersManager.currentAccessState()
         microphoneAccessState = DictationManager.microphonePermissionStatus()
         speechAccessState = DictationManager.speechRecognitionPermissionStatus()
@@ -257,6 +264,8 @@ struct SettingsView: View {
             appsPane
         case .calendar:
             calendarPane
+        case .contacts:
+            contactsPane
         case .developerTools:
             developerToolsPane
         case .files:
@@ -340,6 +349,16 @@ struct SettingsView: View {
                 }
 
                 Toggle("Show in menu bar", isOn: $settings.showCalendarInMenuBar)
+            }
+        }
+    }
+
+    private var contactsPane: some View {
+        commandSettingsForm(.contacts) {
+            Section {
+                LabeledContent("Toggle Contacts") {
+                    OptionalHotkeyRecorderView(hotkey: $settings.contactsHotkey)
+                }
             }
         }
     }
@@ -2055,6 +2074,31 @@ struct SettingsView: View {
                         }
                         Button("Recheck") {
                             calendarAccessState = CalendarManager.currentAccessState()
+                        }
+                    }
+                }
+
+                LabeledContent("Contacts") {
+                    HStack(spacing: 8) {
+                        let granted = contactsAccessState == .authorized
+                        Image(systemName: granted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                            .foregroundStyle(granted ? .green : .orange)
+                        Text(granted ? "Granted" : "Not Granted")
+                            .foregroundStyle(granted ? .secondary : .primary)
+                        if contactsAccessState == .notDetermined {
+                            Button("Request Access") {
+                                Task {
+                                    let granted = await contactsManager.requestAccess()
+                                    contactsAccessState = granted ? .authorized : ContactsManager.currentAccessState()
+                                }
+                            }
+                        } else {
+                            Button("Open Settings") {
+                                ContactsManager.openContactsPrivacySettings()
+                            }
+                        }
+                        Button("Recheck") {
+                            contactsAccessState = ContactsManager.currentAccessState()
                         }
                     }
                 }

@@ -695,14 +695,15 @@ struct CmdBarTests {
             clipboardMonitor: clipboardMonitor
         )
 
-        // Root overview shows exactly the 25 root commands (alphabetical, Settings last)
+        // Root overview shows exactly the 26 root commands (alphabetical, Settings last)
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 25)
+        #expect(vm.results.count == 26)
         #expect(vm.results.map(\.title) == [
             "AI",
             "Apps",
             "Calendar",
             "Clipboard",
+            "Contacts",
             "Developer Tools",
             "Dictation",
             "Emoji",
@@ -741,10 +742,10 @@ struct CmdBarTests {
         #expect(vm.results.count == 1)
         #expect(vm.results[0].category == .clipboard)
 
-        // Exiting returns to the 25 root commands
+        // Exiting returns to the 26 root commands
         vm.exitToRoot()
         #expect(vm.activeRootCommand == nil)
-        #expect(vm.results.count == 25)
+        #expect(vm.results.count == 26)
     }
 
     // MARK: - Transform
@@ -8150,5 +8151,185 @@ struct CmdBarTests {
         #expect(!vm.isShowingExtractText)
         #expect(vm.extractedText.isEmpty)
         #expect(vm.activeRootCommand == .system)
+    }
+
+    // MARK: - Contacts
+
+    @Test func contactsURLBuildersProduceExpectedSchemes() {
+        #expect(ContactsURLBuilder.openInContactsURL(identifier: "ABC-123:ABPerson")?.absoluteString == "addressbook://ABC-123:ABPerson")
+        #expect(ContactsURLBuilder.openInContactsURL(identifier: "   ") == nil)
+
+        #expect(ContactsURLBuilder.mailtoURL(for: "alex@example.com")?.absoluteString == "mailto:alex@example.com")
+        #expect(ContactsURLBuilder.mailtoURL(for: "") == nil)
+
+        #expect(ContactsURLBuilder.telURL(for: "+1 (555) 019-9234")?.absoluteString == "tel:+15550199234")
+        #expect(ContactsURLBuilder.telURL(for: "---") == nil)
+
+        let mapsURL = ContactsURLBuilder.mapsURL(for: "1 Apple Park Way, Cupertino")
+        #expect(mapsURL?.scheme == "maps")
+        #expect(mapsURL?.absoluteString.contains("Apple") == true)
+
+        #expect(ContactsURLBuilder.webURL(for: "example.com")?.absoluteString == "https://example.com")
+        #expect(ContactsURLBuilder.webURL(for: "https://apple.com")?.absoluteString == "https://apple.com")
+    }
+
+    @Test func contactsSearchMatchesFieldsAndRanksNameHighest() {
+        let alex = ContactItem(
+            id: "1",
+            displayName: "Alex Rivera",
+            givenName: "Alex",
+            familyName: "Rivera",
+            nickname: "Al",
+            organizationName: "Acme Corp",
+            jobTitle: "Staff Engineer",
+            departmentName: "Platform",
+            emails: [ContactLabeledValue(label: "Work", value: "alex@acme.example")],
+            phoneNumbers: [ContactLabeledValue(label: "Mobile", value: "+1 (555) 019-9234")],
+            postalAddresses: [ContactLabeledValue(label: "Work", value: "100 Main St, Berlin")],
+            urls: [ContactLabeledValue(label: "Homepage", value: "acme.example")],
+            birthdayText: "May 14, 1990",
+            note: "Met at Swift conference",
+            thumbnailImageData: nil
+        )
+        let sarah = ContactItem(
+            id: "2",
+            displayName: "Sarah Chen",
+            givenName: "Sarah",
+            familyName: "Chen",
+            nickname: "",
+            organizationName: "Globex",
+            jobTitle: "Designer",
+            departmentName: "",
+            emails: [ContactLabeledValue(label: "Home", value: "sarah.alex@globex.example")],
+            phoneNumbers: [ContactLabeledValue(label: "Home", value: "+49 30 123456")],
+            postalAddresses: [],
+            urls: [],
+            birthdayText: nil,
+            note: nil,
+            thumbnailImageData: nil
+        )
+
+        let byName = ContactsManager.search(contacts: [sarah, alex], query: "alex")
+        #expect(byName.first?.id == "1")
+
+        let byPhoneDigits = ContactsManager.search(contacts: [alex, sarah], query: "5550199")
+        #expect(byPhoneDigits.map(\.id) == ["1"])
+
+        let byCompany = ContactsManager.search(contacts: [alex, sarah], query: "Globex")
+        #expect(byCompany.map(\.id) == ["2"])
+
+        let byAddress = ContactsManager.search(contacts: [alex, sarah], query: "Berlin")
+        #expect(byAddress.map(\.id) == ["1"])
+
+        let byNote = ContactsManager.search(contacts: [alex, sarah], query: "conference")
+        #expect(byNote.map(\.id) == ["1"])
+    }
+
+    @Test func contactItemFieldItemsAndInitials() {
+        let contact = ContactItem(
+            id: "c-1",
+            displayName: "Jane Doe",
+            givenName: "Jane",
+            familyName: "Doe",
+            nickname: "",
+            organizationName: "Example Inc",
+            jobTitle: "CTO",
+            departmentName: "",
+            emails: [ContactLabeledValue(label: "Work", value: "jane@example.com")],
+            phoneNumbers: [ContactLabeledValue(label: "Mobile", value: "+1 555-0100")],
+            postalAddresses: [ContactLabeledValue(label: "Home", value: "123 Market St")],
+            urls: [ContactLabeledValue(label: "Website", value: "example.com")],
+            birthdayText: "January 5",
+            note: "VIP",
+            thumbnailImageData: nil
+        )
+
+        #expect(contact.initials == "JD")
+        #expect(contact.organizationSummary == "CTO · Example Inc")
+
+        let fields = contact.fieldItems()
+        #expect(fields.map(\.kind) == [.email, .phone, .address, .url, .birthday, .organization, .note, .openInContacts])
+        #expect(fields[0].secondaryActionTitle == "Send Email")
+        #expect(fields[1].secondaryActionTitle == "Call")
+        #expect(fields[2].secondaryActionTitle == "Open in Maps")
+        #expect(fields[3].secondaryActionTitle == "Open URL")
+        #expect(fields[4].secondaryActionTitle == nil)
+        #expect(fields.last?.kind == .openInContacts)
+
+        let contactResult = SearchResult(
+            id: "contact-c-1",
+            title: contact.displayName,
+            subtitle: contact.subtitle,
+            category: .contacts,
+            symbolName: "person.crop.circle",
+            appIcon: nil,
+            kind: .contact(contact),
+            score: 100
+        )
+        let fieldResult = SearchResult(
+            id: "contact-field-0",
+            title: fields[0].value,
+            subtitle: fields[0].label,
+            category: .contacts,
+            symbolName: fields[0].kind.symbolName,
+            appIcon: nil,
+            kind: .contactField(fields[0]),
+            score: 100
+        )
+        #expect(contactResult.supportsPreview)
+        #expect(!fieldResult.supportsPreview)
+
+        // Company-only card should not duplicate company name as organizationSummary.
+        let companyCard = ContactItem(
+            id: "c-2",
+            displayName: "Acme Corp",
+            givenName: "",
+            familyName: "",
+            nickname: "",
+            organizationName: "Acme Corp",
+            jobTitle: "",
+            departmentName: "",
+            emails: [],
+            phoneNumbers: [],
+            postalAddresses: [],
+            urls: [],
+            birthdayText: nil,
+            note: nil,
+            thumbnailImageData: nil
+        )
+        #expect(companyCard.initials == "AC")
+        #expect(companyCard.organizationSummary == nil)
+    }
+
+    @MainActor
+    @Test func contactsSettingsSnapshotRoundTripAndDisabledRootCommand() throws {
+        let srcSuite = "cmdbar.tests.contacts.src.\(UUID().uuidString)"
+        let dstSuite = "cmdbar.tests.contacts.dst.\(UUID().uuidString)"
+        let srcDefaults = try #require(UserDefaults(suiteName: srcSuite))
+        let dstDefaults = try #require(UserDefaults(suiteName: dstSuite))
+        defer {
+            srcDefaults.removePersistentDomain(forName: srcSuite)
+            dstDefaults.removePersistentDomain(forName: dstSuite)
+        }
+
+        let src = SettingsStore(defaults: srcDefaults)
+        let combo = HotkeyCombo(keyCode: 8, modifiers: 0x0100 | 0x0800)
+        src.contactsHotkey = combo
+        src.setCommandEnabled(.contacts, false)
+
+        let data = try src.exportSettingsData()
+        let dst = SettingsStore(defaults: dstDefaults)
+        try dst.importSettingsData(data)
+
+        #expect(dst.contactsHotkey == combo)
+        #expect(!dst.isCommandEnabled(.contacts))
+    }
+
+    @Test func contactsAIBuiltInToolSpecsAreReadOnly() {
+        #expect(!AIBuiltInToolFeature.contacts.hasWriteTools)
+        #expect(AIBuiltInToolFeature.contacts.rootCommand == .contacts)
+        let specs = AIBuiltInToolRegistry.specs(for: .contacts)
+        #expect(specs.map(\.name) == ["search_contacts", "get_contact"])
+        #expect(specs.allSatisfy { !$0.isWrite })
     }
 }
