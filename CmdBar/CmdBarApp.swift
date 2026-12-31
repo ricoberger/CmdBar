@@ -33,6 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private let timerManager = TimerManager()
     private let keepAwakeManager = KeepAwakeManager()
     private let calendarManager = CalendarManager()
+    private let contactsManager = ContactsManager()
     private let mailManager = MailManager()
     private let mapsManager = MapsManager()
     private let musicManager = MusicManager()
@@ -85,6 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         static let openPodcasts: UInt32 = 28
         static let openMaps: UInt32 = 29
         static let openWeather: UInt32 = 30
+        static let openContacts: UInt32 = 31
         static let windowLayoutBase: UInt32 = 100
         static let scriptSourceBase: UInt32 = 200
         static let systemActionBase: UInt32 = 300
@@ -110,6 +112,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         let builtInAITools = AIBuiltInToolRegistry(
             settings: settings,
             calendarManager: calendarManager,
+            contactsManager: contactsManager,
             mailManager: mailManager,
             mapsManager: mapsManager,
             remindersManager: remindersManager,
@@ -135,6 +138,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             timerManager: timerManager,
             keepAwakeManager: keepAwakeManager,
             calendarManager: calendarManager,
+            contactsManager: contactsManager,
             mailManager: mailManager,
             mapsManager: mapsManager,
             musicManager: musicManager,
@@ -362,6 +366,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         if settings.isCommandEnabled(.calendar), let calendarHotkey = settings.calendarHotkey {
             hotkeyManager.register(id: HotkeyID.openCalendar, hotkey: calendarHotkey) { [weak self] in
                 self?.toggleLauncher(rootCommand: .calendar)
+            }
+        }
+
+        if settings.isCommandEnabled(.contacts), let contactsHotkey = settings.contactsHotkey {
+            hotkeyManager.register(id: HotkeyID.openContacts, hotkey: contactsHotkey) { [weak self] in
+                self?.toggleLauncher(rootCommand: .contacts)
             }
         }
 
@@ -1780,6 +1790,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 clipboardStore: clipboardStore,
                 updateCheckService: updateCheckService,
                 calendarManager: calendarManager,
+                contactsManager: contactsManager,
                 mapsManager: mapsManager,
                 remindersManager: remindersManager,
                 translatorManager: translatorManager,

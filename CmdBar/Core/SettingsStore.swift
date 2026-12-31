@@ -237,6 +237,7 @@ nonisolated struct SettingsSnapshot: Codable, Equatable, Sendable {
     var aiHistoryHotkey: HotkeyCombo?
     var appsHotkey: HotkeyCombo?
     var calendarHotkey: HotkeyCombo?
+    var contactsHotkey: HotkeyCombo?
     var mailHotkey: HotkeyCombo?
     var mapsHotkey: HotkeyCombo?
     var menuBarHotkey: HotkeyCombo?
@@ -401,6 +402,10 @@ final class SettingsStore {
 
     var calendarHotkey: HotkeyCombo? {
         didSet { saveOptionalCodable(calendarHotkey, forKey: Keys.calendarHotkey); onHotkeysChanged?() }
+    }
+
+    var contactsHotkey: HotkeyCombo? {
+        didSet { saveOptionalCodable(contactsHotkey, forKey: Keys.contactsHotkey); onHotkeysChanged?() }
     }
 
     var calendarRange: CalendarRange {
@@ -839,6 +844,7 @@ final class SettingsStore {
         static let hotkey = "cmdbar.hotkey"
         static let appsHotkey = "cmdbar.appsHotkey"
         static let calendarHotkey = "cmdbar.calendarHotkey"
+        static let contactsHotkey = "cmdbar.contactsHotkey"
         static let calendarRange = "cmdbar.calendarRange"
         static let showCalendarInMenuBar = "cmdbar.showCalendarInMenuBar"
         static let remindersHotkey = "cmdbar.remindersHotkey"
@@ -961,6 +967,7 @@ final class SettingsStore {
         self.aiSpeechRate = defaults.string(forKey: Keys.aiSpeechRate).flatMap(AISpeechRate.init(rawValue:)) ?? .normal
         self.appsHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.appsHotkey)
         self.calendarHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.calendarHotkey)
+        self.contactsHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.contactsHotkey)
         self.calendarRange = defaults.string(forKey: Keys.calendarRange).flatMap(CalendarRange.init(rawValue:)) ?? .next7Days
         self.showCalendarInMenuBar = defaults.object(forKey: Keys.showCalendarInMenuBar) as? Bool ?? false
         self.remindersHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.remindersHotkey)
@@ -1293,6 +1300,7 @@ final class SettingsStore {
             aiHistoryHotkey: aiHistoryHotkey,
             appsHotkey: appsHotkey,
             calendarHotkey: calendarHotkey,
+            contactsHotkey: contactsHotkey,
             mailHotkey: mailHotkey,
             mapsHotkey: mapsHotkey,
             menuBarHotkey: menuBarHotkey,
@@ -1392,6 +1400,7 @@ final class SettingsStore {
         aiHistoryHotkey = snapshot.aiHistoryHotkey
         appsHotkey = snapshot.appsHotkey
         calendarHotkey = snapshot.calendarHotkey
+        contactsHotkey = snapshot.contactsHotkey
         mailHotkey = snapshot.mailHotkey
         mapsHotkey = snapshot.mapsHotkey
         menuBarHotkey = snapshot.menuBarHotkey
