@@ -251,6 +251,7 @@ nonisolated struct SettingsSnapshot: Codable, Equatable, Sendable {
     var safariTabsHotkey: HotkeyCombo?
     var safariBookmarksHotkey: HotkeyCombo?
     var safariReadingListHotkey: HotkeyCombo?
+    var safariHistoryHotkey: HotkeyCombo?
     var systemHotkey: HotkeyCombo?
     var audioOutputHotkey: HotkeyCombo?
     var audioInputHotkey: HotkeyCombo?
@@ -507,6 +508,10 @@ final class SettingsStore {
 
     var safariReadingListHotkey: HotkeyCombo? {
         didSet { saveOptionalCodable(safariReadingListHotkey, forKey: Keys.safariReadingListHotkey); onHotkeysChanged?() }
+    }
+
+    var safariHistoryHotkey: HotkeyCombo? {
+        didSet { saveOptionalCodable(safariHistoryHotkey, forKey: Keys.safariHistoryHotkey); onHotkeysChanged?() }
     }
 
     var systemHotkey: HotkeyCombo? {
@@ -868,6 +873,7 @@ final class SettingsStore {
         static let safariTabsHotkey = "cmdbar.safariTabsHotkey"
         static let safariBookmarksHotkey = "cmdbar.safariBookmarksHotkey"
         static let safariReadingListHotkey = "cmdbar.safariReadingListHotkey"
+        static let safariHistoryHotkey = "cmdbar.safariHistoryHotkey"
         static let systemHotkey = "cmdbar.systemHotkey"
         static let audioOutputHotkey = "cmdbar.audioOutputHotkey"
         static let audioInputHotkey = "cmdbar.audioInputHotkey"
@@ -991,6 +997,7 @@ final class SettingsStore {
         self.safariTabsHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.safariTabsHotkey)
         self.safariBookmarksHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.safariBookmarksHotkey)
         self.safariReadingListHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.safariReadingListHotkey)
+        self.safariHistoryHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.safariHistoryHotkey)
         self.systemHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.systemHotkey)
         self.audioOutputHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.audioOutputHotkey)
         self.audioInputHotkey = Self.loadCodable(HotkeyCombo.self, from: defaults, forKey: Keys.audioInputHotkey)
@@ -1314,6 +1321,7 @@ final class SettingsStore {
             safariTabsHotkey: safariTabsHotkey,
             safariBookmarksHotkey: safariBookmarksHotkey,
             safariReadingListHotkey: safariReadingListHotkey,
+            safariHistoryHotkey: safariHistoryHotkey,
             systemHotkey: systemHotkey,
             audioOutputHotkey: audioOutputHotkey,
             audioInputHotkey: audioInputHotkey,
@@ -1414,6 +1422,7 @@ final class SettingsStore {
         safariTabsHotkey = snapshot.safariTabsHotkey
         safariBookmarksHotkey = snapshot.safariBookmarksHotkey
         safariReadingListHotkey = snapshot.safariReadingListHotkey
+        safariHistoryHotkey = snapshot.safariHistoryHotkey
         systemHotkey = snapshot.systemHotkey
         audioOutputHotkey = snapshot.audioOutputHotkey
         audioInputHotkey = snapshot.audioInputHotkey

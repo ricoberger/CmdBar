@@ -256,7 +256,7 @@ enum RecentCommandID {
         case .systemSettingsPane(let pane):
             return "system-pane:\(pane.id)"
         case .updateAvailable, .aiAskFallback, .aiHistoryItem, .safariTab,
-             .safariBookmark, .safariReadingListItem, .calculator,
+             .safariBookmark, .safariReadingListItem, .safariHistoryItem, .calculator,
              .unitConversion, .calendarEvent, .contact, .contactField, .mailMessage, .mapPlace, .menuBarItem, .musicPlaylist,
              .musicTrack, .musicAlbum, .musicArtist, .note, .podcastShow, .podcastEpisode,
              .reminder, .file, .openWindow, .clipboard, .generatorValue, .timestampValue,
@@ -337,6 +337,7 @@ enum SearchResultKind {
     case safariTab(SafariTab)
     case safariBookmark(SafariBookmark)
     case safariReadingListItem(SafariReadingListItem)
+    case safariHistoryItem(SafariHistoryItem)
     case calculator(CalculatorResult)
     case unitConversion(UnitConversionResult)
     case app(AppItem)

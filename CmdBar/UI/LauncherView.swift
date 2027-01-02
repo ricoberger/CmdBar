@@ -341,6 +341,29 @@ struct LauncherView: View {
                 .padding(.vertical, 4)
                 .background(Color.primary.opacity(0.08), in: Capsule())
                 .fixedSize()
+            } else if viewModel.activeRootCommand == .safari && viewModel.activeSafariSubcommand == .history {
+                Menu {
+                    ForEach(SafariHistoryRange.allCases) { range in
+                        Button {
+                            viewModel.activeSafariHistoryRange = range
+                        } label: {
+                            if viewModel.activeSafariHistoryRange == range {
+                                Label(range.title, systemImage: "checkmark")
+                            } else {
+                                Text(range.title)
+                            }
+                        }
+                    }
+                } label: {
+                    Text(viewModel.activeSafariHistoryRange.title)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.primary)
+                }
+                .menuStyle(.borderlessButton)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Color.primary.opacity(0.08), in: Capsule())
+                .fixedSize()
             } else if viewModel.activeRootCommand == .mail && !viewModel.isCreatingMailDraft {
                 Menu {
                     ForEach(MailFilter.allCases) { filter in

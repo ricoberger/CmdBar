@@ -73,7 +73,7 @@ enabled in Settings, and write tools require enabling **Allow write actions**):
 | **Maps**      | Search places, calculate directions/ETA (driving, walking, transit, cycling), get current location | —                                              |
 | **Notes**     | Search Apple Notes and read note bodies (excluding locked)                                         | Create Apple Note                              |
 | **Reminders** | List reminders and writable reminder lists                                                         | Create reminder, complete reminder             |
-| **Safari**    | List open tabs, search bookmarks and Reading List                                                  | —                                              |
+| **Safari**    | List open tabs, search bookmarks, Reading List, and history                                        | —                                              |
 | **Scripts**   | List custom scripts and run scripts (`@cmdbar.ai` aware)                                           | —                                              |
 | **Stocks**    | Fetch watchlist quotes and search stock tickers                                                    | —                                              |
 | **Timer**     | List active and paused countdown timers                                                            | Start timer, pause/resume timer, cancel timer  |

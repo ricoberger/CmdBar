@@ -87,6 +87,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         static let openMaps: UInt32 = 29
         static let openWeather: UInt32 = 30
         static let openContacts: UInt32 = 31
+        static let openSafariHistory: UInt32 = 32
         static let windowLayoutBase: UInt32 = 100
         static let scriptSourceBase: UInt32 = 200
         static let systemActionBase: UInt32 = 300
@@ -450,6 +451,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         if settings.isCommandEnabled(.safari), let safariReadingListHotkey = settings.safariReadingListHotkey {
             hotkeyManager.register(id: HotkeyID.openSafariReadingList, hotkey: safariReadingListHotkey) { [weak self] in
                 self?.toggleLauncher(rootCommand: .safari, safariSubcommand: .readingList)
+            }
+        }
+
+        if settings.isCommandEnabled(.safari), let safariHistoryHotkey = settings.safariHistoryHotkey {
+            hotkeyManager.register(id: HotkeyID.openSafariHistory, hotkey: safariHistoryHotkey) { [weak self] in
+                self?.toggleLauncher(rootCommand: .safari, safariSubcommand: .history)
             }
         }
 
@@ -1650,6 +1657,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 }
                 if self.viewModel.activeRootCommand == .calendar && !self.viewModel.isCreatingCalendarEvent {
                     self.viewModel.cycleCalendarRange(by: mods == .shift ? -1 : 1)
+                    return nil
+                }
+                if self.viewModel.activeRootCommand == .safari && self.viewModel.activeSafariSubcommand == .history {
+                    self.viewModel.cycleSafariHistoryRange(by: mods == .shift ? -1 : 1)
                     return nil
                 }
                 if self.viewModel.activeRootCommand == .mail && !self.viewModel.isCreatingMailDraft {

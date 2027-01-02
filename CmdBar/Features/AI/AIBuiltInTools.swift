@@ -420,6 +420,8 @@ final class AIBuiltInToolRegistry {
             return executeSafariSearchBookmarks(args: args)
         case (.safari, "search_reading_list"):
             return executeSafariSearchReadingList(args: args)
+        case (.safari, "search_history"):
+            return executeSafariSearchHistory(args: args)
 
         // Clipboard
         case (.clipboard, "list_clipboard_history"):
@@ -1371,6 +1373,30 @@ final class AIBuiltInToolRegistry {
         }
     }
 
+    private func executeSafariSearchHistory(args: [String: Any]) -> (String, Bool) {
+        let query = stringArg(args, "query") ?? ""
+        let limit = clampedIntArg(args, "limit", defaultValue: 20, min: 1, max: 50)
+
+        switch Safari.searchHistory(query: query, limit: limit) {
+        case .permissionDenied:
+            return ("Full Disk Access is required to read Safari history. Please enable Full Disk Access in CmdBar Settings → General → Permissions.", true)
+        case .safariNotRunning:
+            return (AIBuiltInToolHelpers.encodeJSON(["items": []]), false)
+        case .failure(let message):
+            return (message, true)
+        case .success(let historyItems):
+            let items: [[String: Any]] = historyItems.map { item in
+                [
+                    "title": item.title,
+                    "url": item.url,
+                    "last_visited": AIBuiltInToolHelpers.formatISO(item.lastVisitedAt),
+                    "visit_count": item.visitCount,
+                ]
+            }
+            return (AIBuiltInToolHelpers.encodeJSON(["count": items.count, "items": items]), false)
+        }
+    }
+
     // MARK: - Clipboard Handler
 
     private func executeClipboardList(args: [String: Any]) -> (String, Bool) {
@@ -2317,6 +2343,18 @@ final class AIBuiltInToolRegistry {
                         properties: [
                             "query": prop("string", "Optional search query matched against title, URL, or preview text."),
                             "limit": prop("integer", "Maximum number of items to return (default 30, max 100)."),
+                        ]
+                    )
+                ),
+                AIBuiltInToolSpec(
+                    feature: .safari,
+                    name: "search_history",
+                    isWrite: false,
+                    description: "Search or list recently visited Safari history pages.",
+                    inputSchema: schema(
+                        properties: [
+                            "query": prop("string", "Optional search query matched against page title and URL."),
+                            "limit": prop("integer", "Maximum number of history items to return (default 20, max 50)."),
                         ]
                     )
                 ),
