@@ -47,6 +47,8 @@ final class LauncherViewModel {
                     scheduleMapsPlacesSearch(query: query)
                 } else if activeRootCommand == .podcasts && (activePodcastShow != nil || activePodcastsFilter == .episodes) {
                     schedulePodcastsSearch(query: query)
+                } else if activeRootCommand == .safari && activeSafariSubcommand == .history {
+                    scheduleSafariHistorySearch(query: query)
                 }
                 rebuildResults()
             }
@@ -149,6 +151,16 @@ final class LauncherViewModel {
         }
     }
     private(set) var activeSafariSubcommand: SafariSubcommand?
+    var activeSafariHistoryRange: SafariHistoryRange = .allTime {
+        didSet {
+            guard activeSafariHistoryRange != oldValue,
+                  activeRootCommand == .safari,
+                  activeSafariSubcommand == .history
+            else { return }
+            selectedIndex = 0
+            scheduleSafariHistorySearch(query: query, immediate: true)
+        }
+    }
     private(set) var activeSystemAudioDirection: AudioDirection?
     private(set) var isSettingSystemVolume: Bool = false
     private(set) var isBrowsingSystemSettings: Bool = false
@@ -513,6 +525,8 @@ final class LauncherViewModel {
     private var safariTabs: [SafariTab] = []
     private var safariBookmarks: [SafariBookmark] = []
     private var safariReadingList: [SafariReadingListItem] = []
+    private var safariHistory: [SafariHistoryItem] = []
+    private var safariHistorySearchTask: Task<Void, Never>?
     private var audioDevices: [AudioDevice] = []
     private var systemSettingsPanes: [SystemSettingsPane] = []
     private var bluetoothDevices: [BluetoothDeviceInfo] = []
@@ -1277,8 +1291,11 @@ final class LauncherViewModel {
                 hints.append(FooterShortcutHint(key: "↩", label: "Open"))
                 hints.append(FooterShortcutHint(key: "⌘↩", label: item.isCompleted ? "Uncomplete" : "Complete"))
                 hints.append(FooterShortcutHint(key: "⌘⌫", label: "Delete"))
-            case .safariBookmark, .safariReadingListItem, .updateAvailable:
+            case .updateAvailable:
                 hints.append(FooterShortcutHint(key: "↩", label: "Open"))
+            case .safariBookmark, .safariReadingListItem, .safariHistoryItem:
+                hints.append(FooterShortcutHint(key: "↩", label: "Open"))
+                hints.append(FooterShortcutHint(key: "⌘↩", label: "Copy"))
             case .file:
                 hints.append(FooterShortcutHint(key: "↩", label: "Open"))
                 hints.append(FooterShortcutHint(key: "⌘↩", label: "Reveal"))
@@ -1389,6 +1406,10 @@ final class LauncherViewModel {
             if calendarManager.accessState == .authorized {
                 hints.append(FooterShortcutHint(key: "⌘N", label: "New"))
             }
+        }
+
+        if activeRootCommand == .safari && activeSafariSubcommand == .history {
+            hints.append(FooterShortcutHint(key: "⇥", label: "Range"))
         }
 
         if activeRootCommand == .mail && !isCreatingMailDraft {
@@ -1638,6 +1659,7 @@ final class LauncherViewModel {
         self.clearQRCodeGeneratorState()
         self.clearStringInspectorState()
         self.activeSafariSubcommand = (effectiveRoot == .safari) ? initialSafariSubcommand : nil
+        self.activeSafariHistoryRange = .allTime
         self.activeSystemAudioDirection = (effectiveRoot == .system) ? initialSystemAudioDirection : nil
         self.activeScriptSource = nil
         self.activeQuicklink = nil
@@ -1660,6 +1682,8 @@ final class LauncherViewModel {
         self.newMailErrorMessage = nil
         self.mailSearchTask?.cancel()
         self.mailSearchTask = nil
+        self.safariHistorySearchTask?.cancel()
+        self.safariHistorySearchTask = nil
         self.activeMusicPlaylist = nil
         self.activeMusicAlbum = nil
         self.activeMusicArtist = nil
@@ -2659,6 +2683,8 @@ final class LauncherViewModel {
         emptyStateMessage = nil
         emptyStateActionTitle = nil
         emptyStateAction = nil
+        safariHistorySearchTask?.cancel()
+        safariHistorySearchTask = nil
 
         switch subcommand {
         case .tabs:
@@ -2718,7 +2744,75 @@ final class LauncherViewModel {
                 safariReadingList = []
                 emptyStateMessage = msg
             }
+
+        case .history:
+            safariHistory = []
+            activeSafariHistoryRange = .allTime
+            scheduleSafariHistorySearch(query: query, immediate: true)
         }
+    }
+
+    func cycleSafariHistoryRange(by delta: Int) {
+        guard activeRootCommand == .safari && activeSafariSubcommand == .history else { return }
+        let all = SafariHistoryRange.allCases
+        let currentIndex = all.firstIndex(of: activeSafariHistoryRange) ?? 0
+        let nextIndex = (currentIndex + delta + all.count) % all.count
+        activeSafariHistoryRange = all[nextIndex]
+    }
+
+    private func scheduleSafariHistorySearch(query searchText: String, immediate: Bool = false) {
+        safariHistorySearchTask?.cancel()
+        let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let range = activeSafariHistoryRange
+        safariHistorySearchTask = Task { [weak self] in
+            if !immediate && !trimmed.isEmpty {
+                try? await Task.sleep(nanoseconds: 120_000_000)
+            }
+            guard !Task.isCancelled else { return }
+            let result = await Task.detached(priority: .userInitiated) {
+                Safari.searchHistory(query: trimmed, range: range, limit: 200)
+            }.value
+            guard !Task.isCancelled, let self else { return }
+            self.applySafariHistoryLoadResult(result, forQuery: trimmed, range: range)
+        }
+    }
+
+    private func applySafariHistoryLoadResult(
+        _ result: SafariLoadResult<SafariHistoryItem>,
+        forQuery searchedQuery: String,
+        range: SafariHistoryRange
+    ) {
+        guard activeRootCommand == .safari && activeSafariSubcommand == .history else { return }
+        switch result {
+        case .success(let items):
+            safariHistory = items
+            if items.isEmpty && searchedQuery.isEmpty {
+                emptyStateMessage = range == .allTime
+                    ? "No Safari history found"
+                    : "No Safari history for \(range.title.lowercased())"
+            } else {
+                emptyStateMessage = nil
+            }
+            emptyStateActionTitle = nil
+            emptyStateAction = nil
+
+        case .permissionDenied:
+            safariHistory = []
+            emptyStateMessage = "Full Disk Access is required to read Safari history."
+            emptyStateActionTitle = "Open Full Disk Access Settings"
+            emptyStateAction = { Safari.openFullDiskAccessSettings() }
+
+        case .failure(let msg):
+            safariHistory = []
+            emptyStateMessage = msg
+            emptyStateActionTitle = nil
+            emptyStateAction = nil
+
+        case .safariNotRunning:
+            safariHistory = []
+        }
+
+        rebuildResults()
     }
 
     func enterScriptSource(_ source: ScriptSource, fromRootSearch: Bool? = nil) {
@@ -4483,6 +4577,8 @@ final class LauncherViewModel {
         }
 
         if activeSafariSubcommand != nil {
+            safariHistorySearchTask?.cancel()
+            safariHistorySearchTask = nil
             activeSafariSubcommand = nil
             activeRootCommand = .safari
             if query.isEmpty {
@@ -4593,6 +4689,8 @@ final class LauncherViewModel {
         newMailErrorMessage = nil
         mailSearchTask?.cancel()
         mailSearchTask = nil
+        safariHistorySearchTask?.cancel()
+        safariHistorySearchTask = nil
         activeMusicPlaylist = nil
         activeMusicAlbum = nil
         activeMusicArtist = nil
@@ -5181,12 +5279,46 @@ final class LauncherViewModel {
             }
 
         case .safariBookmark(let bookmark):
-            onDismiss?()
-            Safari.openBookmark(bookmark)
+            if copyOnly {
+                clipboardMonitor.copyToPasteboard(bookmark.url, trackInHistory: true)
+                clipboardStore.addText(
+                    bookmark.url,
+                    sourceApp: "CmdBar",
+                    retentionDays: settings.clipboardRetentionDays
+                )
+                onDismiss?()
+            } else {
+                onDismiss?()
+                Safari.openBookmark(bookmark)
+            }
 
         case .safariReadingListItem(let item):
-            onDismiss?()
-            Safari.openReadingListItem(item)
+            if copyOnly {
+                clipboardMonitor.copyToPasteboard(item.url, trackInHistory: true)
+                clipboardStore.addText(
+                    item.url,
+                    sourceApp: "CmdBar",
+                    retentionDays: settings.clipboardRetentionDays
+                )
+                onDismiss?()
+            } else {
+                onDismiss?()
+                Safari.openReadingListItem(item)
+            }
+
+        case .safariHistoryItem(let item):
+            if copyOnly {
+                clipboardMonitor.copyToPasteboard(item.url, trackInHistory: true)
+                clipboardStore.addText(
+                    item.url,
+                    sourceApp: "CmdBar",
+                    retentionDays: settings.clipboardRetentionDays
+                )
+                onDismiss?()
+            } else {
+                onDismiss?()
+                Safari.openHistoryItem(item)
+            }
 
         case .calculator(let calc):
             clipboardMonitor.copyToPasteboard(calc.formattedValue, trackInHistory: true)
@@ -7550,6 +7682,8 @@ final class LauncherViewModel {
                 return buildSafariBookmarkResults(query: trimmed)
             case .readingList:
                 return buildSafariReadingListResults(query: trimmed)
+            case .history:
+                return buildSafariHistoryResults(query: trimmed)
             }
         }
 
@@ -7720,6 +7854,57 @@ final class LauncherViewModel {
             return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
         }
         return scored
+    }
+
+    private func buildSafariHistoryResults(query trimmed: String) -> [SearchResult] {
+        let now = Date()
+        if trimmed.isEmpty {
+            return safariHistory.enumerated().map { idx, item in
+                let relative = Safari.relativeTimestamp(for: item.lastVisitedAt, relativeTo: now)
+                return SearchResult(
+                    id: item.id,
+                    title: item.title,
+                    subtitle: "\(relative) · \(item.url)",
+                    category: .safari,
+                    symbolName: "clock",
+                    appIcon: nil,
+                    kind: .safariHistoryItem(item),
+                    score: 10_000 - idx
+                )
+            }
+        }
+
+        var scored: [(result: SearchResult, lastVisitedAt: Date)] = []
+        for item in safariHistory {
+            if let s = FuzzyMatcher.bestScore(
+                query: trimmed,
+                primary: item.title,
+                keywords: [item.url, "\(item.title) \(item.url)"]
+            ) {
+                let relative = Safari.relativeTimestamp(for: item.lastVisitedAt, relativeTo: now)
+                scored.append(
+                    (
+                        result: SearchResult(
+                            id: item.id,
+                            title: item.title,
+                            subtitle: "\(relative) · \(item.url)",
+                            category: .safari,
+                            symbolName: "clock",
+                            appIcon: nil,
+                            kind: .safariHistoryItem(item),
+                            score: s
+                        ),
+                        lastVisitedAt: item.lastVisitedAt
+                    )
+                )
+            }
+        }
+        scored.sort { lhs, rhs in
+            if lhs.result.score != rhs.result.score { return lhs.result.score > rhs.result.score }
+            if lhs.lastVisitedAt != rhs.lastVisitedAt { return lhs.lastVisitedAt > rhs.lastVisitedAt }
+            return lhs.result.title.localizedCaseInsensitiveCompare(rhs.result.title) == .orderedAscending
+        }
+        return scored.map(\.result)
     }
 
     private func scheduleFilesSearch(query trimmed: String) {

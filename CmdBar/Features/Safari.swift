@@ -1,10 +1,12 @@
 import AppKit
 import Foundation
+import SQLite3
 
 nonisolated enum SafariSubcommand: String, CaseIterable, Identifiable, Sendable {
     case tabs
     case bookmarks
     case readingList
+    case history
 
     var id: String { rawValue }
 
@@ -13,6 +15,7 @@ nonisolated enum SafariSubcommand: String, CaseIterable, Identifiable, Sendable 
         case .tabs: return "Safari: Tabs"
         case .bookmarks: return "Safari: Bookmarks"
         case .readingList: return "Safari: Reading List"
+        case .history: return "Safari: History"
         }
     }
 
@@ -21,6 +24,7 @@ nonisolated enum SafariSubcommand: String, CaseIterable, Identifiable, Sendable 
         case .tabs: return "Search and focus an open Safari tab"
         case .bookmarks: return "Search and open a Safari bookmark"
         case .readingList: return "Search and open a Safari Reading List item"
+        case .history: return "Search and open a Safari history item"
         }
     }
 
@@ -29,6 +33,7 @@ nonisolated enum SafariSubcommand: String, CaseIterable, Identifiable, Sendable 
         case .tabs: return "globe"
         case .bookmarks: return "bookmark"
         case .readingList: return "eyeglasses"
+        case .history: return "clock"
         }
     }
 
@@ -37,6 +42,7 @@ nonisolated enum SafariSubcommand: String, CaseIterable, Identifiable, Sendable 
         case .tabs: return "Search Safari tabs…"
         case .bookmarks: return "Search Safari bookmarks…"
         case .readingList: return "Search Safari Reading List…"
+        case .history: return "Search Safari history…"
         }
     }
 
@@ -45,6 +51,7 @@ nonisolated enum SafariSubcommand: String, CaseIterable, Identifiable, Sendable 
         case .tabs: return ["safari", "tab", "tabs", "browser"]
         case .bookmarks: return ["safari", "bookmark", "bookmarks", "favorites"]
         case .readingList: return ["safari", "reading", "list", "read", "later", "articles"]
+        case .history: return ["safari", "history", "visited", "recent", "browser"]
         }
     }
 }
@@ -72,6 +79,54 @@ nonisolated struct SafariReadingListItem: Identifiable, Equatable, Sendable {
     let dateAdded: Date?
 }
 
+nonisolated enum SafariHistoryRange: String, CaseIterable, Identifiable, Sendable {
+    case allTime
+    case today
+    case yesterday
+    case last7Days
+    case last30Days
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .allTime: return "All Time"
+        case .today: return "Today"
+        case .yesterday: return "Yesterday"
+        case .last7Days: return "Last 7 Days"
+        case .last30Days: return "Last 30 Days"
+        }
+    }
+
+    /// Half-open `[start, end)` bounds in the given calendar, or `nil` for `.allTime`.
+    func dateBounds(relativeTo now: Date = Date(), calendar: Calendar = .current) -> (start: Date, end: Date?)? {
+        let startOfToday = calendar.startOfDay(for: now)
+        switch self {
+        case .allTime:
+            return nil
+        case .today:
+            return (start: startOfToday, end: nil)
+        case .yesterday:
+            let startOfYesterday = calendar.date(byAdding: .day, value: -1, to: startOfToday) ?? startOfToday
+            return (start: startOfYesterday, end: startOfToday)
+        case .last7Days:
+            let start = calendar.date(byAdding: .day, value: -6, to: startOfToday) ?? startOfToday
+            return (start: start, end: nil)
+        case .last30Days:
+            let start = calendar.date(byAdding: .day, value: -29, to: startOfToday) ?? startOfToday
+            return (start: start, end: nil)
+        }
+    }
+}
+
+nonisolated struct SafariHistoryItem: Identifiable, Equatable, Sendable {
+    let id: String
+    let title: String
+    let url: String
+    let lastVisitedAt: Date
+    let visitCount: Int
+}
+
 enum SafariLoadResult<T> {
     case success([T])
     case safariNotRunning
@@ -84,10 +139,56 @@ struct Safari {
     nonisolated private static let recordSeparator = "\u{1E}"
     nonisolated private static let fieldSeparator = "\u{1F}"
 
-    static var defaultBookmarksPath: String {
+    nonisolated static var defaultBookmarksPath: String {
         FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Safari/Bookmarks.plist")
             .path
+    }
+
+    nonisolated static var defaultHistoryPath: String {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Safari/History.db")
+            .path
+    }
+
+    nonisolated static func defaultHistoryPaths(
+        safariDirectory: URL? = nil,
+        containerSafariDirectory: URL? = nil
+    ) -> [String] {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let baseDir = safariDirectory
+            ?? home.appendingPathComponent("Library/Safari")
+        let containerDir = containerSafariDirectory
+            ?? home.appendingPathComponent("Library/Containers/com.apple.Safari/Data/Library/Safari")
+        let defaultDB = baseDir.appendingPathComponent("History.db").path
+        var paths: [String] = []
+        var seen = Set<String>()
+        let fm = FileManager.default
+
+        func appendIfExists(_ path: String) {
+            guard fm.fileExists(atPath: path), seen.insert(path).inserted else { return }
+            paths.append(path)
+        }
+
+        appendIfExists(defaultDB)
+
+        let profileRoots = [
+            containerDir.appendingPathComponent("Profiles"),
+            baseDir.appendingPathComponent("Profiles"),
+        ]
+        for profilesDir in profileRoots {
+            guard let profileEntries = try? fm.contentsOfDirectory(
+                at: profilesDir,
+                includingPropertiesForKeys: [.isDirectoryKey],
+                options: [.skipsHiddenFiles]
+            ) else { continue }
+            let sortedProfiles = profileEntries.sorted { $0.lastPathComponent < $1.lastPathComponent }
+            for profileDir in sortedProfiles {
+                appendIfExists(profileDir.appendingPathComponent("History.db").path)
+            }
+        }
+
+        return paths.isEmpty ? [defaultDB] : paths
     }
 
     static func hasFullDiskAccessForBookmarks() -> Bool {
@@ -236,6 +337,16 @@ struct Safari {
 
     static func openReadingListItem(_ item: SafariReadingListItem) {
         openInSafari(urlString: item.url)
+    }
+
+    static func openHistoryItem(_ item: SafariHistoryItem) {
+        openInSafari(urlString: item.url)
+    }
+
+    nonisolated static func relativeTimestamp(for date: Date, relativeTo now: Date = Date()) -> String {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .abbreviated
+        return formatter.localizedString(for: date, relativeTo: now)
     }
 
     private static func openInSafari(urlString: String) {
@@ -391,5 +502,233 @@ struct Safari {
 
         walk(node: root, folderTrail: [])
         return bookmarks
+    }
+
+    // MARK: - History
+
+    nonisolated static func searchHistory(
+        query: String = "",
+        range: SafariHistoryRange = .allTime,
+        limit: Int = 200,
+        databasePaths: [String]? = nil,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> SafariLoadResult<SafariHistoryItem> {
+        let paths = databasePaths ?? defaultHistoryPaths()
+        guard !paths.isEmpty else { return .success([]) }
+
+        let clampedLimit = max(1, min(limit, 500))
+        let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let perDBLimit = trimmedQuery.isEmpty ? clampedLimit : max(clampedLimit, 300)
+        let dateBounds = range.dateBounds(relativeTo: now, calendar: calendar)
+
+        var mergedByURL: [String: SafariHistoryItem] = [:]
+        var succeededCount = 0
+        var sawPermissionDenied = false
+        var lastFailure: String?
+
+        for path in paths {
+            switch queryHistoryDatabase(at: path, query: trimmedQuery, dateBounds: dateBounds, limit: perDBLimit) {
+            case .success(let items):
+                succeededCount += 1
+                for item in items {
+                    if let existing = mergedByURL[item.url] {
+                        let useIncoming = item.lastVisitedAt > existing.lastVisitedAt
+                        let newer = useIncoming ? item : existing
+                        let older = useIncoming ? existing : item
+                        let title: String
+                        if newer.title != newer.url {
+                            title = newer.title
+                        } else if older.title != older.url {
+                            title = older.title
+                        } else {
+                            title = newer.title
+                        }
+                        mergedByURL[item.url] = SafariHistoryItem(
+                            id: newer.id,
+                            title: title,
+                            url: item.url,
+                            lastVisitedAt: max(existing.lastVisitedAt, item.lastVisitedAt),
+                            visitCount: existing.visitCount + item.visitCount
+                        )
+                    } else {
+                        mergedByURL[item.url] = item
+                    }
+                }
+            case .permissionDenied:
+                sawPermissionDenied = true
+            case .failure(let message):
+                lastFailure = message
+            case .safariNotRunning:
+                break
+            }
+        }
+
+        if succeededCount > 0 {
+            let sorted = mergedByURL.values.sorted { lhs, rhs in
+                if lhs.lastVisitedAt != rhs.lastVisitedAt {
+                    return lhs.lastVisitedAt > rhs.lastVisitedAt
+                }
+                return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+            }
+            return .success(Array(sorted.prefix(clampedLimit)))
+        }
+
+        if sawPermissionDenied {
+            return .permissionDenied
+        }
+        if let lastFailure {
+            return .failure(lastFailure)
+        }
+        return .success([])
+    }
+
+    nonisolated private static func queryHistoryDatabase(
+        at databasePath: String,
+        query: String,
+        dateBounds: (start: Date, end: Date?)?,
+        limit: Int
+    ) -> SafariLoadResult<SafariHistoryItem> {
+        let fm = FileManager.default
+        let parentDir = (databasePath as NSString).deletingLastPathComponent
+
+        if fm.fileExists(atPath: databasePath) && !fm.isReadableFile(atPath: databasePath) {
+            return .permissionDenied
+        }
+        if !fm.fileExists(atPath: databasePath) {
+            if !fm.isReadableFile(atPath: parentDir) {
+                return .permissionDenied
+            }
+            return .success([])
+        }
+
+        var db: OpaquePointer?
+        let openFlags = SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX
+        let openStatus = sqlite3_open_v2(databasePath, &db, openFlags, nil)
+        guard openStatus == SQLITE_OK, let db else {
+            if let db { sqlite3_close(db) }
+            if openStatus == SQLITE_CANTOPEN || openStatus == SQLITE_PERM {
+                return .permissionDenied
+            }
+            return .failure("Could not open Safari history database.")
+        }
+        defer { sqlite3_close(db) }
+
+        sqlite3_busy_timeout(db, 1_000)
+
+        let tokens = query
+            .split(whereSeparator: { $0.isWhitespace })
+            .map(String.init)
+
+        var whereClauses = ["hi.url IS NOT NULL", "TRIM(hi.url) != ''"]
+        var bindDoubles: [Double] = []
+        var bindPatterns: [String] = []
+
+        if let dateBounds {
+            whereClauses.append("hv.visit_time >= ?")
+            bindDoubles.append(dateBounds.start.timeIntervalSinceReferenceDate)
+            if let end = dateBounds.end {
+                whereClauses.append("hv.visit_time < ?")
+                bindDoubles.append(end.timeIntervalSinceReferenceDate)
+            }
+        }
+
+        for token in tokens {
+            let escaped = escapeSQLLike(token.lowercased())
+            let pattern = "%\(escaped)%"
+            whereClauses.append(
+                """
+                (LOWER(hi.url) LIKE ? ESCAPE '\\' OR EXISTS (
+                    SELECT 1 FROM history_visits hv_s
+                    WHERE hv_s.history_item = hi.id
+                      AND LOWER(COALESCE(hv_s.title, '')) LIKE ? ESCAPE '\\'
+                ))
+                """
+            )
+            bindPatterns.append(pattern)
+            bindPatterns.append(pattern)
+        }
+
+        let sql = """
+            SELECT
+                hi.url,
+                COALESCE(
+                    (
+                        SELECT hv_t.title
+                        FROM history_visits hv_t
+                        WHERE hv_t.history_item = hi.id
+                          AND hv_t.title IS NOT NULL
+                          AND TRIM(hv_t.title) != ''
+                        ORDER BY hv_t.visit_time DESC
+                        LIMIT 1
+                    ),
+                    ''
+                ) AS latest_title,
+                MAX(hv.visit_time) AS last_visit_time,
+                COALESCE(hi.visit_count, COUNT(hv.id)) AS visit_count
+            FROM history_items hi
+            INNER JOIN history_visits hv ON hv.history_item = hi.id
+            WHERE \(whereClauses.joined(separator: " AND "))
+            GROUP BY hi.id
+            ORDER BY last_visit_time DESC
+            LIMIT ?;
+            """
+
+        var stmt: OpaquePointer?
+        let prepareStatus = sqlite3_prepare_v2(db, sql, -1, &stmt, nil)
+        guard prepareStatus == SQLITE_OK, let stmt else {
+            let message = sqlite3_errmsg(db).map { String(cString: $0) } ?? "Could not query Safari history."
+            if prepareStatus == SQLITE_PERM || prepareStatus == SQLITE_AUTH {
+                return .permissionDenied
+            }
+            return .failure(message)
+        }
+        defer { sqlite3_finalize(stmt) }
+
+        let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+        var bindIndex: Int32 = 1
+        for timestamp in bindDoubles {
+            sqlite3_bind_double(stmt, bindIndex, timestamp)
+            bindIndex += 1
+        }
+        for pattern in bindPatterns {
+            sqlite3_bind_text(stmt, bindIndex, pattern, -1, transient)
+            bindIndex += 1
+        }
+        sqlite3_bind_int64(stmt, bindIndex, Int64(limit))
+
+        var items: [SafariHistoryItem] = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            guard let urlCString = sqlite3_column_text(stmt, 0) else { continue }
+            let url = String(cString: urlCString).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !url.isEmpty else { continue }
+
+            let rawTitle = sqlite3_column_text(stmt, 1).map { String(cString: $0) } ?? ""
+            let trimmedTitle = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+            let displayTitle = trimmedTitle.isEmpty ? url : trimmedTitle
+
+            let visitTime = sqlite3_column_double(stmt, 2)
+            let lastVisitedAt = Date(timeIntervalSinceReferenceDate: visitTime)
+            let visitCount = max(1, Int(sqlite3_column_int64(stmt, 3)))
+
+            items.append(
+                SafariHistoryItem(
+                    id: "safari-history-\(url)",
+                    title: displayTitle,
+                    url: url,
+                    lastVisitedAt: lastVisitedAt,
+                    visitCount: visitCount
+                )
+            )
+        }
+
+        return .success(items)
+    }
+
+    nonisolated private static func escapeSQLLike(_ input: String) -> String {
+        input
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "%", with: "\\%")
+            .replacingOccurrences(of: "_", with: "\\_")
     }
 }

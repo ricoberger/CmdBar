@@ -1673,6 +1673,10 @@ struct SettingsView: View {
                 LabeledContent("Toggle Safari: Reading List") {
                     OptionalHotkeyRecorderView(hotkey: $settings.safariReadingListHotkey)
                 }
+
+                LabeledContent("Toggle Safari: History") {
+                    OptionalHotkeyRecorderView(hotkey: $settings.safariHistoryHotkey)
+                }
             }
         }
     }

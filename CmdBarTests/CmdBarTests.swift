@@ -1833,14 +1833,20 @@ struct CmdBarTests {
         let tabsCombo = HotkeyCombo(keyCode: 17, modifiers: 2048)
         let bmCombo = HotkeyCombo(keyCode: 11, modifiers: 2048)
         let rlCombo = HotkeyCombo(keyCode: 15, modifiers: 2048)
+        let historyCombo = HotkeyCombo(keyCode: 4, modifiers: 2048)
         settings.safariTabsHotkey = tabsCombo
         settings.safariBookmarksHotkey = bmCombo
         settings.safariReadingListHotkey = rlCombo
+        settings.safariHistoryHotkey = historyCombo
 
         let reloaded = SettingsStore(defaults: defaults)
         #expect(reloaded.safariTabsHotkey == tabsCombo)
         #expect(reloaded.safariBookmarksHotkey == bmCombo)
         #expect(reloaded.safariReadingListHotkey == rlCombo)
+        #expect(reloaded.safariHistoryHotkey == historyCombo)
+
+        let snapshot = reloaded.makeSnapshot()
+        #expect(snapshot.safariHistoryHotkey == historyCombo)
 
         let clipboardStore = ClipboardStore(databasePath: ":memory:", retentionDays: 30)
         let clipboardMonitor = ClipboardMonitor(store: clipboardStore, settings: reloaded)
@@ -1853,7 +1859,7 @@ struct CmdBarTests {
 
         vm.enterRootCommand(.safari)
         #expect(vm.activeRootCommand == .safari)
-        #expect(vm.results.map(\.title) == ["Safari: Tabs", "Safari: Bookmarks", "Safari: Reading List"])
+        #expect(vm.results.map(\.title) == ["Safari: Tabs", "Safari: Bookmarks", "Safari: Reading List", "Safari: History"])
 
         vm.enterSafariSubcommand(.readingList)
         #expect(vm.activeSafariSubcommand == .readingList)
@@ -1863,8 +1869,212 @@ struct CmdBarTests {
         #expect(vm.activeSafariSubcommand == nil)
         #expect(vm.activeRootCommand == .safari)
 
+        vm.enterSafariSubcommand(.history)
+        #expect(vm.activeSafariSubcommand == .history)
+        #expect(vm.breadcrumbTitle == "Safari: History")
+        #expect(vm.activeSafariHistoryRange == .allTime)
+        #expect(vm.footerHints.contains { $0.key == "⇥" && $0.label == "Range" })
+
+        vm.cycleSafariHistoryRange(by: 1)
+        #expect(vm.activeSafariHistoryRange == .today)
+        vm.cycleSafariHistoryRange(by: 1)
+        #expect(vm.activeSafariHistoryRange == .yesterday)
+        vm.cycleSafariHistoryRange(by: -1)
+        #expect(vm.activeSafariHistoryRange == .today)
+        vm.cycleSafariHistoryRange(by: -1)
+        #expect(vm.activeSafariHistoryRange == .allTime)
+
+        vm.navigateBack()
+        #expect(vm.activeSafariSubcommand == nil)
+        #expect(vm.activeRootCommand == .safari)
+
         vm.navigateBack()
         #expect(vm.activeRootCommand == nil)
+    }
+
+    @Test func safariHistorySearchOrdersMergesProfilesAndMatchesTokens() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cmdbar-safari-history-\(UUID().uuidString)", isDirectory: true)
+        let safariDir = tempDir.appendingPathComponent("Safari", isDirectory: true)
+        let containerSafariDir = tempDir.appendingPathComponent("ContainerSafari", isDirectory: true)
+        let profileDir = containerSafariDir.appendingPathComponent("Profiles/WorkProfile", isDirectory: true)
+        try FileManager.default.createDirectory(at: safariDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: profileDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let defaultDBPath = safariDir.appendingPathComponent("History.db").path
+        let profileDBPath = profileDir.appendingPathComponent("History.db").path
+
+        func createHistoryDB(at path: String, setupSQL: String) throws {
+            var db: OpaquePointer?
+            #expect(sqlite3_open(path, &db) == SQLITE_OK)
+            defer { sqlite3_close(db) }
+            let schemaSQL = """
+                CREATE TABLE history_items (
+                    id INTEGER PRIMARY KEY,
+                    url TEXT NOT NULL UNIQUE,
+                    visit_count INTEGER NOT NULL DEFAULT 0
+                );
+                CREATE TABLE history_visits (
+                    id INTEGER PRIMARY KEY,
+                    history_item INTEGER NOT NULL,
+                    visit_time REAL NOT NULL,
+                    title TEXT
+                );
+                """
+            #expect(sqlite3_exec(db, schemaSQL, nil, nil, nil) == SQLITE_OK)
+            #expect(sqlite3_exec(db, setupSQL, nil, nil, nil) == SQLITE_OK)
+        }
+
+        try createHistoryDB(
+            at: defaultDBPath,
+            setupSQL: """
+                INSERT INTO history_items (id, url, visit_count) VALUES
+                    (1, 'https://swift.org/documentation/', 5),
+                    (2, 'https://example.com/100%_test', 2),
+                    (3, 'https://untitled.example.com', 1);
+                INSERT INTO history_visits (id, history_item, visit_time, title) VALUES
+                    (1, 1, 700000000.0, 'Swift Documentation'),
+                    (2, 1, 700000500.0, NULL),
+                    (3, 2, 700000300.0, 'Percent_Literal Guide'),
+                    (4, 3, 700000100.0, '   ');
+                """
+        )
+
+        try createHistoryDB(
+            at: profileDBPath,
+            setupSQL: """
+                INSERT INTO history_items (id, url, visit_count) VALUES
+                    (1, 'https://swift.org/documentation/', 3),
+                    (2, 'https://github.com/ricoberger/CmdBar', 10);
+                INSERT INTO history_visits (id, history_item, visit_time, title) VALUES
+                    (1, 1, 700000900.0, 'Swift Docs Updated'),
+                    (2, 2, 700000800.0, 'CmdBar Repository');
+                """
+        )
+
+        let discovered = Safari.defaultHistoryPaths(
+            safariDirectory: safariDir,
+            containerSafariDirectory: containerSafariDir
+        ).map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path }
+        let expectedPaths = [defaultDBPath, profileDBPath]
+            .map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path }
+        #expect(discovered == expectedPaths)
+
+        // Empty query merges profiles, deduplicates by URL, sums visit counts, and sorts by latest visit
+        let allResult = Safari.searchHistory(query: "", limit: 20, databasePaths: discovered)
+        guard case .success(let allItems) = allResult else {
+            Issue.record("Expected .success from Safari.searchHistory")
+            return
+        }
+        #expect(allItems.count == 4)
+        #expect(allItems[0].url == "https://swift.org/documentation/")
+        #expect(allItems[0].title == "Swift Docs Updated")
+        #expect(allItems[0].visitCount == 8)
+        #expect(allItems[1].url == "https://github.com/ricoberger/CmdBar")
+        #expect(allItems[2].url == "https://example.com/100%_test")
+        #expect(allItems[3].url == "https://untitled.example.com")
+        #expect(allItems[3].title == "https://untitled.example.com")
+
+        // Multi-token query matches across title and URL
+        let tokenResult = Safari.searchHistory(query: "cmdbar github", limit: 20, databasePaths: discovered)
+        guard case .success(let tokenItems) = tokenResult else {
+            Issue.record("Expected .success for token query")
+            return
+        }
+        #expect(tokenItems.map(\.url) == ["https://github.com/ricoberger/CmdBar"])
+
+        // Wildcard characters % and _ are escaped literally in LIKE queries
+        let wildcardResult = Safari.searchHistory(query: "100%_test", limit: 20, databasePaths: discovered)
+        guard case .success(let wildcardItems) = wildcardResult else {
+            Issue.record("Expected .success for wildcard query")
+            return
+        }
+        #expect(wildcardItems.map(\.url) == ["https://example.com/100%_test"])
+
+        // AI Built-in Tools exposes search_history as a read-only Safari tool
+        let safariTools = AIBuiltInToolRegistry.specs(for: .safari)
+        let historyTool = safariTools.first { $0.name == "search_history" }
+        #expect(historyTool != nil)
+        #expect(historyTool?.isWrite == false)
+    }
+
+    @Test func safariHistoryRangeFiltersByVisitTimestamp() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cmdbar-safari-range-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let dbPath = tempDir.appendingPathComponent("History.db").path
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let now = calendar.date(from: DateComponents(year: 2026, month: 4, day: 20, hour: 15, minute: 0))!
+
+        let todayVisit = calendar.date(from: DateComponents(year: 2026, month: 4, day: 20, hour: 9, minute: 0))!
+        let yesterdayVisit = calendar.date(from: DateComponents(year: 2026, month: 4, day: 19, hour: 18, minute: 0))!
+        let fiveDaysAgoVisit = calendar.date(from: DateComponents(year: 2026, month: 4, day: 15, hour: 12, minute: 0))!
+        let twentyDaysAgoVisit = calendar.date(from: DateComponents(year: 2026, month: 3, day: 31, hour: 12, minute: 0))!
+        let oldVisit = calendar.date(from: DateComponents(year: 2026, month: 1, day: 10, hour: 12, minute: 0))!
+
+        var db: OpaquePointer?
+        #expect(sqlite3_open(dbPath, &db) == SQLITE_OK)
+        defer { sqlite3_close(db) }
+        let sql = """
+            CREATE TABLE history_items (
+                id INTEGER PRIMARY KEY,
+                url TEXT NOT NULL UNIQUE,
+                visit_count INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE history_visits (
+                id INTEGER PRIMARY KEY,
+                history_item INTEGER NOT NULL,
+                visit_time REAL NOT NULL,
+                title TEXT
+            );
+            INSERT INTO history_items (id, url, visit_count) VALUES
+                (1, 'https://today.example.com', 2),
+                (2, 'https://yesterday.example.com', 1),
+                (3, 'https://week.example.com', 1),
+                (4, 'https://month.example.com', 1),
+                (5, 'https://old.example.com', 1);
+            INSERT INTO history_visits (id, history_item, visit_time, title) VALUES
+                (1, 1, \(todayVisit.timeIntervalSinceReferenceDate), 'Today Page'),
+                (2, 1, \(yesterdayVisit.timeIntervalSinceReferenceDate), 'Today Page'),
+                (3, 2, \(yesterdayVisit.timeIntervalSinceReferenceDate), 'Yesterday Page'),
+                (4, 3, \(fiveDaysAgoVisit.timeIntervalSinceReferenceDate), 'Week Page'),
+                (5, 4, \(twentyDaysAgoVisit.timeIntervalSinceReferenceDate), 'Month Page'),
+                (6, 5, \(oldVisit.timeIntervalSinceReferenceDate), 'Old Page');
+            """
+        #expect(sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK)
+
+        func urls(for range: SafariHistoryRange) -> [String] {
+            guard case .success(let items) = Safari.searchHistory(
+                range: range,
+                limit: 20,
+                databasePaths: [dbPath],
+                now: now,
+                calendar: calendar
+            ) else {
+                Issue.record("Expected .success for range \(range)")
+                return []
+            }
+            return items.map(\.url)
+        }
+
+        #expect(urls(for: .today) == ["https://today.example.com"])
+        #expect(Set(urls(for: .yesterday)) == Set(["https://today.example.com", "https://yesterday.example.com"]))
+        #expect(urls(for: .last7Days) == [
+            "https://today.example.com",
+            "https://yesterday.example.com",
+            "https://week.example.com",
+        ])
+        #expect(urls(for: .last30Days) == [
+            "https://today.example.com",
+            "https://yesterday.example.com",
+            "https://week.example.com",
+            "https://month.example.com",
+        ])
+        #expect(urls(for: .allTime).count == 5)
     }
 
     // MARK: - Calculator

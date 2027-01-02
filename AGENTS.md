@@ -205,9 +205,15 @@ Core features:
   **Window: Switch** (open window search/focus via Accessibility `AXUIElement`,
   with its own optional global shortcut).
 - **Safari**: **Safari: Tabs** (lists and focuses open Safari tabs via
-  AppleScript / Automation), **Safari: Bookmarks**, and **Safari: Reading List**
-  (both read `~/Library/Safari/Bookmarks.plist` via Full Disk Access and open in
-  Safari), all with optional direct global shortcuts in **Settings → Safari**.
+  AppleScript / Automation), **Safari: Bookmarks**, **Safari: Reading List**
+  (both read `~/Library/Safari/Bookmarks.plist` via Full Disk Access, with `↩`
+  Open and `⌘↩` Copy), and **Safari: History** (read-only SQLite search across
+  `~/Library/Safari/History.db` and Safari Profile databases under
+  `~/Library/Containers/com.apple.Safari/Data/Library/Safari/Profiles/*/History.db`
+  via Full Disk Access, with an inline **All Time** / **Today** / **Yesterday**
+  / **Last 7 Days** / **Last 30 Days** range dropdown cycled via `⇥` / `⇧⇥`, `↩`
+  Open, `⌘↩` Copy, and read-only `search_history` AI Built-in Tool), all with
+  optional direct global shortcuts in **Settings → Safari**.
 - **System**: Native macOS system commands (`SystemCommands.swift`: **Lock
   Screen**, **Sleep**, **Sleep Displays**, **Start Screen Saver**, **Toggle Dark
   Mode**, **Toggle Mute**, **Toggle Microphone Mute**, **Set Volume**, **Volume
@@ -367,7 +373,7 @@ CmdBar/
 │   ├── Podcasts.swift              # Read-only MTLibrary.sqlite show/episode browser & podcasts:// deep links
 │   ├── Quicklinks.swift            # Parameterized URL/deep-link/folder shortcuts, alias triggers & fallbacks
 │   ├── Reminders.swift             # EventKit reminders list, toggle/delete, and in-panel reminder creation
-│   ├── Safari.swift                # AppleScript Safari tab listing/focus + Bookmarks.plist parser
+│   ├── Safari.swift                # AppleScript Safari tab listing/focus, Bookmarks.plist parser & History.db SQLite search
 │   ├── Scripts.swift               # Custom script discovery, shell env resolver, JSON runner & actions
 │   ├── Stocks.swift                # Watchlist quotes, chart ranges & live ticker search
 │   ├── SystemCommands.swift        # Native macOS system actions, NSAlert confirmations & CoreAudio switchers
